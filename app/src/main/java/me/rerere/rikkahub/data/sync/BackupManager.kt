@@ -266,6 +266,8 @@ class BackupManager(
                 "voice", "voice_archive", "voice_favorites", "wake", "active",
                 "gomoku", "jingziqi", "cipher", "notice", "moments", "astro", "ears", "anydoor", "rolephone",
                 "screen",
+                "collection", "story", "books", "readui", "gallery_imported", "lorebook",
+                "persona", "go", "asr_voice_tuning", "plugins",
             )
 
         /** 一次备份带走的全部目录：四类附件 + 存档。 */
