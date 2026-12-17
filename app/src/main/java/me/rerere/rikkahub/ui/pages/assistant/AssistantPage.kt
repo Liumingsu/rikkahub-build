@@ -100,9 +100,6 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
     var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
     // 待删除的助手
     var deleteTarget by remember { mutableStateOf<Assistant?>(null) }
-    // 待复制的助手(仅在有独立记忆时需要询问是否一并复制)
-    var cloneTarget by remember { mutableStateOf<Assistant?>(null) }
-    var cloneWithMemories by remember { mutableStateOf(false) }
 
     // 根据搜索关键词和选中的标签过滤助手
     val filteredAssistants = remember(settings.assistants, selectedTagIds, searchQuery) {
@@ -209,24 +206,14 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                         state = reorderableState,
                         key = assistant.id,
                     ) { isDragging ->
-                        val memories by vm.getMemories(assistant).collectAsStateWithLifecycle(
-                            initialValue = emptyList(),
-                        )
                         AssistantItem(
                             assistant = assistant,
                             settings = settings,
-                            memories = memories,
                             onEdit = {
                                 navController.navigate(Screen.AssistantDetail(id = assistant.id.toString()))
                             },
                             onCopy = {
-                                // 全局记忆是共享的, 复制后的助手本来就能读到, 无需询问
-                                if (!assistant.useGlobalMemory && memories.isNotEmpty()) {
-                                    cloneWithMemories = false
-                                    cloneTarget = assistant
-                                } else {
-                                    vm.copyAssistant(assistant)
-                                }
+                                vm.copyAssistant(assistant)
                             },
                             onDelete = {
                                 deleteTarget = assistant
@@ -256,33 +243,6 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
         onDismiss = { deleteTarget = null },
     ) {
         Text(stringResource(R.string.assistant_page_delete_dialog_text))
-    }
-
-    RikkaConfirmDialog(
-        show = cloneTarget != null,
-        title = stringResource(R.string.assistant_page_clone),
-        confirmText = stringResource(R.string.confirm),
-        dismissText = stringResource(R.string.cancel),
-        onConfirm = {
-            cloneTarget?.let { vm.copyAssistant(it, copyMemories = cloneWithMemories) }
-            cloneTarget = null
-        },
-        onDismiss = { cloneTarget = null },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = cloneWithMemories,
-                    role = Role.Checkbox,
-                    onValueChange = { cloneWithMemories = it },
-                ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = cloneWithMemories, onCheckedChange = null)
-            Text(stringResource(R.string.assistant_page_clone_with_memories))
-        }
     }
 }
 
@@ -416,7 +376,6 @@ private fun AssistantItem(
     assistant: Assistant,
     settings: Settings,
     modifier: Modifier = Modifier,
-    memories: List<MemoryFile>,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
