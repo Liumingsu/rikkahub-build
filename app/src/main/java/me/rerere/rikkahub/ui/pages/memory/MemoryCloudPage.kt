@@ -124,6 +124,7 @@ private val Layers = listOf(
     CloudLayer("intimate", "私密记忆", Color(0xFF8D5F5F)),
     CloudLayer("letter", "信件", Color(0xFF5A6B8F)),
     CloudLayer("note", "自我笔记", Color(0xFF5F5F80)),
+    CloudLayer("play", "游玩", Color(0xFF7D8F5A)),
 )
 
 private fun layerOf(id: String): CloudLayer =
