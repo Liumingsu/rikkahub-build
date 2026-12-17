@@ -1595,7 +1595,6 @@ class ChatService(
         // 新会话直接落库，打开时再从数据库加载
         val forkConversation = conversationStore.prepareWrite()(fork)
         conversationRepo.insertConversation(forkConversation)
-        memoryConsolidationScheduler.onConversationForked(forkConversation)
         return forkConversation
     }
 
