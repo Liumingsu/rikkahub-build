@@ -8,8 +8,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -71,6 +76,15 @@ fun FishingView(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    // 水彩贴图：白天/夜里各一套背景和抛竿按钮，按本地时间选，和院子里的夜色一致
+    val daytime = remember {
+        java.time.LocalTime.now().hour in 7..18
+    }
+    val bgArt = remember { sceneArt(context, if (daytime) "bg_pond_day" else "bg_pond_night") }
+    val castArt = remember { sceneArt(context, if (daytime) "btn_cast_day" else "btn_cast_night") }
+    val diveArt = remember { sceneArt(context, "btn_dive") }
+    val rippleFrames = remember { (0 until 4).map { sceneArt(context, "ripple_$it") } }
+    val biteArt = remember { sceneArt(context, "bite_alert") }
     var fishing by remember { mutableStateOf(FishingStore.load(context)) }
     var panel by remember { mutableStateOf("fishing") }
     var assistantMessage by remember { mutableStateOf("") }
@@ -111,14 +125,31 @@ fun FishingView(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFEAF3E4))
-            .statusBarsPadding()
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .background(Color(0xFFEAF3E4)),
     ) {
+        if (bgArt != null) {
+            Image(
+                bitmap = bgArt,
+                contentDescription = "池塘背景",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFF6EFE0).copy(alpha = 0.30f)),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "池塘",
@@ -225,63 +256,77 @@ fun FishingView(
                         .clip(RoundedCornerShape(20.dp))
                         .background(scene.water),
                 ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawRect(color = scene.water)
-                        // 涟漪
-                        drawOval(
-                            color = scene.ripple,
-                            topLeft = Offset(size.width * 0.18f, size.height * 0.30f),
-                            size = Size(size.width * 0.64f, size.height * 0.30f),
+                    val rippleIndex = (rippleT * 4f).toInt().coerceIn(0, 3)
+                    val waterArt = when {
+                        phase == "bite" -> biteArt
+                        else -> rippleFrames[rippleIndex] ?: rippleFrames.firstOrNull { it != null }
+                    }
+                    if (waterArt != null) {
+                        Image(
+                            bitmap = waterArt,
+                            contentDescription = if (phase == "bite") "咬钩了" else "水面波纹",
+                            contentScale = if (phase == "bite") ContentScale.Fit else ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                        drawOval(
-                            color = scene.highlight,
-                            topLeft = Offset(size.width * 0.30f, size.height * 0.40f),
-                            size = Size(size.width * 0.40f, size.height * 0.16f),
-                        )
-                        // 等鱼时两圈慢慢荡开的涟漪（借参考站池塘涟漪的动效）
-                        if (phase == "wait") {
-                            listOf(rippleT, (rippleT + 0.5f) % 1f).forEach { t ->
-                                val rw = size.width * (0.12f + 0.30f * t)
-                                val rh = size.height * (0.05f + 0.13f * t)
-                                drawOval(
-                                    color = scene.highlight.copy(alpha = 0.55f * (1f - t)),
-                                    topLeft = Offset(
-                                        size.width * 0.50f - rw / 2f,
-                                        size.height * 0.30f - rh / 2f,
-                                    ),
-                                    size = Size(rw, rh),
-                                )
+                    } else {
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawRect(color = scene.water)
+                            // 涟漪
+                            drawOval(
+                                color = scene.ripple,
+                                topLeft = Offset(size.width * 0.18f, size.height * 0.30f),
+                                size = Size(size.width * 0.64f, size.height * 0.30f),
+                            )
+                            drawOval(
+                                color = scene.highlight,
+                                topLeft = Offset(size.width * 0.30f, size.height * 0.40f),
+                                size = Size(size.width * 0.40f, size.height * 0.16f),
+                            )
+                            // 等鱼时两圈慢慢荡开的涟漪（借参考站池塘涟漪的动效）
+                            if (phase == "wait") {
+                                listOf(rippleT, (rippleT + 0.5f) % 1f).forEach { t ->
+                                    val rw = size.width * (0.12f + 0.30f * t)
+                                    val rh = size.height * (0.05f + 0.13f * t)
+                                    drawOval(
+                                        color = scene.highlight.copy(alpha = 0.55f * (1f - t)),
+                                        topLeft = Offset(
+                                            size.width * 0.50f - rw / 2f,
+                                            size.height * 0.30f - rh / 2f,
+                                        ),
+                                        size = Size(rw, rh),
+                                    )
+                                }
                             }
+                            // 荷叶
+                            drawOval(
+                                color = scene.lotus,
+                                topLeft = Offset(size.width * 0.12f, size.height * 0.62f),
+                                size = Size(size.width * 0.20f, size.height * 0.10f),
+                            )
+                            drawOval(
+                                color = scene.lotus,
+                                topLeft = Offset(size.width * 0.70f, size.height * 0.58f),
+                                size = Size(size.width * 0.18f, size.height * 0.09f),
+                            )
+                            // 浮漂：咬钩时下沉
+                            val sink = if (phase == "bite") size.height * 0.06f else 0f
+                            val floatCenter = Offset(size.width * 0.50f, size.height * 0.30f + sink)
+                            drawCircle(
+                                color = scene.accent.copy(alpha = 0.55f),
+                                radius = 13f,
+                                center = floatCenter,
+                            )
+                            drawCircle(
+                                color = Color(0xFFE0563F),
+                                radius = 9f,
+                                center = floatCenter,
+                            )
+                            drawCircle(
+                                color = Color(0xFFFFF3E0),
+                                radius = 4.5f,
+                                center = Offset(floatCenter.x, floatCenter.y - 0.015f * size.height),
+                            )
                         }
-                        // 荷叶
-                        drawOval(
-                            color = scene.lotus,
-                            topLeft = Offset(size.width * 0.12f, size.height * 0.62f),
-                            size = Size(size.width * 0.20f, size.height * 0.10f),
-                        )
-                        drawOval(
-                            color = scene.lotus,
-                            topLeft = Offset(size.width * 0.70f, size.height * 0.58f),
-                            size = Size(size.width * 0.18f, size.height * 0.09f),
-                        )
-                        // 浮漂：咬钩时下沉
-                        val sink = if (phase == "bite") size.height * 0.06f else 0f
-                        val floatCenter = Offset(size.width * 0.50f, size.height * 0.30f + sink)
-                        drawCircle(
-                            color = scene.accent.copy(alpha = 0.55f),
-                            radius = 13f,
-                            center = floatCenter,
-                        )
-                        drawCircle(
-                            color = Color(0xFFE0563F),
-                            radius = 9f,
-                            center = floatCenter,
-                        )
-                        drawCircle(
-                            color = Color(0xFFFFF3E0),
-                            radius = 4.5f,
-                            center = Offset(floatCenter.x, floatCenter.y - 0.015f * size.height),
-                        )
                     }
                 }
 
@@ -322,62 +367,92 @@ fun FishingView(
                     )
                 }
 
-                Button(
-                    onClick = {
-                        when (phase) {
-                            "bite" -> {
-                                val x = marker.value
-                                if (x in 0.40f..0.60f) {
-                                    val result = FishingStore.cast(context, Angler.USER)
-                                    fishing = FishingStore.load(context)
-                                    phase = "got"
-                                    ticket = CatchTicket(
-                                        name = result.species.name,
-                                        rarity = result.species.rarity,
-                                        lengthCm = result.catch.lengthCm,
-                                        value = result.catch.value,
-                                        isNewSpecies = result.isNewSpecies,
-                                        points = result.pointsEarned,
-                                        unlocked = result.unlockedSpots.map { it.label },
-                                    )
-                                    message = "鱼儿进篓了，写进图鉴了。"
-                                    // 老存档的计数照旧 +1，旧数据不丢
-                                    onCatch()
-                                } else {
-                                    phase = "miss"
-                                    ticket = null
-                                    message = "收早了，鱼还没咬实。再来。"
-                                }
-                            }
-                            else -> {
+                val onCast: () -> Unit = {
+                    when (phase) {
+                        "bite" -> {
+                            val x = marker.value
+                            if (x in 0.40f..0.60f) {
+                                val result = FishingStore.cast(context, Angler.USER)
+                                fishing = FishingStore.load(context)
+                                phase = "got"
+                                ticket = CatchTicket(
+                                    name = result.species.name,
+                                    rarity = result.species.rarity,
+                                    lengthCm = result.catch.lengthCm,
+                                    value = result.catch.value,
+                                    isNewSpecies = result.isNewSpecies,
+                                    points = result.pointsEarned,
+                                    unlocked = result.unlockedSpots.map { it.label },
+                                )
+                                message = "鱼儿进篓了，写进图鉴了。"
+                                // 老存档的计数照旧 +1，旧数据不丢
+                                onCatch()
+                            } else {
+                                phase = "miss"
                                 ticket = null
-                                round += 1
+                                message = "收早了，鱼还没咬实。再来。"
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF7FA268),
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Text(if (phase == "bite") "收竿！" else "下竿")
+                        else -> {
+                            ticket = null
+                            round += 1
+                        }
+                    }
+                }
+                val castLabel = if (phase == "bite") "收竿！" else "下竿"
+
+                if (castArt != null) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Image(
+                            bitmap = castArt,
+                            contentDescription = castLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(88.dp)
+                                .clickable(role = Role.Button, onClick = onCast),
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onCast,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF7FA268),
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        Text(castLabel)
+                    }
                 }
 
-                TextButton(
-                    onClick = {
-                        val diveResult = FishingStore.dive(context)
-                        fishing = FishingStore.load(context)
-                        message = diveResult.message
-                        phase = "wait"
-                        ticket = null
-                        if (diveResult.success) onCatch()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("潜水摸鱼（鱼饵+1，3 分钟一次）", color = Color(0xFF4A3B66))
+                val onDive: () -> Unit = {
+                    val diveResult = FishingStore.dive(context)
+                    fishing = FishingStore.load(context)
+                    message = diveResult.message
+                    phase = "wait"
+                    ticket = null
+                    if (diveResult.success) onCatch()
+                }
+                if (diveArt != null) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Image(
+                            bitmap = diveArt,
+                            contentDescription = "潜水摸鱼（鱼饵+1，3 分钟一次）",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clickable(role = Role.Button, onClick = onDive),
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = onDive,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("潜水摸鱼（鱼饵+1，3 分钟一次）", color = Color(0xFF4A3B66))
+                    }
                 }
             }
 
@@ -427,6 +502,7 @@ fun FishingView(
                 }
             }
         }
+    }
     }
 }
 
