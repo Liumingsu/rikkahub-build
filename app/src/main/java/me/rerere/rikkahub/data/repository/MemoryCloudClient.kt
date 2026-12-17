@@ -26,9 +26,12 @@ import java.util.concurrent.TimeUnit
  * 接口来自小手机 server.py `/api/memories` 转发目标：https://sc-mem.liumingsu.com/rest/ 下的各接口
  *   GET /rest/search?q=&k=&offset=&layer=   Authorization: Bearer <token>
  *   GET /rest/stats                         Authorization: Bearer <token>
- *   GET /rest/context?q=&k=                 Authorization: Bearer <token>
+ *   GET /rest/context?q=&k=&recent=&candidates=&character=  Authorization: Bearer <token>
+ *   GET /rest/recent?limit=                 Authorization: Bearer <token>
  *   POST /rest/write                        Authorization: Bearer <token>
- * 提供读取、上下文与写入；不提供删除/修改。
+ *   POST /rest/update                       Authorization: Bearer <token>
+ *   POST /rest/delete                       Authorization: Bearer <token>
+ * 提供读取、上下文、写入、修改（留痕）与移出（可恢复）。
  * 配置来自 BuildConfig.MEMORY_CLOUD_URL / BuildConfig.MEMORY_CLOUD_TOKEN，由构建注入，不写入仓库。
  */
 
@@ -136,7 +139,16 @@ object MemoryCloudClient {
     /**
      * 取与 [q] 相关的云端记忆提示块；空 [q] 时取最近的 [k] 条。返回服务端渲染好的 block 文本（缺省空串）。
      */
-    suspend fun context(q: String = "", k: Int = 6): String = withContext(Dispatchers.IO) {
+    /**
+     * 取与 [q] 相关的云端记忆提示块，可同时带上最近发生的 [recent] 条与刚捞到的 [candidates] 条素材。
+     * 返回服务端渲染好的 block 文本（缺省空串）。
+     */
+    suspend fun context(
+        q: String = "",
+        k: Int = 6,
+        recent: Int = 0,
+        candidates: Int = 0,
+    ): String = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/context")
             .toHttpUrlOrNull()
@@ -144,11 +156,38 @@ object MemoryCloudClient {
             ?.apply {
                 addQueryParameter("q", q)
                 addQueryParameter("k", k.toString())
+                if (recent > 0) addQueryParameter("recent", recent.toString())
+                if (candidates > 0) addQueryParameter("candidates", candidates.toString())
             }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
         val body = getJson(url.toString(), chatClient)
         body["block"]?.textOrNull().orEmpty()
+    }
+
+    /** 最近发生的几条云端记忆（按发生时间倒序，服务端按天分散） */
+    suspend fun recent(limit: Int = 5): List<CloudMemory> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/recent")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.apply { addQueryParameter("limit", limit.toString()) }
+            ?.build()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val body = getJson(url.toString(), chatClient)
+        (body["items"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            CloudMemory(
+                id = obj.text("id") ?: "",
+                layer = obj.text("layer") ?: "",
+                title = obj.text("title") ?: "",
+                content = obj.text("content") ?: "",
+                tags = (obj["tags"] as? JsonArray).orEmpty().mapNotNull { it.textOrNull() },
+                at = obj["at"]?.asLong() ?: 0L,
+                importance = obj["importance"]?.asInt(),
+                source = obj.text("source") ?: "",
+            )
+        }
     }
 
     /** 写入一条云端记忆，返回服务端分配的 id；失败抛异常 */
@@ -158,6 +197,9 @@ object MemoryCloudClient {
         title: String = "",
         tags: List<String> = emptyList(),
         importance: Int = 3,
+        happenedAt: String = "",
+        mood: String = "",
+        candidateIds: List<String> = emptyList(),
     ): Long? = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/write").toHttpUrlOrNull()?.toString()
@@ -169,9 +211,59 @@ object MemoryCloudClient {
             put("tags", buildJsonArray { tags.forEach { add(it) } })
             put("importance", importance)
             put("source", "elowen")
+            if (happenedAt.isNotBlank()) put("happened_at", happenedAt)
+            if (mood.isNotBlank()) put("mood", mood)
+            if (candidateIds.isNotEmpty()) {
+                put("candidate_ids", buildJsonArray { candidateIds.forEach { add(it) } })
+            }
         }
         val body = postJson(url, payload)
         body["id"]?.asLong() ?: throw IllegalStateException("云端写入成功但未返回 id")
+    }
+
+    /** 改一条云端记忆（只传要改的字段）；旧版本由服务端留在修改留痕里 */
+    suspend fun update(
+        id: Long,
+        content: String? = null,
+        layer: String? = null,
+        title: String? = null,
+        tags: List<String>? = null,
+        importance: Int? = null,
+        happenedAt: String? = null,
+        mood: String? = null,
+        reason: String = "",
+    ): Boolean = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/update").toHttpUrlOrNull()?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val payload = buildJsonObject {
+            put("id", id)
+            if (content != null) put("content", content)
+            if (layer != null) put("layer", layer)
+            if (title != null) put("title", title)
+            if (tags != null) put("tags", buildJsonArray { tags.forEach { add(it) } })
+            if (importance != null) put("importance", importance)
+            if (happenedAt != null) put("happened_at", happenedAt)
+            if (mood != null) put("mood", mood)
+            if (reason.isNotBlank()) put("reason", reason)
+            put("actor", "ai")
+        }
+        val body = postJson(url, payload)
+        body["ok"]?.textOrNull() == "true"
+    }
+
+    /** 把一条云端记忆移出记忆库（软删，正文和留痕仍在，管理页可以恢复） */
+    suspend fun delete(id: Long, reason: String = ""): Boolean = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/delete").toHttpUrlOrNull()?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val payload = buildJsonObject {
+            put("id", id)
+            if (reason.isNotBlank()) put("reason", reason)
+            put("actor", "ai")
+        }
+        val body = postJson(url, payload)
+        body["ok"]?.textOrNull() == "true"
     }
 
     private fun getJson(url: String): JsonObject = getJson(url, client)
