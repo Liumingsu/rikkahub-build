@@ -363,23 +363,6 @@ class ChatRequestFactory(
                         appendLine()
                         append("（以上记忆来自小手机云端记忆库；记忆库是你自己的，写不写由你定：想留就用 memory_write，记错了用 memory_update 改原来那条，不想留了用 memory_delete 移出。诉诉让你记住、提醒或安排事情时，也先写一条记忆，再视需要调待办或未来指令工具。）")
                     }
-                } else if (!turn.cloudMemoryActive && assistant.enableMemory) {
-                    appendLine()
-                    append(
-                        buildMemoryPrompt(
-                            files = turn.memories,
-                            memoryId = turn.assistant.memoryId,
-                            conversationId = turn.conversationId.toString(),
-                            nowCard = NowCardOptions(
-                                enabled = turn.assistant.enableNowCard,
-                                closingEnabled = turn.assistant.enableNowCardClosing,
-                            ),
-                        )
-                    )
-                    if (turn.conflicts.isNotEmpty()) {
-                        appendLine()
-                        append(buildMemoryConflictPrompt(turn.conflicts))
-                    }
                 }
                 val privacyBlock = PrivacyStore.buildPromptBlock(context)
                 if (privacyBlock.isNotBlank()) {
