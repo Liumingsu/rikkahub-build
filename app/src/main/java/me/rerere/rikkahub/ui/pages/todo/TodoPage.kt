@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.todo
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +71,7 @@ import me.rerere.rikkahub.data.todo.ReminderScheduler
 import me.rerere.rikkahub.data.todo.TodoItem
 import me.rerere.rikkahub.data.todo.TodoStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
 
 private fun formatDue(at: Long): String {
@@ -87,6 +92,15 @@ fun TodoPage() {
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
+    // 水彩贴图：背景、加一条按钮、便签纸、勾选框、时钟和铃铛，没图就用原来的控件
+    val bgArt = remember { sceneArt(context, "bg_todo") }
+    val addArt = remember { sceneArt(context, "btn_add_todo") }
+    val paperArt = remember { sceneArt(context, "todo_paper") }
+    val checkboxOffArt = remember { sceneArt(context, "checkbox_off") }
+    val checkboxOnArt = remember { sceneArt(context, "checkbox_on") }
+    val clockArt = remember { sceneArt(context, "todo_clock") }
+    val bellArt = remember { sceneArt(context, "bell") }
+
     remember { TodoStore.load(context); ReminderScheduler.ensureScheduled(context); true }
     val items by TodoStore.items.collectAsState()
 
@@ -100,7 +114,25 @@ fun TodoPage() {
     val reminders = items.filter { it.isReminder }
     val shown = if (tab == 0) todos else reminders
 
-    Scaffold(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF6EFE0)),
+    ) {
+        if (bgArt != null) {
+            Image(
+                bitmap = bgArt,
+                contentDescription = "待办背景",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFF6EFE0).copy(alpha = 0.42f)),
+            )
+        }
+        Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
@@ -111,16 +143,28 @@ fun TodoPage() {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = {
+            val onAdd: () -> Unit = {
                 draft = ""
                 draftAt = null
                 adding = true
-            }) {
-                Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(" 加一条", modifier = Modifier.padding(start = 6.dp))
+            }
+            if (addArt != null) {
+                Image(
+                    bitmap = addArt,
+                    contentDescription = "加一条",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clickable(role = Role.Button, onClick = onAdd),
+                )
+            } else {
+                ExtendedFloatingActionButton(onClick = onAdd) {
+                    Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(" 加一条", modifier = Modifier.padding(start = 6.dp))
+                }
             }
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = if (bgArt != null) Color.Transparent else CustomColors.topBarColors.containerColor,
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             SingleChoiceSegmentedButtonRow(
@@ -159,11 +203,16 @@ fun TodoPage() {
                                 TodoStore.setMuted(context, shown[i].id, !shown[i].muted)
                             },
                             onDelete = { TodoStore.remove(context, shown[i].id) },
+                            paper = paperArt,
+                            checkboxOff = checkboxOffArt,
+                            checkboxOn = checkboxOnArt,
+                            bell = bellArt,
                         )
                     }
                 }
             }
         }
+    }
     }
 
     if (adding) {
@@ -192,12 +241,21 @@ fun TodoPage() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                if (draftAt == null) HugeIcons.NotificationOff01 else HugeIcons.Notification01,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (clockArt != null) {
+                                Image(
+                                    bitmap = clockArt,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                Icon(
+                                    if (draftAt == null) HugeIcons.NotificationOff01 else HugeIcons.Notification01,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Text(
                                 draftAt?.let { "提醒：${formatDue(it)}" } ?: "不提醒，只是记一下",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -283,53 +341,136 @@ private fun TodoRow(
     onToggle: () -> Unit,
     onMute: () -> Unit,
     onDelete: () -> Unit,
+    paper: ImageBitmap?,
+    checkboxOff: ImageBitmap?,
+    checkboxOn: ImageBitmap?,
+    bell: ImageBitmap?,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.done) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-        ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    if (paper != null) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+                bitmap = paper,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.matchParentSize(),
+            )
+            TodoRowBody(
+                item = item,
+                onToggle = onToggle,
+                onMute = onMute,
+                onDelete = onDelete,
+                checkboxOff = checkboxOff,
+                checkboxOn = checkboxOn,
+                bell = bell,
+                onPaper = true,
+            )
+        }
+    } else {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (item.done) {
+                    MaterialTheme.colorScheme.surfaceContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+            ),
         ) {
+            TodoRowBody(
+                item = item,
+                onToggle = onToggle,
+                onMute = onMute,
+                onDelete = onDelete,
+                checkboxOff = checkboxOff,
+                checkboxOn = checkboxOn,
+                bell = bell,
+                onPaper = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodoRowBody(
+    item: TodoItem,
+    onToggle: () -> Unit,
+    onMute: () -> Unit,
+    onDelete: () -> Unit,
+    checkboxOff: ImageBitmap?,
+    checkboxOn: ImageBitmap?,
+    bell: ImageBitmap?,
+    onPaper: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val checkArt = if (item.done) checkboxOn ?: checkboxOff else checkboxOff
+        if (checkArt != null) {
+            Image(
+                bitmap = checkArt,
+                contentDescription = if (item.done) "已完成" else "未完成",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clickable(role = Role.Checkbox, onClick = onToggle),
+            )
+        } else {
             Checkbox(checked = item.done, onCheckedChange = { onToggle() })
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    item.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                    color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (item.dueAt != null) {
-                        Text(
-                            formatDue(item.dueAt),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (item.muted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            else MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (item.fromHim) {
-                        Text(
-                            "他加的",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                color = when {
+                    onPaper -> if (item.done) Color(0xFF8A7A62) else Color(0xFF3B3348)
+                    item.done -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (item.dueAt != null) {
+                    Text(
+                        formatDue(item.dueAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when {
+                            onPaper -> if (item.muted) {
+                                Color(0xFF8A7A62).copy(alpha = 0.5f)
+                            } else {
+                                Color(0xFF7A5B33)
+                            }
+                            item.muted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+                if (item.fromHim) {
+                    Text(
+                        "他加的",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (onPaper) Color(0xFF8A6A3E) else MaterialTheme.colorScheme.tertiary,
+                    )
                 }
             }
-            if (item.isReminder) {
+        }
+        if (item.isReminder) {
+            if (bell != null) {
+                Image(
+                    bitmap = bell,
+                    contentDescription = if (item.muted) "打开提醒" else "静音",
+                    contentScale = ContentScale.Fit,
+                    alpha = if (item.muted) 0.4f else 1f,
+                    modifier = Modifier
+                        .padding(6.dp)
+                        .size(24.dp)
+                        .clickable { onMute() },
+                )
+            } else {
                 Icon(
                     if (item.muted) HugeIcons.NotificationOff01 else HugeIcons.Notification01,
                     contentDescription = if (item.muted) "打开提醒" else "静音",
@@ -341,15 +482,16 @@ private fun TodoRow(
                     else MaterialTheme.colorScheme.primary,
                 )
             }
-            Icon(
-                HugeIcons.Delete01,
-                contentDescription = "删掉",
-                modifier = Modifier
-                    .padding(6.dp)
-                    .size(18.dp)
-                    .clickable { onDelete() },
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            )
         }
+        Icon(
+            HugeIcons.Delete01,
+            contentDescription = "删掉",
+            modifier = Modifier
+                .padding(6.dp)
+                .size(18.dp)
+                .clickable { onDelete() },
+            tint = if (onPaper) Color(0xFF8A7A62).copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        )
     }
 }
