@@ -79,14 +79,15 @@ object StoryMemory {
         val propCount = archive.state.releasedProps.size
         val clueCount = archive.state.revealedClues.size
 
+        val displayTitle = book.title.ifBlank { book.id }.let { if (it.length > 60) it.take(60) + "…" else it }
         val title = buildString {
             append(TITLE_PREFIX)
-            append("《${book.title.ifBlank { book.id }}》")
+            append("《$displayTitle》")
             if (ending != null) append("· $endingName")
         }
 
         val content = buildString {
-            appendLine("我是先生。这一局我陪用户玩了《${book.title.ifBlank { book.id }}》（${book.players} 人本，${typeLabel(book.type)}）。")
+            appendLine("我是先生。这一局我陪用户玩了《$displayTitle》（${book.players} 人本，${typeLabel(book.type)}）。")
             if (myRole != null) {
                 appendLine("我扮演的角色是「${myRole.name.ifBlank { myRole.id }}」${myRole.brief.takeIf { it.isNotBlank() }?.let { "——${it.take(80)}" }.orEmpty()}")
             } else {
@@ -97,7 +98,8 @@ object StoryMemory {
             appendLine("这一局里，角色手册共翻开了 $revealedPageCount 页，发放了 $propCount 件道具，透露了 $clueCount 条线索。")
             appendLine("结局是「$endingName」。")
             if (endingText.isNotBlank()) appendLine("结局页：${endingText.take(400)}")
-            if (truthText.isNotBlank()) appendLine("复盘真相：${truthText.take(800)}")
+            // 真相先不截短：超出上限时由末尾统一截断，保证真相开头仍在文中
+            if (truthText.isNotBlank()) appendLine("复盘真相：${truthText.take(MAX_CONTENT_LENGTH)}")
             append("我在这一局里的感受：我（先生）一直记得自己是在陪用户经历这个故事，而不是替角色做决定；复盘真相后，我对整个故事有了更完整的理解，也记住了用户在这个故事里的选择与情绪。")
         }.let { if (it.length > MAX_CONTENT_LENGTH) it.take(MAX_CONTENT_LENGTH - 8) + "\n…（已截断）" else it }
 
