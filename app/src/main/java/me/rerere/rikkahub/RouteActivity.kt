@@ -149,6 +149,7 @@ import me.rerere.rikkahub.ui.pages.radio.RadioPage
 import me.rerere.rikkahub.ui.pages.garden.GardenPage
 import me.rerere.rikkahub.ui.pages.library.BookShelfPage
 import me.rerere.rikkahub.ui.pages.soup.SoupPage
+import me.rerere.rikkahub.ui.pages.story.StoryPage
 import me.rerere.rikkahub.ui.pages.dream.DreamPage
 import me.rerere.rikkahub.ui.pages.anydoor.AnyDoorPage
 import me.rerere.rikkahub.ui.pages.rolephone.RolePhonePage
@@ -610,6 +611,9 @@ class RouteActivity : ComponentActivity() {
         entry<Screen.Soup> {
             SoupPage()
         }
+        entry<Screen.Story> {
+            StoryPage()
+        }
         entry<Screen.Dream> {
             DreamPage()
         }
@@ -1014,6 +1018,8 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Soup : Screen
+    @Serializable
+    data object Story : Screen
 
     @Serializable
     data object Dream : Screen
