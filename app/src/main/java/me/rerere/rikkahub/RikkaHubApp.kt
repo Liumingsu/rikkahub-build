@@ -132,7 +132,6 @@ class RikkaHubApp : Application() {
 
         // Resume media generations interrupted by the last process death
         resumeMediaCreations()
-        resumeMemoryConsolidation()
 
         // Increment launch count
         incrementLaunchCount()
