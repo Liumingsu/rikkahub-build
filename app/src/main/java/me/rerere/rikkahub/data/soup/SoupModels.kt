@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** 一道汤：汤面是问题，汤底是答案。 */
+@Serializable
 data class SoupPuzzle(
     val id: String,
     val title: String,
