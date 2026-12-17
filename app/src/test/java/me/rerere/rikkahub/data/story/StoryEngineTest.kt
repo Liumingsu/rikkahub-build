@@ -78,7 +78,7 @@ class StoryEngineTest {
         assertEquals("a2", engine.state.currentActId)
         assertEquals(listOf("a1", "a2"), engine.state.actHistory)
         // 当前幕脚本里带默认目标/all 的发放记录仍保留 actId
-        assertEquals("a1", engine.state.revealedProps.single().actId)
+        assertEquals("a1", engine.state.releasedProps.single().actId)
 
         // 最后一幕：没选结局不能 finish，选完结局后 advance 被拒，finish 进入复盘
         val finishTooEarly = assertFailure(engine.dispatchDmOutput(StoryTestFixtures.dm("""{"type":"finish"}""")))
