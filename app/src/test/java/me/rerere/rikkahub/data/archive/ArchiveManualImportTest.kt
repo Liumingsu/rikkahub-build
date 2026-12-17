@@ -44,10 +44,23 @@ class ArchiveManualImportTest {
     }
 
     @Test
-    fun `unlabeled single lines alternate per line`() {
+    fun `unlabeled text without blank lines stays one bubble`() {
         val parsed = ArchiveManualImport.parse("你好呀\n晚上好", firstIsUser = true)
         assertEquals(ArchiveManualImport.Mode.ALTERNATING, parsed.mode)
-        assertEquals(listOf("user", "assistant"), parsed.bubbles.map { it.kind })
+        assertEquals(listOf("user"), parsed.bubbles.map { it.kind })
+        assertEquals(listOf("你好呀\n晚上好"), parsed.bubbles.map { it.text })
+    }
+
+    @Test
+    fun `whole as one keeps multi-paragraph assistant message together`() {
+        val text = "第一段。\n\n第二段。\n\n第三段。"
+        val parsed = ArchiveManualImport.parse(text, firstIsUser = false, wholeAsOne = true)
+        assertEquals(ArchiveManualImport.Mode.WHOLE, parsed.mode)
+        assertEquals(listOf("assistant"), parsed.bubbles.map { it.kind })
+        assertEquals(listOf(text), parsed.bubbles.map { it.text })
+
+        val mine = ArchiveManualImport.parse("我的一段话\n\n又说了一句", firstIsUser = true, wholeAsOne = true)
+        assertEquals(listOf("user"), mine.bubbles.map { it.kind })
     }
 
     @Test
