@@ -90,6 +90,7 @@ private data class ArchiveListSnapshot(
     val totalAll: Int = 0,
     val activeCount: Int = 0,
     val archivedCount: Int = 0,
+    val manualBatchCount: Int = 0,
     val matchedCount: Int = 0,
     val results: List<ArchiveEntry> = emptyList(),
     val kinds: List<String> = emptyList(),
@@ -109,6 +110,7 @@ fun ArchivePage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var showClearDialog by remember { mutableStateOf(false) }
+    var showClearManualDialog by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var showVectorDialog by remember { mutableStateOf(false) }
     var vectorMsg by remember { mutableStateOf<String?>(null) }
@@ -176,6 +178,7 @@ fun ArchivePage() {
     var note by remember { mutableStateOf("") }
     var showPicker by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<ArchiveEntry?>(null) }
+    var deleteTarget by remember { mutableStateOf<ArchiveEntry?>(null) }
     var kindFilter by remember { mutableStateOf<String?>(null) }
     var showArchived by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ArchiveEntry?>(null) }
@@ -237,6 +240,7 @@ fun ArchivePage() {
                 totalAll = state.entries.size,
                 activeCount = state.entries.count { !it.archived },
                 archivedCount = state.entries.count { it.archived },
+                manualBatchCount = state.entries.count { it.batch == ArchiveManualImport.BATCH },
                 matchedCount = matched.size,
                 results = matched.takeLast(300).reversed(),
                 kinds = kinds,
@@ -328,6 +332,11 @@ fun ArchivePage() {
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (snapshot.manualBatchCount > 0) {
+                        TextButton(onClick = { showClearManualDialog = true }) {
+                            Text("清掉手动加的 ${snapshot.manualBatchCount} 条")
+                        }
+                    }
                     TextButton(onClick = { showManualDialog = true }) {
                         Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -615,6 +624,11 @@ fun ArchivePage() {
                             supportingContent = { Text("看看这条以前长什么样，可以回到任意一版") },
                         )
                         item(
+                            onClick = { deleteTarget = detailEntry; detail = null },
+                            headlineContent = { Text("删除这条") },
+                            supportingContent = { Text("真的删掉，不留版本历史；误删只能从备份找回") },
+                        )
+                        item(
                             onClick = {
                                 when (val result = ArchiveStore.setArchived(context, detailEntry.id, !detailEntry.archived)) {
                                     is ArchiveStore.EntryResult.Success -> {
@@ -670,6 +684,39 @@ fun ArchivePage() {
         )
     }
 
+    // 删除单条确认
+    deleteTarget?.let { delEntry ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除这条往昔？") },
+            text = {
+                val isManual = delEntry.batch == ArchiveManualImport.BATCH
+                Text(
+                    "会真的删掉（不留版本历史）。" + if (isManual) {
+                        "这是「手动加一段」加进来的；如果整批都加错了，关掉这个框后点上面「清掉手动加的 N 条」一次清干净。"
+                    } else {
+                        "删掉后不能恢复，误删只能从备份找回。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    when (val result = ArchiveStore.deleteEntry(context, delEntry.id)) {
+                        is ArchiveStore.EntryResult.Success -> {
+                            reloadKey += 1
+                            note = "已删除这条"
+                        }
+                        is ArchiveStore.EntryResult.Rejected -> note = result.message
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("算了") }
+            },
+        )
+    }
+
     if (showPicker) {
         val pickerState = rememberDatePickerState()
         DatePickerDialog(
@@ -720,14 +767,41 @@ fun ArchivePage() {
         )
     }
 
+    if (showClearManualDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearManualDialog = false },
+            title = { Text("清掉手动加的往昔？") },
+            text = {
+                Text(
+                    "会删掉你用「手动加一段」加进去的全部 ${snapshot.manualBatchCount} 条（不留版本），别的往昔不动。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val removed = ArchiveStore.deleteBatch(context, ArchiveManualImport.BATCH)
+                    showClearManualDialog = false
+                    note = "已清掉手动加的 $removed 条"
+                    reloadKey += 1
+                }) { Text("清掉") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearManualDialog = false }) { Text("算了") }
+            },
+        )
+    }
+
     if (showManualDialog) {
         var manualText by remember { mutableStateOf("") }
         var manualTime by remember {
             mutableStateOf(ArchiveManualImport.formatMinute(System.currentTimeMillis()))
         }
         var firstIsUser by remember { mutableStateOf(true) }
+        var wholeAsOne by remember { mutableStateOf(false) }
         var manualErr by remember { mutableStateOf<String?>(null) }
         var manualBusy by remember { mutableStateOf(false) }
+        val manualPreview = remember(manualText, firstIsUser, wholeAsOne) {
+            if (manualText.isBlank()) null else ArchiveManualImport.parse(manualText, firstIsUser, wholeAsOne)
+        }
         AlertDialog(
             onDismissRequest = { if (!manualBusy) showManualDialog = false },
             title = { Text("手动加一段对话") },
@@ -737,7 +811,8 @@ fun ArchivePage() {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "把对话粘进来。每句前写「我：」或「先生：」会自动分清；都没写的话按段落交替（第一句按下面选的）。",
+                        "把对话粘进来。每句前写「我：」或「先生：」会按名字分清；都没写的话按空行分段交替。" +
+                            "要是整段都是同一个人说的话（比如先生多段的一段回复），勾下面「整段算一条」。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -766,12 +841,17 @@ fun ArchivePage() {
                         FilterChip(
                             selected = firstIsUser,
                             onClick = { firstIsUser = true },
-                            label = { Text("第一句是我") },
+                            label = { Text(if (wholeAsOne) "整段是我" else "第一句是我") },
                         )
                         FilterChip(
                             selected = !firstIsUser,
                             onClick = { firstIsUser = false },
-                            label = { Text("第一句是先生") },
+                            label = { Text(if (wholeAsOne) "整段是先生" else "第一句是先生") },
+                        )
+                        FilterChip(
+                            selected = wholeAsOne,
+                            onClick = { wholeAsOne = !wholeAsOne },
+                            label = { Text("整段算一条") },
                         )
                         TextButton(
                             onClick = {
@@ -779,6 +859,19 @@ fun ArchivePage() {
                                 manualErr = null
                             }
                         ) { Text("现在") }
+                    }
+                    manualPreview?.let { pv ->
+                        val bs = pv.bubbles
+                        if (bs.isNotEmpty()) {
+                            Text(
+                                "会识别成 ${bs.size} 条：" + bs.take(4).joinToString(" / ") {
+                                    (if (it.kind == "user") "我" else "先生") + "｜" +
+                                        it.text.replace('\n', ' ').take(14)
+                                } + if (bs.size > 4) " / …" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                     manualErr?.let { msg ->
                         Text(
@@ -802,7 +895,9 @@ fun ArchivePage() {
                             scope.launch {
                                 val result = runCatching {
                                     withContext(Dispatchers.IO) {
-                                        ArchiveManualImport.importText(context, manualText, startAt, firstIsUser)
+                                        ArchiveManualImport.importText(
+                                            context, manualText, startAt, firstIsUser, wholeAsOne
+                                        )
                                     }
                                 }
                                 manualBusy = false
