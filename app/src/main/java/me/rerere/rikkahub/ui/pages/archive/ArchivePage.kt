@@ -454,7 +454,13 @@ fun ArchivePage() {
                                 headlineContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            if (entry.isMine) "你" else "他",
+                                            when (entry.kind) {
+                                                "user" -> "你"
+                                                "assistant" -> "他"
+                                                "thinking" -> "思考"
+                                                "tool" -> "工具"
+                                                else -> "他"
+                                            },
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
                                             ),
