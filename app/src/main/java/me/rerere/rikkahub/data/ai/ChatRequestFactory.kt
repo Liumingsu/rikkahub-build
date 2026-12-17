@@ -67,6 +67,8 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatRequestFactory"
+private const val CLOUD_MEMORY_FALLBACK =
+    "【本次没取到记忆】（云端记忆暂时没取到，别当成没有；想回忆什么可以先用 memory_search 或 memory_context 查一下）"
 
 /**
  * 一轮对话的请求上下文，按会话固定的配置解析一次。
@@ -174,19 +176,28 @@ class ChatRequestFactory(
         }
         val cloudMemoryBlock: String? = if (cloudActive) {
             val query = autoRecallQuery(conversation)
-            if (query == null) {
+            val lastNode = conversation.messageNodes.lastOrNull()
+            val lastMessage = lastNode?.messages?.getOrNull(lastNode.selectIndex)
+            val noticeTurn = query == null &&
+                lastMessage?.role == MessageRole.USER && lastMessage.isNoticeOnly
+            if (query == null && !noticeTurn) {
                 Log.i(TAG, "cloud memory skipped: no normal user turn")
                 null
             } else {
                 try {
                     withTimeoutOrNull(10_000) {
-                        MemoryCloudClient.context(query, k = 6)
-                    }
+                        if (noticeTurn) {
+                            // 独处/心跳这类没有用户输入的轮：给最近发生的 + 刚捞到的素材
+                            MemoryCloudClient.context(q = "", k = 0, recent = 4, candidates = 6)
+                        } else {
+                            MemoryCloudClient.context(q = query.orEmpty(), k = 6, recent = 3, candidates = 3)
+                        }
+                    }?.takeIf { it.isNotBlank() } ?: CLOUD_MEMORY_FALLBACK
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "cloud memory context failed", e)
-                    null
+                    CLOUD_MEMORY_FALLBACK
                 }
             }
         } else {
@@ -335,8 +346,10 @@ class ChatRequestFactory(
                 if (!turn.cloudMemoryBlock.isNullOrBlank()) {
                     appendLine()
                     append(turn.cloudMemoryBlock)
-                    appendLine()
-                    append("（以上记忆来自小手机云端记忆库；诉诉让你记住、提醒或安排事情时，先用 memory_write 写一条记忆，再视需要调待办或未来指令工具。）")
+                    if (turn.cloudMemoryBlock != CLOUD_MEMORY_FALLBACK) {
+                        appendLine()
+                        append("（以上记忆来自小手机云端记忆库；记忆库是你自己的，写不写由你定：想留就用 memory_write，记错了用 memory_update 改原来那条，不想留了用 memory_delete 移出。诉诉让你记住、提醒或安排事情时，也先写一条记忆，再视需要调待办或未来指令工具。）")
+                    }
                 } else if (!turn.cloudMemoryActive && assistant.enableMemory) {
                     appendLine()
                     append(
