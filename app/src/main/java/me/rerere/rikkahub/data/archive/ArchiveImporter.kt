@@ -9,7 +9,7 @@ import kotlin.uuid.Uuid
 /**
  * 往昔导入器：吃 PC 端转好的 NDJSON（一行一条）。
  *
- * 每行格式：{"s":"会话id","at":毫秒,"k":"user|assistant","t":"正文","n":原编号}
+ * 每行格式：{"s":"会话id","at":毫秒,"k":"user|assistant|thinking|tool","t":"正文","tool":"工具名（k=tool 时）","n":原编号}
  *
  * 导入的每一条都打上 batch 标记，测试完可以按 batch 一次清干净。
  */
@@ -32,6 +32,8 @@ object ArchiveImporter {
         /** 可选：情绪坐标；不填就本地粗标 */
         val v: Float? = null,
         val a: Float? = null,
+        /** 可选：工具名；k=tool 时填 */
+        val tool: String = "",
     )
 
     data class Result(
@@ -83,7 +85,12 @@ object ArchiveImporter {
                 } else {
                     val k = keyOf(parsed.s, parsed.at, parsed.t)
                     // 先更新「上一句用户原话」再判重：上次已导入的用户消息被跳过时，这次的助手条目也能带上它
-                    val kind = if (parsed.k == "assistant") "assistant" else "user"
+                    val kind = when (parsed.k) {
+                        "assistant" -> "assistant"
+                        "thinking" -> "thinking"
+                        "tool" -> "tool"
+                        else -> "user"
+                    }
                     val quote = parsed.q.trim().ifBlank { parsed.t }
                     val userQuote = if (kind == "user") {
                         lastUserQuote[parsed.s] = quote
@@ -111,6 +118,7 @@ object ArchiveImporter {
                                 at = parsed.at,
                                 kind = kind,
                                 text = parsed.t,
+                                tool = parsed.tool,
                                 batch = batch,
                                 evidenceQuote = quote,
                                 evidenceSessionId = parsed.s,
