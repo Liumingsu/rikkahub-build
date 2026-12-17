@@ -246,6 +246,27 @@ fun GalleryPage() {
                     )
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "分组",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = !groupByFolder,
+                    onClick = { groupByFolder = false },
+                    label = { Text("按月") },
+                )
+                FilterChip(
+                    selected = groupByFolder,
+                    onClick = { groupByFolder = true },
+                    label = { Text("按来源") },
+                )
+            }
 
             if (shown.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
