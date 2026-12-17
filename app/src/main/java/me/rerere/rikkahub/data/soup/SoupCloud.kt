@@ -31,13 +31,15 @@ object SoupCloud {
         }
 
     /** 同步读本地缓存并装进 [SoupCatalogue]（不进网络）。返回装了汤数。 */
-    fun applyCached(context: Context): Int = runCatching {
+    fun applyCached(context: Context): Int {
         val f = cacheFile(context)
         if (!f.exists()) return 0
-        val list = soupJson.decodeFromString(ListSerializer(SoupPuzzle.serializer()), f.readText())
-        SoupCatalogue.installCloud(list)
-        list.size
-    }.getOrDefault(0)
+        return runCatching {
+            val list = soupJson.decodeFromString(ListSerializer(SoupPuzzle.serializer()), f.readText())
+            SoupCatalogue.installCloud(list)
+            list.size
+        }.getOrDefault(0)
+    }
 
     /**
      * 保证云端题库已加载：已有缓存且不到 1 小时就不联网；否则去云端拉一次。
