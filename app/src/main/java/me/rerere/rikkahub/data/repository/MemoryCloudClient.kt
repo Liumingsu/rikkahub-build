@@ -229,7 +229,7 @@ object MemoryCloudClient {
             put("title", title)
             put("tags", buildJsonArray { tags.forEach { add(it) } })
             put("importance", importance)
-            put("source", "elowen")
+            put("source", "jiaren")
             if (happenedAt.isNotBlank()) put("happened_at", happenedAt)
             if (mood.isNotBlank()) put("mood", mood)
             if (candidateIds.isNotEmpty()) {
@@ -286,6 +286,28 @@ object MemoryCloudClient {
     }
 
     private fun getJson(url: String): JsonObject = getJson(url, client)
+
+    /** 云端海龟汤题库索引（/rest/soup/index） */
+    suspend fun soupIndexRaw(): JsonObject = withContext(Dispatchers.IO) {
+        getJson(baseUrl() + "/rest/soup/index")
+    }
+
+    /** 云端某个汤包（/rest/soup/pack?id=） */
+    suspend fun soupPackRaw(id: String): JsonObject = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/rest/soup/pack")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("id", id)
+            ?.build()
+            ?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：${baseUrl()}")
+        getJson(url)
+    }
+
+    /** 云端剧本书单（/rest/story/index） */
+    suspend fun storyIndexRaw(): JsonObject = withContext(Dispatchers.IO) {
+        getJson(baseUrl() + "/rest/story/index")
+    }
 
     private fun getJson(url: String, httpClient: OkHttpClient): JsonObject {
         val request = Request.Builder()
