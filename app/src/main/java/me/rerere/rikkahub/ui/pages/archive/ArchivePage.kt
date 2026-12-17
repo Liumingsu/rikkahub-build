@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.Refresh03
+import me.rerere.hugeicons.stroke.Add01
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,11 +13,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +64,7 @@ import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.rikkahub.data.archive.ArchiveEntry
 import me.rerere.rikkahub.data.archive.ArchiveImporter
+import me.rerere.rikkahub.data.archive.ArchiveManualImport
 import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.archive.ArchiveVersion
 import me.rerere.rikkahub.data.archive.ArchiveVersionStore
@@ -105,6 +109,7 @@ fun ArchivePage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var showClearDialog by remember { mutableStateOf(false) }
+    var showManualDialog by remember { mutableStateOf(false) }
     var showVectorDialog by remember { mutableStateOf(false) }
     var vectorMsg by remember { mutableStateOf<String?>(null) }
     var vectorCount by remember { mutableStateOf(ArchiveVectorIndex.count) }
@@ -315,6 +320,20 @@ fun ArchivePage() {
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                 )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { showManualDialog = true }) {
+                        Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("手动加一段")
+                    }
+                }
             }
 
             item {
@@ -697,6 +716,117 @@ fun ArchivePage() {
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showManualDialog) {
+        var manualText by remember { mutableStateOf("") }
+        var manualTime by remember {
+            mutableStateOf(ArchiveManualImport.formatMinute(System.currentTimeMillis()))
+        }
+        var firstIsUser by remember { mutableStateOf(true) }
+        var manualErr by remember { mutableStateOf<String?>(null) }
+        var manualBusy by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!manualBusy) showManualDialog = false },
+            title = { Text("手动加一段对话") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "把对话粘进来。每句前写「我：」或「先生：」会自动分清；都没写的话按段落交替（第一句按下面选的）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = manualText,
+                        onValueChange = { manualText = it; manualErr = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("对话内容") },
+                        placeholder = { Text("我：……\n先生：……") },
+                        minLines = 5,
+                        maxLines = 8,
+                    )
+                    OutlinedTextField(
+                        value = manualTime,
+                        onValueChange = { manualTime = it; manualErr = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("开始时间（精确到分）") },
+                        supportingText = { Text("第一句记这个时间，后面每句往后顺延 1 分钟") },
+                        singleLine = true,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = firstIsUser,
+                            onClick = { firstIsUser = true },
+                            label = { Text("第一句是我") },
+                        )
+                        FilterChip(
+                            selected = !firstIsUser,
+                            onClick = { firstIsUser = false },
+                            label = { Text("第一句是先生") },
+                        )
+                        TextButton(
+                            onClick = {
+                                manualTime = ArchiveManualImport.formatMinute(System.currentTimeMillis())
+                                manualErr = null
+                            }
+                        ) { Text("现在") }
+                    }
+                    manualErr?.let { msg ->
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !manualBusy && manualText.isNotBlank(),
+                    onClick = {
+                        val startAt = ArchiveManualImport.parseMinute(manualTime)
+                        if (startAt == null) {
+                            manualErr = "开始时间要写成 2026-12-17 23:05 这样"
+                        } else {
+                            manualBusy = true
+                            manualErr = null
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        ArchiveManualImport.importText(context, manualText, startAt, firstIsUser)
+                                    }
+                                }
+                                manualBusy = false
+                                result.onSuccess { r ->
+                                    if (r.addedEntries > 0) {
+                                        showManualDialog = false
+                                        reloadKey += 1
+                                        importMsg = "已手动加入 ${r.addedEntries} 条往昔" +
+                                            if (r.skipped > 0) "（跳过重复 ${r.skipped} 条）" else ""
+                                    } else {
+                                        manualErr = if (r.skipped > 0) {
+                                            "这些内容已经加过了（${r.skipped} 条重复）"
+                                        } else {
+                                            "没有识别到能加进去的文字"
+                                        }
+                                    }
+                                }.onFailure { manualErr = "保存失败：${it.message ?: "未知错误"}" }
+                            }
+                        }
+                    },
+                ) { Text(if (manualBusy) "保存中…" else "加入往昔") }
+            },
+            dismissButton = {
+                TextButton(enabled = !manualBusy, onClick = { showManualDialog = false }) { Text("取消") }
             },
         )
     }
