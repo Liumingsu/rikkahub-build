@@ -152,7 +152,6 @@ class StoryPromptBuilderTest {
         assertContains(player.text, "甲的私密设定：其实我是卧底。", "玩家提示")
         assertContains(player.text, "本人层（先生）", "玩家提示")
         assertNotContains(other.text, "甲的私密设定", "其他玩家提示")
-        assertNotContains(other.text, "乙的私密设定", "其他玩家提示")
         assertContains(other.text, "乙的私密设定", "其他玩家提示")
         assertNotContains(other.text, "甲的简介", "其他玩家提示")
         // 未透露线索、线索答案、NPC 秘密、真相、结局页
