@@ -219,6 +219,7 @@ object MemoryCloudClient {
         happenedAt: String = "",
         mood: String = "",
         candidateIds: List<String> = emptyList(),
+        source: String = "jiaren",
     ): Long? = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/write").toHttpUrlOrNull()?.toString()
@@ -229,7 +230,7 @@ object MemoryCloudClient {
             put("title", title)
             put("tags", buildJsonArray { tags.forEach { add(it) } })
             put("importance", importance)
-            put("source", "jiaren")
+            put("source", source)
             if (happenedAt.isNotBlank()) put("happened_at", happenedAt)
             if (mood.isNotBlank()) put("mood", mood)
             if (candidateIds.isNotEmpty()) {
@@ -307,6 +308,68 @@ object MemoryCloudClient {
     /** 云端剧本书单（/rest/story/index） */
     suspend fun storyIndexRaw(): JsonObject = withContext(Dispatchers.IO) {
         getJson(baseUrl() + "/rest/story/index")
+    }
+
+    /** 云端某个剧本包（/rest/story/book?id=）的原始 JSON 文本 */
+    suspend fun storyBookRaw(id: String): String = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/rest/story/book")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("id", id)
+            ?.build()
+            ?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：${baseUrl()}")
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer ${token()}")
+            .build()
+        getText(request, client)
+    }
+
+    /** 云端剧本资源（/rest/story/asset?id=&path=assets/...）的原始字节；失败抛异常 */
+    suspend fun storyAsset(id: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/rest/story/asset")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("id", id)
+            ?.addQueryParameter("path", path)
+            ?.build()
+            ?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：${baseUrl()}")
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer ${token()}")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    when (response.code) {
+                        401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
+                        404 -> "云端没有这个资源（HTTP 404）"
+                        else -> "云端返回 HTTP ${response.code}"
+                    }
+                )
+            }
+            response.body?.bytes() ?: throw IllegalStateException("云端返回内容为空")
+        }
+    }
+
+    private fun getText(request: Request, httpClient: OkHttpClient): String {
+        httpClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    when (response.code) {
+                        401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
+                        404 -> "云端没有这个剧本（HTTP 404）"
+                        else -> "云端返回 HTTP ${response.code}"
+                    }
+                )
+            }
+            return text
+        }
     }
 
     private fun getJson(url: String, httpClient: OkHttpClient): JsonObject {
