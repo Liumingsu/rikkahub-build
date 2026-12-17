@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
 import kotlinx.coroutines.Dispatchers
@@ -237,13 +238,21 @@ fun ImportExportTab(
                 } else null,
                 headlineContent = { Text(stringResource(R.string.backup_page_local_backup_export)) },
                 supportingContent = {
-                    Text(
-                        if (isExporting) {
-                            stringResource(R.string.backup_page_exporting)
-                        } else {
-                            stringResource(R.string.backup_page_export_desc)
-                        }
-                    )
+                    Column {
+                        Text(
+                            if (isExporting) {
+                                stringResource(R.string.backup_page_exporting)
+                            } else {
+                                stringResource(R.string.backup_page_export_desc)
+                            }
+                        )
+                        Text(
+                            text = me.rerere.rikkahub.data.export.BackupCatalog.SENSITIVE_DATA_WARNING,
+                            fontSize = 12.sp,
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 },
                 leadingContent = { BackupActionIcon(HugeIcons.FileExport, loading = isExporting) },
             )
