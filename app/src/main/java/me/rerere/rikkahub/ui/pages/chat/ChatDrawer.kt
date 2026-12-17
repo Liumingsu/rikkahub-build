@@ -769,13 +769,6 @@ private fun DrawerActions(navController: Navigator) {
             text = stringResource(R.string.media_creation_title),
             onClick = { navController.navigate(Screen.MediaCreationSessions) },
         )
-
-        // 翻译入口
-        DrawerEntry(
-            icon = HugeIcons.LanguageCircle,
-            text = stringResource(R.string.chat_page_menu_ai_translator),
-            onClick = { navController.navigate(Screen.Translator) },
-        )
     }
 }
 
