@@ -10,7 +10,8 @@ import kotlin.uuid.Uuid
 /**
  * 往昔「手动加一段」：把粘贴的一段对话按行分人、按分钟排时间写进往昔。
  *
- * - 写了「我：」「先生：」这类名字前缀就按名字分；没写就按段落/行交替，第一句是谁由界面选。
+ * - 写了「我：」「先生：」这类名字前缀就按名字分；没写就按空行分段交替，第一句是谁由界面选；
+ *   没有空行的整段文字只算一条，界面也可以勾「整段算一条」。
  * - 时间填的是第一句的时间（精确到分），后面每句顺延 1 分钟，保证顺序不乱。
  * - 会话沿用当前时间最新的一段（没有就新建），这样新窗交接和普通导入看到的是同一段连续记忆。
  * - 条目标记 batch = manual，不会被「清空测试数据」误删。
@@ -21,7 +22,7 @@ object ArchiveManualImport {
 
     data class Bubble(val kind: String, val text: String)
 
-    enum class Mode { LABELED, ALTERNATING }
+    enum class Mode { LABELED, ALTERNATING, WHOLE }
 
     data class Parsed(val mode: Mode, val bubbles: List<Bubble>)
 
@@ -47,9 +48,16 @@ object ArchiveManualImport {
     /**
      * 把粘贴的文字拆成一条条对话。
      *
-     * 只要文中出现任意一个认识的名字前缀，就按「有名字」模式；否则按空行（没有空行就按行）交替。
+     * 勾了 [wholeAsOne] 就整段只算一条；否则只要文中出现任意一个认识的名字前缀，就按「有名字」模式；
+     * 都没写名字时只按空行分段交替（不再按单行拆，免得多段的先生被拆成交替对话）。
      */
-    fun parse(text: String, firstIsUser: Boolean): Parsed {
+    fun parse(text: String, firstIsUser: Boolean, wholeAsOne: Boolean = false): Parsed {
+        if (wholeAsOne) {
+            val body = text.trim().trim('\n', ' ', '\t', '\u3000')
+            if (body.isEmpty()) return Parsed(Mode.WHOLE, emptyList())
+            val kind = if (firstIsUser) "user" else "assistant"
+            return Parsed(Mode.WHOLE, listOf(Bubble(kind, body)))
+        }
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         val labeled = lines.any { speakerOf(it.trimStart()) != null }
         if (labeled) {
@@ -86,11 +94,7 @@ object ArchiveManualImport {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return Parsed(Mode.ALTERNATING, emptyList())
         val blankGap = Regex("\\n\\s*\\n")
-        val blocks = if (blankGap.containsMatchIn(trimmed)) {
-            trimmed.split(blankGap).map { it.trim() }.filter { it.isNotEmpty() }
-        } else {
-            trimmed.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-        }
+        val blocks = trimmed.split(blankGap).map { it.trim() }.filter { it.isNotEmpty() }
         val bubbles = blocks.mapIndexed { i, body ->
             val mine = if (i % 2 == 0) firstIsUser else !firstIsUser
             Bubble(if (mine) "user" else "assistant", body)
@@ -142,14 +146,16 @@ object ArchiveManualImport {
      *
      * @param startAt 第一句的时间（毫秒）
      * @param firstIsUser 内容里没写名字时，第一句算不算「我」说的
+     * @param wholeAsOne 整段文字只算一条（整段是同一个人说的话时用）
      */
     fun importText(
         context: Context,
         text: String,
         startAt: Long,
         firstIsUser: Boolean,
+        wholeAsOne: Boolean = false,
     ): Result {
-        val bubbles = parse(text, firstIsUser).bubbles
+        val bubbles = parse(text, firstIsUser, wholeAsOne).bubbles
         if (bubbles.isEmpty()) return Result()
 
         val state = ArchiveStore.load(context)
