@@ -61,8 +61,6 @@ class ChatToolFactory(
         val tools = buildList {
             if (cloudMemory) {
                 addAll(buildCloudMemoryTools())
-            } else if (assistant.enableMemory) {
-                addAll(buildMemoryTools(memoryRepository, assistant.memoryId, context))
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))
