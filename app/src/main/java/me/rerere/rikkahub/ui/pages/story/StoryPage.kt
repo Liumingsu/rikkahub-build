@@ -506,8 +506,8 @@ private fun StorySetupContent(
         if (book == null) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (controller.loading) {
                     CircularProgressIndicator()
@@ -1308,7 +1308,7 @@ private fun CloudImage(bookId: String, path: String) {
     val bmp = bitmap
     if (bmp != null) {
         Image(
-            image = bmp,
+            bitmap = bmp,
             contentDescription = null,
             contentScale = ContentScale.FillWidth,
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
