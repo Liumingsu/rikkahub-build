@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Book04
+import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Favourite
 import me.rerere.hugeicons.stroke.GridView
 import me.rerere.hugeicons.stroke.Idea01
@@ -95,6 +96,7 @@ fun GamesHubPage() {
 
     val games = listOf(
         GameEntry("soup", "海龟汤", "它出题", HugeIcons.Idea01, Screen.Soup),
+        GameEntry("story", "剧本杀", "跟先生演一本", HugeIcons.Book03, Screen.Story),
         GameEntry("gomoku", "五子棋", "跟它下一盘", HugeIcons.Puzzle, Screen.Gomoku),
         GameEntry("ershidian", "24点", "四个数凑二十四", HugeIcons.Target01, Screen.Ershidian),
         GameEntry("tarot", "塔罗", "每天一张牌", HugeIcons.MagicWand01, Screen.Tarot),
