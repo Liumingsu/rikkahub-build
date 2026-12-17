@@ -184,6 +184,8 @@ class LocalTools(
         tools.addAll(buildHomesteadTools(context))
         // 相册：分组只读
         tools.addAll(buildGalleryTools(context, filesManager))
+        // 塔罗 / 星盘 / 任意门 / 听声音：已落盘结果的只读视图
+        tools.addAll(buildExtraReadTools(context))
         // 不支持的渠道和系统版本上，之前在别处开过（比如导入的备份）也不提供
         if (options.contains(LocalToolOption.PhoneUse) && PhoneUseManager.isSupported) {
             tools.add(phoneUseTool)
