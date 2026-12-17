@@ -118,6 +118,7 @@ private val PHONE_HOME_APPS: List<PhoneApp> = listOf(
     PhoneApp("藏书阁", HugeIcons.Book04, Screen.Library),
     PhoneApp("小角落", HugeIcons.BubbleChat, Screen.Corner),
     PhoneApp("海龟汤", HugeIcons.Idea01, Screen.Soup),
+    PhoneApp("剧本杀", HugeIcons.Book04, Screen.Story),
     PhoneApp("塔罗", HugeIcons.Favourite, Screen.Tarot),
     PhoneApp("星盘", HugeIcons.Sparkles, Screen.Astro),
     PhoneApp("电台", HugeIcons.PlayCircle, Screen.Radio),
