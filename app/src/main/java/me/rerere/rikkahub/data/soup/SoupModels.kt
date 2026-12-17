@@ -50,7 +50,7 @@ internal val soupJson = Json {
  * 都是短篇，够在聊天里一问一答玩完。
  */
 object SoupCatalogue {
-    val puzzles: List<SoupPuzzle> = listOf(
+    private val builtin: List<SoupPuzzle> = listOf(
         SoupPuzzle(
             id = "elevator",
             title = "十二楼",
@@ -119,6 +119,21 @@ object SoupCatalogue {
             hints = listOf("生日是指月日，不是年份。", "他们出生时不在陆地上。", "中间隔了一分钟。"),
         ),
     )
+
+    /** 云端题库（/rest/soup/pack）拉下来的汤；为空时回落到内置的小题库。 */
+    @Volatile
+    private var cloud: List<SoupPuzzle> = emptyList()
+
+    val puzzles: List<SoupPuzzle>
+        get() = cloud.ifEmpty { builtin }
+
+    val isCloud: Boolean
+        get() = cloud.isNotEmpty()
+
+    /** 用云端题库替换；传空列表等于回到内置题库。缓存由 [SoupCloud] 负责。 */
+    fun installCloud(list: List<SoupPuzzle>) {
+        cloud = list.filter { it.id.isNotBlank() && it.surface.isNotBlank() }
+    }
 
     fun find(id: String): SoupPuzzle? = puzzles.firstOrNull { it.id == id || it.title == id }
 
