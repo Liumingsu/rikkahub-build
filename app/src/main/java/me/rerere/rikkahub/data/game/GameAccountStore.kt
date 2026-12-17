@@ -22,8 +22,9 @@ data class GameRecord(
 /**
  * 防沉迷状态。
  *
- * - 每天最多玩 [GameAccountStore.DAILY_LIMIT_MS]；
- * - 22:00 到次日 08:00 为休息时段，这段时间不开放游戏；
+ * - 每天最多记录 [GameAccountStore.DAILY_LIMIT_MS]；
+ * - 22:00 到次日 08:00 为休息时段；
+ * - 只提醒、不拦截：休息时段或超过每日时长仍可继续玩，界面只给一句提醒；
  * - sessionStartedAt 在「进入游戏」时写入，回大厅或离开时清零。
  */
 @Serializable
@@ -76,7 +77,7 @@ object GameAccountStore {
 
     /** 每天最多 60 分钟 */
     const val DAILY_LIMIT_MS = 60 * 60_000L
-    /** 休息时段：22:00 – 次日 08:00 */
+    /** 休息时段：22:00 – 次日 08:00（只做提醒，不拦截） */
     const val CURFEW_START_HOUR = 22
     const val CURFEW_END_HOUR = 8
     /** 每次 tick 最多累计 3 分钟，避免应用后台挂起后把长时间算成游玩 */
@@ -239,10 +240,10 @@ object GameAccountStore {
         val aa = state.antiAddiction
         val curfew = isCurfewAt(now)
         val remaining = (DAILY_LIMIT_MS - aa.playedMsToday).coerceAtLeast(0L)
-        val allowed = !curfew && remaining > 0L
+        val allowed = true
         val message = when {
-            curfew -> "现在是休息时间（22:00–08:00），先去休息吧，明天再来玩。"
-            remaining <= 0L -> "今天已经玩满 ${DAILY_LIMIT_MS / 60_000} 分钟啦，明天再来吧。"
+            curfew -> "现在是休息时间（22:00–08:00），早点休息更好；想再玩一会儿也可以。"
+            remaining <= 0L -> "今天已经玩满 ${DAILY_LIMIT_MS / 60_000} 分钟啦，记得歇一歇；想继续也可以。"
             else -> "今天还可以玩 ${(remaining + 59_999L) / 60_000L} 分钟。"
         }
         return AntiAddictionStatus(
@@ -260,23 +261,14 @@ object GameAccountStore {
      */
     @Synchronized
     fun tick(context: Context, now: Long = System.currentTimeMillis()): AntiAddictionStatus {
-        var state = advanced(readState(context), now, capGap = true)
-        val aa = state.antiAddiction
-        val curfew = isCurfewAt(now)
-        val remaining = (DAILY_LIMIT_MS - aa.playedMsToday).coerceAtLeast(0L)
-        val allowed = !curfew && remaining > 0L
-        if (aa.sessionStartedAt > 0L && !allowed) {
-            state = state.copy(
-                antiAddiction = aa.copy(sessionStartedAt = 0L, lastTickAt = 0L),
-            )
-        }
+        val state = advanced(readState(context), now, capGap = true)
         persist(context, state)
         return antiAddictionStatus(context, now)
     }
 
     /**
-     * 进入一个小游戏：先结算上一段时长，再检查防沉迷。
-     * 允许则开始 session 并把该游戏的游玩次数 +1；不允许返回 false，不计数。
+     * 进入一个小游戏：先结算上一段时长，再开始新 session 并把该游戏的游玩次数 +1。
+     * 防沉迷只提醒不拦截，所以总是返回 true。
      */
     @Synchronized
     fun enterGame(
@@ -286,15 +278,6 @@ object GameAccountStore {
     ): Boolean {
         var state = advanced(readState(context), now, capGap = true)
         val aa = state.antiAddiction
-        val curfew = isCurfewAt(now)
-        val remaining = (DAILY_LIMIT_MS - aa.playedMsToday).coerceAtLeast(0L)
-        if (curfew || remaining <= 0L) {
-            if (aa.sessionStartedAt > 0L) {
-                state = state.copy(antiAddiction = aa.copy(sessionStartedAt = 0L, lastTickAt = 0L))
-            }
-            persist(context, state)
-            return false
-        }
         val record = state.records[gameId] ?: GameRecord()
         state = state.copy(
             records = state.records + (gameId to record.copy(
