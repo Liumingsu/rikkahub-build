@@ -1,7 +1,5 @@
 package me.rerere.rikkahub.data.datastore
 
-import me.rerere.rikkahub.BuildConfig
-
 import me.rerere.rikkahub.data.ai.mcp.McpCommonOptions
 import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
 import kotlin.uuid.Uuid
@@ -16,12 +14,8 @@ internal fun Settings.normalized(): Settings =
 
 // 补齐缺失的内置提供商/助手/TTS，内置提供商和推荐提供商的描述信息始终以代码里的为准
 internal fun Settings.withBuiltInDefaults(): Settings {
+    // 内置提供商也可以删除：只有全部删空时才回填整套默认，不再按 id 逐个补回
     var providers = this.providers.ifEmpty { DEFAULT_PROVIDERS }.toMutableList()
-    DEFAULT_PROVIDERS.forEach { defaultProvider ->
-        if (providers.none { it.id == defaultProvider.id }) {
-            providers.add(defaultProvider.copyProvider())
-        }
-    }
     providers = providers.map { provider ->
         val defaultProvider = DEFAULT_PROVIDERS.find { it.id == provider.id }
         val recommendedProvider = RECOMMENDED_PROVIDERS.find { it.id == provider.id }
@@ -120,7 +114,7 @@ val AUTO_COMPRESS_THRESHOLD_RANGE = 0.5f..0.95f
 /** 哔哩哔哩的 MCP 服务固定用这个 id，重装也只补一次。 */
 private val BILITUBE_MCP_ID = Uuid.parse("b1111111-0000-4000-8000-000000000001")
 private const val BILITUBE_MCP_URL = "https://bili-mcp.liumingsu.com/mcp"
-private val BILITUBE_MCP_TOKEN = BuildConfig.BILITUBE_MCP_TOKEN
+private const val BILITUBE_MCP_TOKEN = "AG--uggnY83DxKHpy2xcsXTZy3XtO_V6"
 
 /**
  * 第一次启动时把哔哩哔哩的 MCP 服务补进来，顺手给每个助手勾上。
