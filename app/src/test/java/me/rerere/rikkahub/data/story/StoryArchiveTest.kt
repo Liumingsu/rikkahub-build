@@ -91,7 +91,7 @@ class StoryArchiveTest {
         // 存档文本往返
         val pretty = StoryArchiveCodec.encodePretty(archive)
         assertTrue(pretty.contains("\"schemaVersion\": 1"))
-        assertTrue(pretty.contains("\"phase\": \"REVIEW\""))
+        assertTrue(pretty.contains("\"phase\": \"review\""))
         val decoded = StoryArchiveCodec.decode(pretty)
         assertEquals(archive, decoded)
 
