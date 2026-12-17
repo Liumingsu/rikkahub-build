@@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.transformers.onGenerationFinish
 import me.rerere.rikkahub.data.ai.transformers.transformThinkTags
 import me.rerere.rikkahub.data.ai.transformers.transforms
 import me.rerere.rikkahub.data.ai.transformers.visualTransforms
+import me.rerere.rikkahub.data.archive.ArchiveHandoff
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.memory.MemoryConflict
@@ -94,6 +95,8 @@ class ChatTurnContext(
     val cloudMemoryBlock: String? = null,
     /** 云端记忆已启用（即便本轮未拿到块）时不要再注入本地记忆提示词 */
     val cloudMemoryActive: Boolean = false,
+    /** 新窗第一轮：从往昔带过来的最近几轮对话（内部消息，只进请求不进对话记录） */
+    val archiveHandoff: List<UIMessage> = emptyList(),
 )
 
 /** 把会话变成发给模型的请求：系统提示词、上下文裁剪、输入输出转换都在这里 */
@@ -203,6 +206,15 @@ class ChatRequestFactory(
         } else {
             null
         }
+        // 新窗开头几轮：把往昔里最近一段对话的最后几轮原样带进请求，接上之前的语气和内容
+        val ownMessageCount = conversation.currentMessages.count {
+            (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) && !it.isNoticeOnly
+        }
+        val archiveHandoff: List<UIMessage> = if (ArchiveHandoff.shouldAttach(ownMessageCount)) {
+            withContext(Dispatchers.IO) { ArchiveHandoff.buildMessages(context) }
+        } else {
+            emptyList()
+        }
         return ChatTurnContext(
             settings = settings,
             assistant = assistant,
@@ -223,6 +235,7 @@ class ChatRequestFactory(
             conflicts = memoryConflicts,
             cloudMemoryBlock = cloudMemoryBlock,
             cloudMemoryActive = cloudActive,
+            archiveHandoff = archiveHandoff,
         )
     }
 
@@ -330,7 +343,7 @@ class ChatRequestFactory(
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     ): StepRequest {
         val assistant = turn.assistant
-        val requestMessages = buildList {
+        val transformedMessages = buildList {
             val system = buildString {
                 val effectiveSystemPrompt =
                     if (assistant.allowConversationSystemPrompt && !turn.conversationSystemPrompt.isNullOrBlank()) {
@@ -403,6 +416,17 @@ class ChatRequestFactory(
             processingStatus = processingStatus,
             workspaceCwd = turn.workspaceCwd,
         ).expandNotices()
+        val requestMessages = if (turn.archiveHandoff.isEmpty()) {
+            transformedMessages
+        } else {
+            // 往昔交接的几轮接在系统提示词后面、本轮对话前面，像之前就聊过一样
+            val leadingSystem = if (transformedMessages.firstOrNull()?.role == MessageRole.SYSTEM) 1 else 0
+            buildList {
+                addAll(transformedMessages.take(leadingSystem))
+                addAll(turn.archiveHandoff)
+                addAll(transformedMessages.drop(leadingSystem))
+            }
+        }
         val params = TextGenerationParams(
             model = turn.model,
             temperature = assistant.temperature,
