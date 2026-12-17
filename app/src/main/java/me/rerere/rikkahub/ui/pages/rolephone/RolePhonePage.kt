@@ -1,7 +1,9 @@
 package me.rerere.rikkahub.ui.pages.rolephone
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +65,7 @@ import me.rerere.hugeicons.stroke.SmartPhone01
 import me.rerere.hugeicons.stroke.Time02
 import me.rerere.rikkahub.data.rolephone.RolePhoneContent
 import me.rerere.rikkahub.data.rolephone.RolePhoneStore
+import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
 
 private val ROLE_PHONE_TIME_FORMATTER: DateTimeFormatter =
@@ -95,6 +100,12 @@ private fun RolePhoneApp.icon(): ImageVector = when (this) {
     RolePhoneApp.Calls -> HugeIcons.Time02
     RolePhoneApp.Messages -> HugeIcons.Message02
     RolePhoneApp.Photos -> HugeIcons.Image01
+}
+
+private fun RolePhoneApp.artName(): String = when (this) {
+    RolePhoneApp.Calls -> "icon_calls"
+    RolePhoneApp.Messages -> "icon_messages"
+    RolePhoneApp.Photos -> "icon_photos"
 }
 
 private fun RolePhoneApp.hint(content: RolePhoneContent): String = when (this) {
@@ -153,6 +164,8 @@ private fun RolePhoneHome(
     content: RolePhoneContent,
     onOpen: (RolePhoneApp) -> Unit,
 ) {
+    val context = LocalContext.current
+    val bgArt = remember { sceneArt(context, "bg_rolephone") }
     val scheme = MaterialTheme.colorScheme
     val wallpaper = remember(scheme.primaryContainer, scheme.surface, scheme.tertiaryContainer) {
         Brush.verticalGradient(
@@ -163,36 +176,55 @@ private fun RolePhoneHome(
             ),
         )
     }
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(wallpaper)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item { RolePhoneStatusRow() }
-        item { RolePhoneClock() }
-        item { RolePhoneOwnerCard(content) }
-        item { RolePhoneAppGrid(content, onOpen) }
-        item { RolePhoneRecentCard(content, onOpen) }
-        item {
-            Text(
-                text = "这些记录存在本机，先生可以更新；不会改动聊天或相册。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (bgArt != null) {
+            Image(
+                bitmap = bgArt,
+                contentDescription = "角色手机背景",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFF6EFE0).copy(alpha = 0.45f)),
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize().background(wallpaper))
+        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item { RolePhoneStatusRow() }
+            item { RolePhoneClock(onArt = bgArt != null) }
+            item { RolePhoneOwnerCard(content) }
+            item { RolePhoneAppGrid(content, onOpen) }
+            item { RolePhoneRecentCard(content, onOpen) }
+            item {
+                Text(
+                    text = "这些记录存在本机，先生可以更新；不会改动聊天或相册。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (bgArt != null) Color(0xFF5B4A34)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun RolePhoneStatusRow() {
+    val context = LocalContext.current
+    val phoneArt = remember { sceneArt(context, "icon_phone") }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -228,12 +260,21 @@ private fun RolePhoneStatusRow() {
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = HugeIcons.SmartPhone01,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp),
-                )
+                if (phoneArt != null) {
+                    Image(
+                        bitmap = phoneArt,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = HugeIcons.SmartPhone01,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = "不联网",
@@ -246,7 +287,7 @@ private fun RolePhoneStatusRow() {
 }
 
 @Composable
-private fun RolePhoneClock() {
+private fun RolePhoneClock(onArt: Boolean = false) {
     val now by produceState(initialValue = LocalDateTime.now()) {
         while (true) {
             delay(1_000L)
@@ -263,12 +304,13 @@ private fun RolePhoneClock() {
             text = now.format(ROLE_PHONE_TIME_FORMATTER),
             style = MaterialTheme.typography.displayLarge,
             fontWeight = FontWeight.Light,
+            color = if (onArt) Color(0xFF4A3B2E) else Color.Unspecified,
             maxLines = 1,
         )
         Text(
             text = now.format(ROLE_PHONE_DATE_FORMATTER),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (onArt) Color(0xFF5B4A34) else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -325,11 +367,13 @@ private fun RolePhoneAppGrid(
     content: RolePhoneContent,
     onOpen: (RolePhoneApp) -> Unit,
 ) {
+    val context = LocalContext.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RolePhoneApp.entries.forEach { app ->
+            val art = remember(app) { sceneArt(context, app.artName()) }
             Surface(
                 onClick = { onOpen(app) },
                 shape = RoundedCornerShape(26.dp),
@@ -344,15 +388,27 @@ private fun RolePhoneAppGrid(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(
+                                if (art != null) Color.Transparent
+                                else MaterialTheme.colorScheme.primaryContainer,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = app.icon(),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp),
-                        )
+                        if (art != null) {
+                            Image(
+                                bitmap = art,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = app.icon(),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -399,6 +455,7 @@ private fun RolePhoneRecentCard(
             latestCall?.let { call ->
                 RolePhoneRecentRow(
                     icon = HugeIcons.Time02,
+                    artName = "icon_calls",
                     title = "通话 · ${call.name}",
                     summary = "${call.dateLabel} ${call.time}".trim(),
                     onClick = { onOpen(RolePhoneApp.Calls) },
@@ -407,6 +464,7 @@ private fun RolePhoneRecentCard(
             latestThread?.let { thread ->
                 RolePhoneRecentRow(
                     icon = HugeIcons.Message02,
+                    artName = "icon_messages",
                     title = "短信 · ${thread.name}",
                     summary = thread.preview,
                     onClick = { onOpen(RolePhoneApp.Messages) },
@@ -415,6 +473,7 @@ private fun RolePhoneRecentCard(
             latestPhoto?.let { photo ->
                 RolePhoneRecentRow(
                     icon = HugeIcons.Image01,
+                    artName = "icon_photos",
                     title = "相册 · ${photo.title}",
                     summary = photo.date,
                     onClick = { onOpen(RolePhoneApp.Photos) },
@@ -430,7 +489,10 @@ private fun RolePhoneRecentRow(
     title: String,
     summary: String,
     onClick: () -> Unit,
+    artName: String? = null,
 ) {
+    val context = LocalContext.current
+    val art = remember(artName) { artName?.let { sceneArt(context, it) } }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -447,15 +509,27 @@ private fun RolePhoneRecentRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                    .background(
+                        if (art != null) Color.Transparent
+                        else MaterialTheme.colorScheme.secondaryContainer,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(17.dp),
-                )
+                if (art != null) {
+                    Image(
+                        bitmap = art,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -490,24 +564,37 @@ internal fun RolePhoneTopBar(
     title: String,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val backArt = remember { sceneArt(context, "btn_back") }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilledTonalIconButton(
-            onClick = onBack,
-            shapes = IconButtonDefaults.shapes(),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = CustomColors.listItemColors.containerColor,
-            ),
-        ) {
-            Icon(
-                imageVector = HugeIcons.ArrowLeft01,
+        if (backArt != null) {
+            Image(
+                bitmap = backArt,
                 contentDescription = "返回",
-                modifier = Modifier.size(22.dp),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clickable(role = Role.Button, onClick = onBack),
             )
+        } else {
+            FilledTonalIconButton(
+                onClick = onBack,
+                shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = CustomColors.listItemColors.containerColor,
+                ),
+            ) {
+                Icon(
+                    imageVector = HugeIcons.ArrowLeft01,
+                    contentDescription = "返回",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Text(
