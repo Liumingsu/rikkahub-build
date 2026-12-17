@@ -150,7 +150,7 @@ private fun fmtWhen(memory: CloudMemory): String {
 private fun isAuto(memory: CloudMemory): Boolean = memory.source == "auto" || memory.createdBy == "ai"
 
 private fun sourceLabel(memory: CloudMemory): String = when (memory.source) {
-    "jiaren" -> "家机"
+    "jiaren" -> "先生"
     "user", "manual", "self", "me" -> "诉诉"
     else -> "小深"
 }
@@ -479,7 +479,7 @@ fun MemoryCloudPage() {
                         }
                         item(key = "src-jiaren") {
                             LayerChip(
-                                name = "家机",
+                                name = "先生",
                                 count = null,
                                 dotColor = null,
                                 selected = source == "jiaren",
