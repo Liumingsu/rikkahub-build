@@ -142,6 +142,7 @@ fun SettingAppsPage() {
                     AppItem("任意门", HugeIcons.MagicWand01) { navController.navigate(Screen.AnyDoor) }
                     AppItem("蓝眼泪", HugeIcons.Moon02) { navController.navigate(Screen.BlueTears) }
                     AppItem("旧聊天导入", HugeIcons.FileImport) { navController.navigate(Screen.SettingOldChatImport) }
+                    AppItem("AI 翻译", HugeIcons.LanguageCircle) { navController.navigate(Screen.Translator) }
                 }
             }
         }
