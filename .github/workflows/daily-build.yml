@@ -117,7 +117,8 @@ jobs:
       # 只跑剧本杀引擎的 JVM 单测（纯 Kotlin，不依赖 Android 运行时）；复用上面的 Gradle 缓存
       - name: Story engine unit tests
         run: |
-          ./gradlew :app:testGithubReleaseUnitTest --tests "me.rerere.rikkahub.data.story.*"
+          # AGP 9 默认只给 tested build type（debug）建单测任务，release 单测任务名不存在
+          ./gradlew :app:testGithubDebugUnitTest --tests "me.rerere.rikkahub.data.story.*"
 
       - name: Write version.json
         run: |
