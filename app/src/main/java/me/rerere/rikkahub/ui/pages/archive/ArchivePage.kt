@@ -1,0 +1,961 @@
+package me.rerere.rikkahub.ui.pages.archive
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import me.rerere.hugeicons.stroke.FileImport
+import me.rerere.hugeicons.stroke.Delete02
+import me.rerere.hugeicons.stroke.Refresh03
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Calendar03
+import me.rerere.hugeicons.stroke.Search01
+import me.rerere.rikkahub.data.archive.ArchiveEntry
+import me.rerere.rikkahub.data.archive.ArchiveImporter
+import me.rerere.rikkahub.data.archive.ArchiveStore
+import me.rerere.rikkahub.data.archive.ArchiveVersion
+import me.rerere.rikkahub.data.archive.ArchiveVersionStore
+import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
+import me.rerere.rikkahub.data.archive.EmotionTagger
+import me.rerere.rikkahub.data.game.GamePrefs
+import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.theme.CustomColors
+import org.koin.compose.koinInject
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.uuid.Uuid
+
+/** 往昔列表一次读盘的结果：总数、归档数、筛完的结果和可选类型。 */
+private data class ArchiveListSnapshot(
+    val totalAll: Int = 0,
+    val activeCount: Int = 0,
+    val archivedCount: Int = 0,
+    val matchedCount: Int = 0,
+    val results: List<ArchiveEntry> = emptyList(),
+    val kinds: List<String> = emptyList(),
+)
+
+/**
+ * 往昔：旧的对话都在这。
+ *
+ * 顶上搜，右边日历按天筛；点一条看全文，在详情里可以引用给小机看。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArchivePage() {
+    val context = LocalContext.current
+    val chatService: ChatService = koinInject()
+    val scope = rememberCoroutineScope()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    var showClearDialog by remember { mutableStateOf(false) }
+    var showVectorDialog by remember { mutableStateOf(false) }
+    var vectorMsg by remember { mutableStateOf<String?>(null) }
+    var vectorCount by remember { mutableStateOf(ArchiveVectorIndex.count) }
+    val vectorLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            // 17MB 左右，放到后台线程读，读完再回主线程更新提示
+            scope.launch(Dispatchers.IO) {
+                var errMsg: String? = null
+                val n = runCatching {
+                    ArchiveVectorIndex.load(context, uri)
+                }.getOrElse { e ->
+                    errMsg = e.message ?: ""
+                    0
+                }
+                withContext(Dispatchers.Main) {
+                    when {
+                        errMsg != null -> vectorMsg = "向量文件读不了：$errMsg"
+                        n > 0 -> {
+                            vectorCount = n
+                            vectorMsg = "向量已载入：$n 条（已记住，重启后自动载入）"
+                        }
+                        else -> vectorMsg = "向量文件里没有内容"
+                    }
+                }
+            }
+        }
+    }
+    val pickVectorLauncher = vectorLauncher
+    var importMsg by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    var reloadKey by remember { mutableStateOf(0) }
+    val importLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            importing = true
+            scope.launch(Dispatchers.IO) {
+                val result = runCatching {
+                    ArchiveImporter.importFrom(context, uri)
+                }
+                withContext(Dispatchers.Main) {
+                    importing = false
+                    importMsg = result.fold(
+                        onSuccess = { r ->
+                            // 导入成功后刷新列表与条数
+                            reloadKey += 1
+                            "导入完成：新增 ${r.addedEntries} 条，跳过重复 ${r.skipped} 条" +
+                                if (r.failedLines > 0) "，失败 ${r.failedLines} 行" else ""
+                        },
+                        onFailure = { "导入失败：${it.message ?: "未知错误"}" }
+                    )
+                }
+            }
+        }
+    }
+    val pickImportLauncher = importLauncher
+
+    var keyword by remember { mutableStateOf("") }
+    var appliedKeyword by remember { mutableStateOf("") }
+    var dayStart by remember { mutableStateOf<Long?>(null) }
+    var snapshot by remember { mutableStateOf(ArchiveListSnapshot()) }
+    var note by remember { mutableStateOf("") }
+    var showPicker by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<ArchiveEntry?>(null) }
+    var kindFilter by remember { mutableStateOf<String?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ArchiveEntry?>(null) }
+    var versionEntry by remember { mutableStateOf<ArchiveEntry?>(null) }
+    var versionReload by remember { mutableStateOf(0) }
+    var versions by remember { mutableStateOf<List<ArchiveVersion>>(emptyList()) }
+    var restoring by remember { mutableStateOf<ArchiveVersion?>(null) }
+
+    val dayFmt = remember { SimpleDateFormat("yyyy年M月d日", Locale.getDefault()) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val fullFmt = remember { SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.getDefault()) }
+
+    // 重开 App 后首次进入往昔时，把上次选过的向量索引从 filesDir 自动载入
+    LaunchedEffect(Unit) {
+        val n = withContext(Dispatchers.IO) {
+            runCatching { ArchiveVectorIndex.ensureLoaded(context) }.getOrDefault(0)
+        }
+        vectorCount = n
+        if (n > 0) vectorMsg = "已自动载入向量：$n 条"
+    }
+
+    // 搜索框 200ms 防抖：不敲字后 200ms 才全量过滤
+    LaunchedEffect(keyword) {
+        if (keyword != appliedKeyword) {
+            if (keyword.isNotEmpty()) delay(200)
+            appliedKeyword = keyword
+        }
+    }
+
+    // 真正的读取/过滤放到 Default 线程，避免主线程卡顿
+    LaunchedEffect(appliedKeyword, dayStart, reloadKey, kindFilter, showArchived) {
+        val kw = appliedKeyword
+        val day = dayStart
+        val kind = kindFilter
+        val archivedOnly = showArchived
+        val next = withContext(Dispatchers.Default) {
+            val state = ArchiveStore.load(context)
+            val to = day?.let { start ->
+                Instant.ofEpochMilli(start)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                    .plusDays(1)
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli() - 1
+            } ?: Long.MAX_VALUE
+            val matched = ArchiveStore.search(
+                context = context,
+                keyword = kw,
+                from = day ?: 0L,
+                to = to,
+                kind = kind,
+                archived = archivedOnly,
+            )
+            val known = ArchiveStore.KNOWN_KINDS
+            val kinds = known.filter { k -> state.entries.any { it.kind == k } } +
+                state.entries.map { it.kind }.distinct().filter { it !in known }
+            ArchiveListSnapshot(
+                totalAll = state.entries.size,
+                activeCount = state.entries.count { !it.archived },
+                archivedCount = state.entries.count { it.archived },
+                matchedCount = matched.size,
+                results = matched.takeLast(300).reversed(),
+                kinds = kinds,
+            )
+        }
+        snapshot = next
+    }
+
+    // 打开版本历史时读一次某条的旧版本；恢复后 versionReload 变化再读
+    LaunchedEffect(versionEntry?.id, versionReload) {
+        val id = versionEntry?.id ?: return@LaunchedEffect
+        versions = withContext(Dispatchers.IO) {
+            runCatching { ArchiveVersionStore.versions(context, id) }.getOrElse { emptyList() }
+        }
+    }
+
+    fun quote(entry: ArchiveEntry) {
+        val id = GamePrefs.lastConversationId(context)?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        if (id == null) {
+            note = "还没找到可以发的对话，先去聊一句"
+            return
+        }
+        val whenText = fullFmt.format(Date(entry.originalTime))
+        val who = if (entry.isMine) "你" else "他"
+        val body = when (entry.kind) {
+            "thinking" -> "思考：" + entry.text
+            "tool" -> "调用工具：" + entry.tool + if (entry.text.isNotBlank()) "：" + entry.text else ""
+            else -> entry.text
+        }
+        val quoteText = entry.quoteText.trim()
+        val quoteLine = if (quoteText.isNotBlank() && quoteText != entry.text.trim()) {
+            "（原话：「$quoteText」）\n"
+        } else {
+            ""
+        }
+        val text = "【往昔·$whenText】$who：$quoteLine$body"
+        scope.launch {
+            chatService.sendMessage(id, listOf(UIMessagePart.Text(text)))
+            note = "把这条发给他了"
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text("往昔") },
+                navigationIcon = { BackButton() },
+                actions = {
+                    IconButton(onClick = { pickImportLauncher.launch(arrayOf("*/*")) }) {
+                        Icon(HugeIcons.FileImport, contentDescription = "导入往昔")
+                    }
+                    IconButton(onClick = { showVectorDialog = true }) {
+                        Icon(HugeIcons.Refresh03, contentDescription = "向量检索设置")
+                    }
+                    IconButton(onClick = { showClearDialog = true }) {
+                        Icon(HugeIcons.Delete02, contentDescription = "清空测试数据")
+                    }
+                    IconButton(onClick = { showPicker = true }) {
+                        Icon(HugeIcons.Calendar03, contentDescription = "按日期筛")
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = CustomColors.topBarColors,
+            )
+        },
+        containerColor = CustomColors.topBarColors.containerColor,
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("搜一句话、一个名字") },
+                    leadingIcon = { Icon(HugeIcons.Search01, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                )
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = kindFilter == null,
+                            onClick = { kindFilter = null },
+                            label = { Text("全部") },
+                        )
+                        snapshot.kinds.forEach { k ->
+                            FilterChip(
+                                selected = kindFilter == k,
+                                onClick = { kindFilter = if (kindFilter == k) null else k },
+                                label = { Text(ArchiveStore.kindLabel(k)) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !showArchived,
+                            onClick = { showArchived = false },
+                            label = { Text("正常") },
+                        )
+                        FilterChip(
+                            selected = showArchived,
+                            onClick = { showArchived = true },
+                            label = { Text("已归档 ${snapshot.archivedCount}") },
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val overLimitNote = if (snapshot.matchedCount > 300) "（显示最近 300 条）" else ""
+                    Text(
+                        when {
+                            snapshot.totalAll == 0 -> "往昔还是空的，等搬家时把旧对话带过来"
+                            showArchived -> "已归档 ${snapshot.archivedCount} 条 · 找到 ${snapshot.matchedCount} 条$overLimitNote"
+                            dayStart != null -> "${dayFmt.format(Date(dayStart!!))} · 找到 ${snapshot.matchedCount} 条$overLimitNote"
+                            else -> "一共 ${snapshot.activeCount} 条 · 找到 ${snapshot.matchedCount} 条$overLimitNote" +
+                                if (snapshot.archivedCount > 0) "（另有 ${snapshot.archivedCount} 条已归档）" else ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (dayStart != null) {
+                        TextButton(onClick = { dayStart = null }) { Text("看全部") }
+                    }
+                }
+            }
+
+            if (note.isNotBlank()) {
+                item {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            if (snapshot.results.isEmpty() && snapshot.totalAll > 0) {
+                item {
+                    CardGroup {
+                        item(headlineContent = {
+                            Text(
+                                when {
+                                    keyword.isNotBlank() -> "没有找到相关记录"
+                                    showArchived -> "还没有归档的记录"
+                                    dayStart != null -> "这一天没有记录"
+                                    kindFilter != null -> "这个类型下没有记录"
+                                    snapshot.activeCount == 0 -> "记录都归档了，点上面的「已归档」可以找回"
+                                    else -> "这段时间没有记录"
+                                }
+                            )
+                        })
+                    }
+                }
+            }
+
+            // 按天分组，像一本翻过去的日记
+            val grouped = snapshot.results.groupBy {
+                val cal = Calendar.getInstance().apply { timeInMillis = it.at }
+                "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH) + 1}-${cal.get(Calendar.DAY_OF_MONTH)}"
+            }
+            grouped.forEach { (day, entries) ->
+                item {
+                    Text(
+                        day,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    )
+                }
+                item {
+                    CardGroup {
+                        entries.forEach { entry ->
+                            item(
+                                onClick = { detail = entry },
+                                headlineContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            if (entry.isMine) "你" else "他",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.padding(end = 6.dp),
+                                        )
+                                        Text(
+                                            timeFmt.format(Date(entry.at)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        if (entry.pinned) {
+                                            Text(
+                                                "置顶",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(start = 6.dp),
+                                            )
+                                        }
+                                        val tone = entry.toneLabel
+                                        if (tone.isNotBlank() && tone != "未标注") {
+                                            Text(
+                                                tone,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(start = 6.dp),
+                                            )
+                                        }
+                                        if (entry.archived) {
+                                            Text(
+                                                "已归档",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.padding(start = 6.dp),
+                                            )
+                                        }
+                                    }
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = when (entry.kind) {
+                                            "thinking" -> "Thinking：" + entry.text
+                                            "tool" -> "调用工具：" + entry.tool
+                                            else -> entry.text
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (snapshot.totalAll > 0) {
+                item {
+                    CardGroup {
+                        item(
+                            headlineContent = { Text("点一条看全文") },
+                            supportingContent = { Text("在详情里点「引用给他」，会带上日期发过去，他能看到原文") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 条目详情：完整时间、角色、正文（可滚动）
+    val detailEntry = detail
+    if (detailEntry != null) {
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            title = {
+                Text(
+                    when (detailEntry.kind) {
+                        "user" -> "你说的"
+                        "assistant" -> "他说的"
+                        "thinking" -> "他的思考"
+                        "tool" -> "工具记录"
+                        else -> "往昔"
+                    }
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        fullFmt.format(Date(detailEntry.at)) + " · " + if (detailEntry.isMine) "你" else "他" +
+                            if (detailEntry.archived) " · 已归档" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val originalTime = detailEntry.originalTime
+                    if (originalTime > 0L && originalTime != detailEntry.at) {
+                        Text(
+                            "原话时间：" + fullFmt.format(Date(originalTime)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (detailEntry.toneLabel.isNotBlank() && detailEntry.toneLabel != "未标注") {
+                        Text(
+                            "语气：" + detailEntry.toneLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    if (detailEntry.kind == "tool" && detailEntry.tool.isNotBlank()) {
+                        Text(
+                            "调用工具：" + detailEntry.tool,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    val quoteText = detailEntry.quoteText
+                    if (quoteText.isNotBlank() && quoteText != detailEntry.text.trim()) {
+                        Text(
+                            "原话：「" + quoteText + "」",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    if (detailEntry.evidenceSessionId.isNotBlank() || detailEntry.evidenceAt > 0L) {
+                        val sourceTime = detailEntry.evidenceAt.takeIf { it > 0L } ?: detailEntry.at
+                        val sessionPart = if (detailEntry.evidenceSessionId.isNotBlank()) {
+                            "会话 " + detailEntry.evidenceSessionId.take(8) + " · "
+                        } else {
+                            ""
+                        }
+                        Text(
+                            "来源：" + sessionPart + fullFmt.format(Date(sourceTime)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (detailEntry.valence != 0f || detailEntry.arousal != 0f) {
+                        Text(
+                            "情绪：愉悦 " + "%.2f".format(Locale.US, detailEntry.valence) +
+                                " · 唤醒 " + "%.2f".format(Locale.US, detailEntry.arousal) +
+                                "（" + EmotionTagger.label(detailEntry.valence, detailEntry.arousal) + "）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    if (detailEntry.text.isNotBlank()) {
+                        Text(
+                            detailEntry.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    CardGroup {
+                        item(
+                            onClick = { editing = detailEntry; detail = null },
+                            headlineContent = { Text("修改这条") },
+                            supportingContent = { Text("改完会自动留一版旧内容，可在版本历史里找回") },
+                        )
+                        item(
+                            onClick = { versionEntry = detailEntry; detail = null },
+                            headlineContent = { Text("版本历史") },
+                            supportingContent = { Text("看看这条以前长什么样，可以回到任意一版") },
+                        )
+                        item(
+                            onClick = {
+                                when (val result = ArchiveStore.setArchived(context, detailEntry.id, !detailEntry.archived)) {
+                                    is ArchiveStore.EntryResult.Success -> {
+                                        detail = result.entry
+                                        reloadKey += 1
+                                        note = if (result.entry.archived) "已归档，可在「已归档」里找回" else "已从归档里找回"
+                                    }
+                                    is ArchiveStore.EntryResult.Rejected -> {
+                                        note = result.message
+                                        detail = null
+                                    }
+                                }
+                            },
+                            headlineContent = { Text(if (detailEntry.archived) "取消归档" else "归档") },
+                            supportingContent = {
+                                Text(
+                                    if (detailEntry.archived) "放回正常列表，也会重新参与召回"
+                                    else "从正常列表里收起来，不删内容，随时能找回"
+                                )
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    detail = null
+                    quote(detailEntry)
+                }) { Text("引用给他") }
+            },
+            dismissButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        when (val result = ArchiveStore.setPinned(context, detailEntry.id, !detailEntry.pinned)) {
+                            is ArchiveStore.PinResult.Success -> {
+                                detail = detailEntry.copy(pinned = result.pinned)
+                                reloadKey += 1
+                                note = if (result.pinned) {
+                                    "已置顶（最多 ${ArchiveStore.MAX_PINNED} 条）"
+                                } else {
+                                    "已取消置顶"
+                                }
+                            }
+                            is ArchiveStore.PinResult.Rejected -> {
+                                note = result.message
+                                detail = null
+                            }
+                        }
+                    }) { Text(if (detailEntry.pinned) "取消置顶" else "置顶") }
+                    TextButton(onClick = { detail = null }) { Text("关闭") }
+                }
+            },
+        )
+    }
+
+    if (showPicker) {
+        val pickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    // DatePicker 返回的是所选日期的 UTC 毫秒；先按 UTC 取年月日，
+                    // 再算成设备本地时区的当天 00:00，避免在中国时区错开 8 小时
+                    pickerState.selectedDateMillis?.let { utcMillis ->
+                        val localDate = Instant.ofEpochMilli(utcMillis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                        dayStart = localDate
+                            .atStartOfDay(ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli()
+                    }
+                    showPicker = false
+                }) { Text("就看这天") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("算了") } },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("清空测试数据") },
+            text = {
+                Text(
+                    "会删掉这一批导进来的全部往昔记录（${ArchiveImporter.countBatch(context)} 条），不影响别的。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val removed = ArchiveImporter.clearBatch(context)
+                    showClearDialog = false
+                    importMsg = "已清空 $removed 条测试数据"
+                    // 清空后刷新列表与条数
+                    reloadKey += 1
+                }) { Text("清空") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (importing) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("正在导入") },
+            text = { Text("数据有点多，可能要一两分钟，别退出。") },
+            confirmButton = {},
+        )
+    }
+
+    if (importMsg != null) {
+        AlertDialog(
+            onDismissRequest = { importMsg = null },
+            title = { Text("往昔") },
+            text = { Text(importMsg!!) },
+            confirmButton = {
+                TextButton(onClick = { importMsg = null }) { Text("好") }
+            },
+        )
+    }
+
+
+    if (showVectorDialog) {
+        var urlInput by remember { mutableStateOf(ArchiveStore.load(context).embedUrl) }
+        var tokenInput by remember { mutableStateOf(ArchiveStore.load(context).embedToken) }
+        AlertDialog(
+            onDismissRequest = { showVectorDialog = false },
+            title = { Text("往昔语义检索") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "填入换查询向量的服务，再选向量文件。选一次会记住，重启 App 后会自动载入。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        if (vectorCount > 0) "当前已载入向量：$vectorCount 条" else "当前未载入向量",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (vectorCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    vectorMsg?.let { msg ->
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        singleLine = true,
+                        label = { Text("地址") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        singleLine = true,
+                        label = { Text("Token") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        onClick = {
+                            val st = ArchiveStore.load(context)
+                            ArchiveStore.save(
+                                context,
+                                st.copy(embedUrl = urlInput.trim(), embedToken = tokenInput.trim())
+                            )
+                            vectorMsg = "已保存"
+                        }
+                    ) { Text("保存地址与 Token") }
+                    TextButton(
+                        onClick = { pickVectorLauncher.launch(arrayOf("*/*")) }
+                    ) { Text("选择向量文件（archive-vectors.bin）") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVectorDialog = false }) { Text("关闭") }
+            },
+        )
+    }
+
+    // 修改一条：改文字/原话前自动留一版旧内容（见 ArchiveStore.updateEntry）
+    val editEntry = editing
+    if (editEntry != null) {
+        var textInput by remember(editEntry.id) { mutableStateOf(editEntry.text) }
+        var quoteInput by remember(editEntry.id) {
+            mutableStateOf(
+                when {
+                    editEntry.userQuote.isNotBlank() -> editEntry.userQuote
+                    editEntry.kind == "user" -> editEntry.text
+                    else -> ""
+                }
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("修改这条") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "改完可以直接回到旧版；原话是当时的原句，语气按文字重新判断。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = textInput,
+                        onValueChange = { textInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("内容") },
+                        minLines = 3,
+                    )
+                    OutlinedTextField(
+                        value = quoteInput,
+                        onValueChange = { quoteInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("当时原话（可留空）") },
+                        singleLine = true,
+                    )
+                    Text(
+                        "原话时间：" + fullFmt.format(Date(editEntry.originalTime)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "原语气：" + editEntry.toneLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (
+                        val result = ArchiveStore.updateEntry(
+                            context = context,
+                            id = editEntry.id,
+                            text = textInput,
+                            userQuote = quoteInput,
+                        )
+                    ) {
+                        is ArchiveStore.EntryResult.Success -> {
+                            editing = null
+                            detail = result.entry
+                            reloadKey += 1
+                            note = "已保存，旧内容可在版本历史里找回"
+                        }
+                        is ArchiveStore.EntryResult.Rejected -> {
+                            note = result.message
+                        }
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // 版本历史：列出旧版，点一版确认后可回到那一版
+    val verEntry = versionEntry
+    if (verEntry != null) {
+        AlertDialog(
+            onDismissRequest = { versionEntry = null },
+            title = { Text("版本历史") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "「" + verEntry.text.take(24) + (if (verEntry.text.length > 24) "…" else "") + "」",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (versions.isEmpty()) {
+                        Text(
+                            "这条还没有旧版本。改过一次之后，这里会留下改之前的样子。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        CardGroup {
+                            versions.forEach { version ->
+                                item(
+                                    onClick = { restoring = version },
+                                    headlineContent = {
+                                        Text(fullFmt.format(Date(version.savedAt)) + " · " + version.reason)
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            version.entry.text.ifBlank { "（这条当时没有文字）" },
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { versionEntry = null }) { Text("关闭") }
+            },
+        )
+    }
+
+    val restoreVersion = restoring
+    val verTarget = verEntry
+    if (restoreVersion != null && verTarget != null) {
+        AlertDialog(
+            onDismissRequest = { restoring = null },
+            title = { Text("回到这一版？") },
+            text = {
+                Text(
+                    "会把这条改成 " + fullFmt.format(Date(restoreVersion.savedAt)) + " 保存的样子。" +
+                        "现在的内容也会先存一版，之后还能再找回来。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (
+                        val result = ArchiveStore.restoreVersion(
+                            context = context,
+                            entryId = verTarget.id,
+                            versionId = restoreVersion.id,
+                        )
+                    ) {
+                        is ArchiveStore.EntryResult.Success -> {
+                            restoring = null
+                            versionEntry = null
+                            detail = result.entry
+                            reloadKey += 1
+                            versionReload += 1
+                            note = "已回到那一版，改之前的内容也留了一版"
+                        }
+                        is ArchiveStore.EntryResult.Rejected -> {
+                            restoring = null
+                            note = result.message
+                        }
+                    }
+                }) { Text("回到这一版") }
+            },
+            dismissButton = {
+                TextButton(onClick = { restoring = null }) { Text("再想想") }
+            },
+        )
+    }
+
+}
