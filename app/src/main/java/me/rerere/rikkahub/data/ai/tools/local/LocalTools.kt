@@ -180,6 +180,10 @@ class LocalTools(
                 settingsStore.settingsFlow.value.assistants.firstOrNull()?.name.orEmpty()
             }
         )
+        // 家园小院：先生也能看院子、种花、添柴、浇水、摘花、收籽
+        tools.addAll(buildHomesteadTools(context))
+        // 相册：分组只读
+        tools.addAll(buildGalleryTools(context, filesManager))
         // 不支持的渠道和系统版本上，之前在别处开过（比如导入的备份）也不提供
         if (options.contains(LocalToolOption.PhoneUse) && PhoneUseManager.isSupported) {
             tools.add(phoneUseTool)
