@@ -28,6 +28,7 @@ import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.Clock01
 import me.rerere.hugeicons.stroke.Earth
+import me.rerere.hugeicons.stroke.LanguageCircle
 import me.rerere.hugeicons.stroke.Image01
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.Mic01
