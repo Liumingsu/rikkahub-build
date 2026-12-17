@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -81,7 +80,7 @@ import java.util.Locale
 
 /*
  * 小手机网页版记忆库（static/memory.js + static/style.css「记忆库 · 月光紫」）的只读 Compose 移植。
- * 第一版只读：去掉「写一条」、编辑、删除入口；来源/状态筛选与衰减/想起/置顶等云端没有的字段不显示。
+ * 只读：去掉「写一条」、编辑、删除入口；字段（衰减/想起/钉决/高亮/置顶）与来源/状态筛选对齐网页版。
  */
 
 private val BgTop = Color(0xFFF7F3FB)
@@ -133,6 +132,42 @@ private fun layerOf(id: String): CloudLayer =
 private fun fmtDay(at: Long): String =
     if (at <= 0L) "—" else SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(at))
 
+/** 详情时间：优先 happened_at（只到日期就只显示日期，带时分就带时分），否则 created_at。 */
+private fun fmtWhen(memory: CloudMemory): String {
+    val raw = memory.happenedAt.trim()
+    if (raw.length >= 10) {
+        val date = raw.substring(0, 10).split("-")
+        val month = date.getOrNull(1)?.toIntOrNull()
+        val day = date.getOrNull(2)?.toIntOrNull()
+        if (month != null && day != null) {
+            val hm = raw.drop(10).trim().trimStart('T').take(5)
+            return if (hm.length == 5 && hm.contains(":")) "${month}月${day}日 $hm" else "${month}月${day}日"
+        }
+    }
+    return fmtDay(memory.at)
+}
+
+private fun isAuto(memory: CloudMemory): Boolean = memory.source == "auto" || memory.createdBy == "ai"
+
+private fun sourceLabel(memory: CloudMemory): String = when (memory.source) {
+    "jiaren" -> "家机"
+    "user", "manual", "self", "me" -> "诉诉"
+    else -> "小深"
+}
+
+private fun decayText(memory: CloudMemory): String =
+    memory.decay?.let { Math.round(it * 100).toString() } ?: "—"
+
+private fun metaText(memory: CloudMemory): String = buildString {
+    append("衰减 ")
+    append(decayText(memory))
+    append(" · 想起 ")
+    append(memory.recallCount)
+    append(" 次")
+    if (memory.protected) append(" · 钉决")
+    if (memory.highlight) append(" · 高亮")
+}
+
 private fun dayKey(at: Long): String =
     if (at <= 0L) "" else SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date(at))
 
@@ -151,6 +186,8 @@ fun MemoryCloudPage() {
     var queryInput by rememberSaveable { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var layer by rememberSaveable { mutableStateOf("") }
+    var source by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("") }
     var viewMode by rememberSaveable { mutableStateOf("grid") }
     var items by remember { mutableStateOf<List<CloudMemory>>(emptyList()) }
     var stats by remember { mutableStateOf<CloudMemoryStats?>(null) }
@@ -185,18 +222,35 @@ fun MemoryCloudPage() {
         }
     }
 
-    LaunchedEffect(query, layer, reloadKey) {
+    LaunchedEffect(query, layer, source, reloadKey) {
         loading = true
         error = null
         try {
             val layerArg = if (layer.isBlank()) null else layer
-            items = MemoryCloudClient.search(q = query, layer = layerArg, k = 120, offset = 0)
+            val sourceArg = if (source.isBlank()) null else source
+            items = MemoryCloudClient.search(
+                q = query,
+                layer = layerArg,
+                source = sourceArg,
+                k = 120,
+                offset = 0,
+            )
             loading = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = e.message ?: "网络错误"
             loading = false
+        }
+    }
+
+    val filteredItems = remember(items, filter) {
+        when (filter) {
+            "pin" -> items.filter { it.protected }
+            "hl" -> items.filter { it.highlight }
+            "imp" -> items.filter { (it.importance ?: 0) >= 4 }
+            "fading" -> items.filter { (it.decay ?: 0.0) < 0.5 }
+            else -> items
         }
     }
 
@@ -400,6 +454,63 @@ fun MemoryCloudPage() {
                             )
                         }
                     }
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "src-all") {
+                            LayerChip(
+                                name = "全部",
+                                count = null,
+                                dotColor = null,
+                                selected = source.isEmpty(),
+                                onClick = { source = "" },
+                            )
+                        }
+                        item(key = "src-shen") {
+                            LayerChip(
+                                name = "小深",
+                                count = null,
+                                dotColor = null,
+                                selected = source == "shen",
+                                onClick = { source = "shen" },
+                            )
+                        }
+                        item(key = "src-jiaren") {
+                            LayerChip(
+                                name = "家机",
+                                count = null,
+                                dotColor = null,
+                                selected = source == "jiaren",
+                                onClick = { source = "jiaren" },
+                            )
+                        }
+                    }
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listItems(
+                            listOf(
+                                "" to "全部",
+                                "pin" to "钉决",
+                                "hl" to "高亮",
+                                "imp" to "重要 4+",
+                                "fading" to "在淡",
+                            ),
+                            key = { it.first },
+                        ) { (value, label) ->
+                            LayerChip(
+                                name = label,
+                                count = null,
+                                dotColor = null,
+                                selected = filter == value,
+                                onClick = { filter = value },
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -413,28 +524,28 @@ fun MemoryCloudPage() {
 
                             loading -> Notice(text = "读取中…")
 
-                            items.isEmpty() -> Notice(
-                                text = if (query.isNotBlank()) {
-                                    "没有搜到相关的记忆"
-                                } else {
-                                    "这里还空着。\n聊几轮，她会自己记下来。"
+                            filteredItems.isEmpty() -> Notice(
+                                text = when {
+                                    query.isNotBlank() -> "没有搜到相关的记忆"
+                                    filter.isNotBlank() || source.isNotBlank() -> "没有符合条件的记忆"
+                                    else -> "这里还空着。\n聊几轮，她会自己记下来。"
                                 }
                             )
 
-                            else -> key(query, layer, viewMode) {
+                            else -> key(query, layer, source, filter, viewMode) {
                                 when (viewMode) {
                                     "grid" -> MemoryGrid(
-                                        items = items,
+                                        items = filteredItems,
                                         onOpen = { opened = it },
                                     )
 
                                     "timeline" -> MemoryTimeline(
-                                        items = items,
+                                        items = filteredItems,
                                         onOpen = { opened = it },
                                     )
 
                                     else -> MemoryList(
-                                        items = items,
+                                        items = filteredItems,
                                         onOpen = { opened = it },
                                     )
                                 }
@@ -743,7 +854,6 @@ private fun MemoryCardItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, shape, clip = false)
             .clip(shape)
             .background(CardBg)
             .border(1.dp, CardBorder, shape)
@@ -766,6 +876,8 @@ private fun MemoryCardItem(
                     append(layer.name)
                     append(" · ")
                     append(fmtDay(memory.at))
+                    if (memory.source == "auto") append(" · 自动")
+                    if (memory.pinned) append(" · 置顶")
                     if (memory.foreign) append(" · 祂的笔记")
                 },
                 modifier = Modifier.weight(1f),
@@ -786,6 +898,19 @@ private fun MemoryCardItem(
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
+        if (memory.summary.isNotBlank()) {
+            Text(
+                text = memory.summary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp),
+                fontSize = if (grid) 10.5.sp else 11.5.sp,
+                lineHeight = if (grid) 15.75.sp else 17.25.sp,
+                color = AccentDeep.copy(alpha = 0.75f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (memory.content.isNotBlank()) {
             Text(
                 text = cardBody(memory.content),
@@ -808,6 +933,16 @@ private fun MemoryCardItem(
                 memory.tags.forEach { tag -> McTag(tag) }
             }
         }
+        Text(
+            text = metaText(memory),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            fontSize = 10.5.sp,
+            color = Dim62,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -943,6 +1078,9 @@ private fun TimelineRow(
             Text(
                 text = buildString {
                     append(layer.name)
+                    append(" · 衰减 ")
+                    append(decayText(memory))
+                    if (memory.protected) append(" · 钉决")
                     if (memory.foreign) append(" · 祂的笔记")
                 },
                 modifier = Modifier.padding(top = 3.dp),
@@ -1030,7 +1168,6 @@ private fun LevelCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, shape, clip = false)
             .clip(shape)
             .background(LevelBg)
             .border(1.dp, SoftBorder, shape)
@@ -1084,6 +1221,14 @@ private fun LevelCard(
                 memory.tags.take(3).forEach { tag -> LvTag(tag) }
             }
         }
+        Text(
+            text = metaText(memory),
+            modifier = Modifier.padding(top = 6.dp),
+            fontSize = 10.sp,
+            color = Dim62,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1117,7 +1262,7 @@ private fun MemoryDetail(
             HeadBack(onClick = onBack)
             Spacer(Modifier.width(10.dp))
             Text(
-                text = fmtDay(memory.at),
+                text = fmtWhen(memory),
                 modifier = Modifier.weight(1f),
                 fontSize = 11.sp,
                 color = Dim70,
@@ -1185,6 +1330,7 @@ private fun MemoryDetail(
                     text = buildString {
                         append("写入 ")
                         append(fmtDay(memory.at))
+                        append(if (isAuto(memory)) " · 自动整理" else " · 手动写下")
                         if (memory.foreign) append(" · 祂的笔记")
                     },
                     modifier = Modifier.weight(1f),
@@ -1193,7 +1339,7 @@ private fun MemoryDetail(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "重要度 ${memory.importance?.toString() ?: "—"}",
+                    text = "${sourceLabel(memory)} · 重要度 ${memory.importance?.toString() ?: "—"}",
                     fontSize = 10.5.sp,
                     color = Dim62,
                 )
@@ -1209,13 +1355,13 @@ private fun MemoryDetail(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatCell(
-                    value = "—",
+                    value = decayText(memory),
                     label = "衰减",
                     modifier = Modifier.weight(1f),
                 )
                 StatDivider()
                 StatCell(
-                    value = "—",
+                    value = memory.recallCount.toString(),
                     label = "想起",
                     modifier = Modifier.weight(1f),
                 )
