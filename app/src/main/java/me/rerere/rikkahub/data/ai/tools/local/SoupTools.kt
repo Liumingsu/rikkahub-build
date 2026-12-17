@@ -12,6 +12,7 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.soup.SoupCatalogue
+import me.rerere.rikkahub.data.soup.SoupCloud
 import me.rerere.rikkahub.data.soup.SoupRecord
 import me.rerere.rikkahub.data.soup.SoupStore
 
@@ -52,6 +53,7 @@ private fun soupStartTool(context: Context): Tool = Tool(
         )
     },
     execute = {
+        SoupCloud.ensure(context)
         val args = it.jsonObject
         val wanted = args["puzzle_id"]?.jsonPrimitive?.contentOrNull
         val difficulty = args["difficulty"]?.jsonPrimitive?.contentOrNull
@@ -111,6 +113,7 @@ private fun soupHintTool(context: Context): Tool = Tool(
         )
     },
     execute = {
+        SoupCloud.ensure(context)
         val args = it.jsonObject
         val key = args["puzzle_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val index = args["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
@@ -149,6 +152,7 @@ private fun soupFinishTool(context: Context): Tool = Tool(
         )
     },
     execute = {
+        SoupCloud.ensure(context)
         val args = it.jsonObject
         val key = args["puzzle_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val solved = args["solved"]?.jsonPrimitive?.contentOrNull == "true"
