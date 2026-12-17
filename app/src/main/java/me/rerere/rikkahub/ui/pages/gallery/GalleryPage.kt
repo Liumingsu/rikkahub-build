@@ -103,6 +103,7 @@ fun GalleryPage() {
     var composing by remember { mutableStateOf<ManagedFileEntity?>(null) }
     var draft by remember { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
+    var groupByFolder by remember { mutableStateOf(false) }
 
     fun showToast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -173,15 +174,27 @@ fun GalleryPage() {
         }
     }
 
-    // 按月分节
-    val sections = remember(shown) {
-        val fmt = DateTimeFormatter.ofPattern("yyyy 年 M 月")
-        shown.groupBy { entity ->
-            Instant.ofEpochMilli(entity.createdAt)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-                .format(fmt)
-        }.toList()
+    // 按月或按来源分节
+    val sections = remember(shown, groupByFolder) {
+        if (groupByFolder) {
+            val labels = mapOf(
+                "upload" to "我发的",
+                "his" to "他留的",
+                "chat" to "聊天里的",
+                "media_creation" to "创作的",
+                "tool_outputs" to "工具",
+                "gallery_imported" to "从手机添加",
+            )
+            shown.groupBy { entity -> labels[entity.folder] ?: entity.folder.ifBlank { "其他" } }.toList()
+        } else {
+            val fmt = DateTimeFormatter.ofPattern("yyyy 年 M 月")
+            shown.groupBy { entity ->
+                Instant.ofEpochMilli(entity.createdAt)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                    .format(fmt)
+            }.toList()
+        }
     }
 
     fun sendToHim(entity: ManagedFileEntity, text: String) {
