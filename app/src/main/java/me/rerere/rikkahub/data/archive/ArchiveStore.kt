@@ -324,6 +324,52 @@ object ArchiveStore {
     }
 
     /**
+     * 真正删掉一条往昔（连带它的版本历史）。
+     *
+     * 删完后按剩下的条目把这段会话的时间范围与条数重算一遍，空了就把会话也收掉。
+     */
+    @Synchronized
+    fun deleteEntry(context: Context, id: String): EntryResult {
+        val state = load(context)
+        val target = state.entries.firstOrNull { it.id == id }
+            ?: return EntryResult.Rejected("没有找到这条记录")
+        val keep = state.entries.filter { it.id != id }
+        ArchiveVersionStore.purge(context, setOf(id))
+        save(context, state.copy(entries = keep, sessions = syncSessions(state.sessions, keep)))
+        return EntryResult.Success(target)
+    }
+
+    /**
+     * 按批次整批删掉（比如「手动加一段」加的 manual 批次），返回删了几条。
+     */
+    @Synchronized
+    fun deleteBatch(context: Context, batch: String): Int {
+        val state = load(context)
+        val removed = state.entries.filter { it.batch == batch }
+        if (removed.isEmpty()) return 0
+        val keep = state.entries.filter { it.batch != batch }
+        ArchiveVersionStore.purge(context, removed.map { it.id }.toSet())
+        save(context, state.copy(entries = keep, sessions = syncSessions(state.sessions, keep)))
+        return removed.size
+    }
+
+    /** 按剩下的条目重算每段会话的条数与起止时间；一条都不剩的会话移除。 */
+    private fun syncSessions(
+        sessions: List<ArchiveSession>,
+        entries: List<ArchiveEntry>,
+    ): List<ArchiveSession> {
+        val bySession = entries.groupBy { it.sessionId }
+        return sessions.mapNotNull { s ->
+            val list = bySession[s.id] ?: return@mapNotNull null
+            s.copy(
+                startedAt = list.minOf { it.at },
+                endedAt = list.maxOf { it.at },
+                count = list.size,
+            )
+        }
+    }
+
+    /**
      * 按关键词找。先只做文字搜索，向量那条等导入之后再接。
      *
      * @param kind 只找这个类型；null 表示全部
