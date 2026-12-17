@@ -114,6 +114,11 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleGithubRelease -PappVersionName=${{ inputs.version_name }} -PappVersionCode=${{ inputs.version_code }}
 
+      # 只跑剧本杀引擎的 JVM 单测（纯 Kotlin，不依赖 Android 运行时）；复用上面的 Gradle 缓存
+      - name: Story engine unit tests
+        run: |
+          ./gradlew :app:testGithubReleaseUnitTest --tests "me.rerere.rikkahub.data.story.*"
+
       - name: Write version.json
         run: |
           NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
