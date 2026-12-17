@@ -45,6 +45,14 @@ data class CloudMemory(
     val importance: Int?,
     val source: String = "",
     val foreign: Boolean = false,
+    val happenedAt: String = "",
+    val summary: String = "",
+    val decay: Double? = null,
+    val recallCount: Int = 0,
+    val pinned: Boolean = false,
+    val protected: Boolean = false,
+    val highlight: Boolean = false,
+    val createdBy: String = "",
 )
 
 data class CloudMemoryStats(
@@ -90,6 +98,7 @@ object MemoryCloudClient {
     suspend fun search(
         q: String = "",
         layer: String? = null,
+        source: String? = null,
         k: Int = 120,
         offset: Int = 0,
     ): List<CloudMemory> = withContext(Dispatchers.IO) {
@@ -100,6 +109,7 @@ object MemoryCloudClient {
             ?.apply {
                 if (q.isNotBlank()) addQueryParameter("q", q)
                 if (!layer.isNullOrBlank()) addQueryParameter("layer", layer)
+                if (!source.isNullOrBlank()) addQueryParameter("source", source)
                 addQueryParameter("k", k.toString())
                 addQueryParameter("offset", offset.toString())
             }
@@ -120,6 +130,14 @@ object MemoryCloudClient {
                 importance = obj["importance"]?.asInt(),
                 source = obj.text("source") ?: "",
                 foreign = (obj["foreign"] as? JsonPrimitive)?.content == "true",
+                happenedAt = obj.text("happened_at") ?: "",
+                summary = obj.text("summary") ?: "",
+                decay = obj["decay"]?.asDouble(),
+                recallCount = obj["recall_count"]?.asInt() ?: 0,
+                pinned = (obj["pinned"] as? JsonPrimitive)?.content == "true",
+                protected = (obj["protected"] as? JsonPrimitive)?.content == "true",
+                highlight = (obj["highlight"] as? JsonPrimitive)?.content == "true",
+                createdBy = obj.text("created_by") ?: "",
             )
         }
     }
@@ -186,6 +204,7 @@ object MemoryCloudClient {
                 at = obj["at"]?.asLong() ?: 0L,
                 importance = obj["importance"]?.asInt(),
                 source = obj.text("source") ?: "",
+                happenedAt = obj.text("happened_at") ?: "",
             )
         }
     }
@@ -325,5 +344,10 @@ private fun JsonElement?.asLong(): Long? = when (this) {
 
 private fun JsonElement?.asInt(): Int? = when (this) {
     is JsonPrimitive -> content.toIntOrNull() ?: content.toDoubleOrNull()?.toInt()
+    else -> null
+}
+
+private fun JsonElement?.asDouble(): Double? = when (this) {
+    is JsonPrimitive -> content.toDoubleOrNull()
     else -> null
 }
