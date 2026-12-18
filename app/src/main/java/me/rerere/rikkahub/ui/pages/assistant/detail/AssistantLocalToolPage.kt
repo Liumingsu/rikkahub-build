@@ -174,6 +174,12 @@ private fun AssistantLocalToolContent(
             calendarPermissionState.requestPermissions()
             return
         }
+        if (enabled && option == LocalToolOption.RemotePhone &&
+            settingsStore.settingsFlow.value.remotePhoneTargetUrl.isBlank()
+        ) {
+            toaster.show(message = "还没填备用机的地址：请到 设置 → 备用手机 配置", type = ToastType.Warning)
+            navController.navigate(Screen.SettingRemotePhone)
+        }
         val newLocalTools = if (enabled) {
             assistant.localTools + option
         } else {
@@ -382,6 +388,12 @@ private fun AssistantLocalToolContent(
                     },
                 )
             }
+            toolItem(
+                option = LocalToolOption.RemotePhone,
+                icon = HugeIcons.SmartPhone01,
+                title = { Text("备用手机（远程）") },
+                description = { Text("它能通过 Wi-Fi 操作你的另一台安卓备用手机：看屏幕、点按、输入、开应用。需要备用机也装 Elowen、打开「RikkaHub Phone Use」无障碍服务，并在 设置 → 备用手机 里填好地址和令牌。") },
+            )
         }
     }
 }
