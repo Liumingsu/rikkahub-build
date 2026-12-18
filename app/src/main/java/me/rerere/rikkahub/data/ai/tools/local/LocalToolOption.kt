@@ -94,4 +94,8 @@ sealed class LocalToolOption {
     @Serializable
     @SerialName("ears")
     data object Ears : LocalToolOption()
+
+    @Serializable
+    @SerialName("remote_phone")
+    data object RemotePhone : LocalToolOption()
 }
