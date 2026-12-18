@@ -174,6 +174,13 @@ class SettingsStore internal constructor(
         val WEB_SERVER_ACCESS_PASSWORD = stringPreferencesKey("web_server_access_password")
         val WEB_SERVER_LOCALHOST_ONLY = booleanPreferencesKey("web_server_localhost_only")
 
+        // Remote Phone
+        val REMOTE_PHONE_ENABLED = booleanPreferencesKey("remote_phone_enabled")
+        val REMOTE_PHONE_PORT = intPreferencesKey("remote_phone_port")
+        val REMOTE_PHONE_TOKEN = stringPreferencesKey("remote_phone_token")
+        val REMOTE_PHONE_TARGET_URL = stringPreferencesKey("remote_phone_target_url")
+        val REMOTE_PHONE_CLIENT_TOKEN = stringPreferencesKey("remote_phone_client_token")
+
         // 提示词注入
         val MODE_INJECTIONS = stringPreferencesKey("mode_injections")
         val LOREBOOKS = stringPreferencesKey("lorebooks")
