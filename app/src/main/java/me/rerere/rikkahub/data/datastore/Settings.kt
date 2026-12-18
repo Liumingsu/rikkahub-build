@@ -86,6 +86,11 @@ data class Settings(
     val webServerJwtEnabled: Boolean = false,
     val webServerAccessPassword: String = "",
     val webServerLocalhostOnly: Boolean = false,
+    val remotePhoneEnabled: Boolean = false,
+    val remotePhonePort: Int = 8765,
+    val remotePhoneToken: String = "",
+    val remotePhoneTargetUrl: String = "",
+    val remotePhoneClientToken: String = "",
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val sponsorAlertDismissedAt: Int = 0,
 ) {
