@@ -165,11 +165,11 @@ internal fun buildPhoneUseTool(
     )
 }
 
-private suspend fun isAppInForeground(): Boolean = withContext(Dispatchers.Main) {
+internal suspend fun isAppInForeground(): Boolean = withContext(Dispatchers.Main) {
     ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 }
 
-private class PhoneUseSession(
+internal class PhoneUseSession(
     private val ownPackageName: String,
     private val manager: PhoneUseManager,
     private val saveScreenshot: (ByteArray) -> String,
