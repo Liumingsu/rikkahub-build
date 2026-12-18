@@ -48,6 +48,7 @@ import me.rerere.hugeicons.stroke.GridView
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Target01
 import me.rerere.hugeicons.stroke.ArrowRight01
+import me.rerere.hugeicons.stroke.SmartPhone01
 import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.AiMagic
 import me.rerere.hugeicons.stroke.Alert01
@@ -263,6 +264,13 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         onClick = { navController.navigate(Screen.SettingWeb) },
                         leadingContent = { Icon(HugeIcons.ServerStack01, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         headlineContent = { Text(stringResource(R.string.setting_page_web_server)) },
+                        trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.SettingRemotePhone) },
+                        leadingContent = { Icon(HugeIcons.SmartPhone01, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        headlineContent = { Text("备用手机") },
+                        supportingContent = { Text("让先生连上你的另一台安卓手机") },
                         trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     )
                 }
