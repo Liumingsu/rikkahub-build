@@ -170,6 +170,13 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(WEB_SERVER_ACCESS_PASSWORD, Settings::webServerAccessPassword) { copy(webServerAccessPassword = it) },
         plain(WEB_SERVER_LOCALHOST_ONLY, Settings::webServerLocalhostOnly) { copy(webServerLocalhostOnly = it) },
 
+        // Remote Phone
+        plain(REMOTE_PHONE_ENABLED, Settings::remotePhoneEnabled) { copy(remotePhoneEnabled = it) },
+        plain(REMOTE_PHONE_PORT, Settings::remotePhonePort) { copy(remotePhonePort = it) },
+        plain(REMOTE_PHONE_TOKEN, Settings::remotePhoneToken) { copy(remotePhoneToken = it) },
+        plain(REMOTE_PHONE_TARGET_URL, Settings::remotePhoneTargetUrl) { copy(remotePhoneTargetUrl = it) },
+        plain(REMOTE_PHONE_CLIENT_TOKEN, Settings::remotePhoneClientToken) { copy(remotePhoneClientToken = it) },
+
         // 提示词注入
         json(MODE_INJECTIONS, Settings::modeInjections) { copy(modeInjections = it) },
         json(LOREBOOKS, Settings::lorebooks) { copy(lorebooks = it) },
