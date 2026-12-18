@@ -81,6 +81,19 @@ class LocalTools(
         )
     }
 
+    val remotePhoneTool by lazy {
+        buildRemotePhoneTool(
+            settingsStore = settingsStore,
+            saveScreenshot = { bytes ->
+                filesManager.createChatFilesByByteArrays(
+                    byteArrays = listOf(bytes),
+                    displayName = "remote_screenshot.jpg",
+                    mimeType = "image/jpeg",
+                ).first().toString()
+            },
+        )
+    }
+
     fun getTools(options: List<LocalToolOption>): List<Tool> {
         val tools = mutableListOf<Tool>()
         if (options.contains(LocalToolOption.JavascriptEngine)) {
@@ -189,6 +202,9 @@ class LocalTools(
         // 不支持的渠道和系统版本上，之前在别处开过（比如导入的备份）也不提供
         if (options.contains(LocalToolOption.PhoneUse) && PhoneUseManager.isSupported) {
             tools.add(phoneUseTool)
+        }
+        if (options.contains(LocalToolOption.RemotePhone)) {
+            tools.add(remotePhoneTool)
         }
         // 时间锁信件：在助手的本地工具里打开后，才有 letter
         if (options.contains(LocalToolOption.Letter)) {
