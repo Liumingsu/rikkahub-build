@@ -54,6 +54,10 @@ class ConversationRepository(
         }
     }
 
+    /** 该助手最近一次对话更新时间，用于判断「有没有新的话可做梦」。 */
+    suspend fun latestUpdateAt(assistantId: Uuid): Long? =
+        conversationDAO.latestUpdateAtOfAssistant(assistantId.toString())
+
     fun getConversationsOfAssistant(assistantId: Uuid): Flow<List<Conversation>> {
         return conversationDAO
             .getConversationsOfAssistant(assistantId.toString())
