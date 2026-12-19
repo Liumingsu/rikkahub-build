@@ -54,14 +54,14 @@ import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.utils.formatNumber
 import me.rerere.rikkahub.utils.toFixed
+import me.rerere.rikkahub.utils.toMessageTimeString
 import java.text.NumberFormat
 import java.time.Duration
-import java.util.Locale
 
 /**
  * 显示消息的技术统计信息（如 token 使用量），点击查看详情
  *
- * 多轮工具调用时 usage 是各步累计值，行内只显示最后一次请求的上下文占用，累计值放在详情里。
+ * 行内左侧显示模型名与 token 用量，最右侧显示消息时间；生成耗时、速度与累计值放在点击弹出的详情里。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,29 +91,36 @@ fun ChatMessageNerdLine(
     val line = @Composable {
         ProvideTextStyle(MaterialTheme.typography.labelSmall.copy(color = resolvedColor)) {
             CompositionLocalProvider(LocalContentColor provides resolvedColor) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
+                Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (showModelName) {
-                        Text(
-                            text = modelName.orEmpty(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (stats != null) {
-                        if (showModelName) Text(text = "·")
-                        val totalTokens = stats.total.totalTokens.takeIf { it > 0 } ?: stats.contextTokens
-                        Text(text = "${totalTokens.formatNumber()} tokens")
-                        stats.durationMillis?.let { duration ->
-                            Text(text = "·")
-                            Text(text = formatDurationShort(duration))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (showModelName) {
+                            Text(
+                                text = modelName.orEmpty(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (stats != null) {
+                            if (showModelName) Text(text = "·")
+                            val totalTokens = stats.total.totalTokens.takeIf { it > 0 } ?: stats.contextTokens
+                            Text(text = "${totalTokens.formatNumber()} tokens")
                         }
                     }
+                    Text(
+                        text = message.createdAt.toJavaLocalDateTime().toMessageTimeString(),
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -146,11 +153,6 @@ fun ChatMessageNerdLine(
             line()
         }
     }
-}
-
-private fun formatDurationShort(millis: Long): String {
-    val totalSeconds = (millis / 1000).coerceAtLeast(0)
-    return String.format(Locale.US, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }
 
 @Composable
