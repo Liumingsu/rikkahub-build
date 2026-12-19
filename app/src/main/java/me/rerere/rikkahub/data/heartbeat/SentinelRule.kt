@@ -28,6 +28,8 @@ enum class SentinelType {
 data class SentinelRule(
     val id: String = java.util.UUID.randomUUID().toString(),
     val name: String = "",
+    /** 小图标，取值见 [SentinelIcons.choices] */
+    val icon: String = "bell",
     val type: SentinelType = SentinelType.CHAT_IDLE,
     val prompt: String = "",
     val enabled: Boolean = true,
@@ -88,4 +90,31 @@ data class WakeRecord(
 internal val sentinelJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
+}
+
+/** 哨兵可挑的小图标。存 key，界面和工具共用一份清单。 */
+object SentinelIcons {
+    val choices = listOf(
+        "bell", "moon", "sun", "star", "heart", "clock",
+        "home", "zap", "idea", "chat", "phone", "hand",
+    )
+
+    fun normalize(raw: String?): String =
+        raw?.trim()?.lowercase()?.takeIf { it in choices } ?: "bell"
+
+    fun label(raw: String?): String = when (normalize(raw)) {
+        "bell" -> "铃铛"
+        "moon" -> "月亮"
+        "sun" -> "太阳"
+        "star" -> "星星"
+        "heart" -> "心"
+        "clock" -> "钟"
+        "home" -> "家"
+        "zap" -> "闪电"
+        "idea" -> "灯泡"
+        "chat" -> "对话"
+        "phone" -> "手机"
+        "hand" -> "手"
+        else -> "铃铛"
+    }
 }
