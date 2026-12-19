@@ -65,6 +65,9 @@ class LocalTools(
         me.rerere.rikkahub.plugin.buildPluginTools(context)
     }
 
+    // 产品知识：写给先生看的手册，常驻，不确定功能/入口/工具用法时按章查
+    val productKnowledgeTools by lazy { buildProductKnowledgeTools(context) }
+
     val phoneUseTool by lazy {
         buildPhoneUseTool(
             ownPackageName = context.packageName,
@@ -133,6 +136,8 @@ class LocalTools(
         }
         // 应用锁工具始终可用：小机被明确要求时才锁
         tools.add(appLockTool)
+        // 产品知识手册：常驻，遇到不确定的功能、入口或工具用法时查
+        tools.addAll(productKnowledgeTools)
         // 插件工具：只加已启用的插件
         tools.addAll(pluginTools)
         // 语音条：它自己决定发不发
