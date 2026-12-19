@@ -32,6 +32,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -49,15 +50,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import kotlin.uuid.Uuid
+import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.ArrowRight01
+import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Camera01
 import me.rerere.hugeicons.stroke.Codesandbox
 import me.rerere.hugeicons.stroke.Eye
 import me.rerere.hugeicons.stroke.ComputerTerminal01
+import me.rerere.hugeicons.stroke.Idea01
+import me.rerere.hugeicons.stroke.Message02
 import me.rerere.hugeicons.stroke.Files02
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.Image01
@@ -127,6 +133,12 @@ internal fun FilesPicker(
     onPickSticker: () -> Unit,
     onScreenTogether: () -> Unit,
     onStartVoiceMode: (() -> Unit)? = null,
+    modelListState: ModelListState,
+    onUpdateChatModel: (Model) -> Unit,
+    chainMode: Boolean,
+    onChainModeChange: (Boolean) -> Unit,
+    runningBackgroundTasks: Int = 0,
+    onShowBackgroundTasks: (() -> Unit)? = null,
 ) {
     val settings = LocalSettings.current
     val provider = chatModel?.findProvider(providers = settings.providers)
@@ -139,6 +151,7 @@ internal fun FilesPicker(
     }
     val showCwd = boundWorkspace != null && boundWorkspace.shellStatus == WorkspaceShellStatus.READY.name
     var showCwdSheet by remember { mutableStateOf(false) }
+    var showReasoningPicker by remember { mutableStateOf(false) }
 
     var page by remember { mutableStateOf(FilesPickerPage.MAIN) }
     // 在子页面时，返回键回到上一级而不是关闭 sheet
@@ -226,11 +239,102 @@ internal fun FilesPicker(
                 val showMcp = settings.mcpServers.isNotEmpty()
                 // 限制了上下文消息数就是滚动上下文，旧消息会自动移出，不需要压缩
                 val showCompress = assistant.contextMessageLimit <= 0
-                val itemCount = 2 + listOf(showWorkspace, showWorkspace && showCwd, showMcp, showCompress).count { it }
+                val showReasoning = chatModel?.abilities?.contains(ModelAbility.REASONING) == true
+                val showBackgroundTasks = runningBackgroundTasks > 0
+                // 固定项：模型、思考链、搜索、扩展 = 4
+                val itemCount = 4 + listOf(
+                    showReasoning,
+                    showBackgroundTasks,
+                    showWorkspace,
+                    showWorkspace && showCwd,
+                    showMcp,
+                    showCompress,
+                ).count { it }
                 var itemIndex = 0
                 Column(
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
+                    // 原输入框底部的模型按钮、思考强度按钮，收进加号菜单
+                    SegmentedListItem(
+                        onClick = { modelListState.open() },
+                        shapes = ListItemDefaults.segmentedShapes(index = itemIndex++, count = itemCount),
+                        leadingContent = {
+                            Icon(
+                                imageVector = HugeIcons.Brain02,
+                                contentDescription = null,
+                            )
+                        },
+                        trailingContent = {
+                            Text(
+                                text = chatModel?.displayName ?: "未选择",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    ) {
+                        Text("模型")
+                    }
+
+                    if (showReasoning) {
+                        SegmentedListItem(
+                            onClick = { showReasoningPicker = true },
+                            shapes = ListItemDefaults.segmentedShapes(index = itemIndex++, count = itemCount),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = HugeIcons.Idea01,
+                                    contentDescription = null,
+                                )
+                            },
+                            trailingContent = {
+                                Text(
+                                    text = reasoningLevelLabel(assistant.reasoningLevel),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        ) {
+                            Text("思考强度")
+                        }
+                    }
+
+                    // 人类思考链开关（原来在输入框上方占一行）
+                    SegmentedListItem(
+                        onClick = { onChainModeChange(!chainMode) },
+                        shapes = ListItemDefaults.segmentedShapes(index = itemIndex++, count = itemCount),
+                        leadingContent = {
+                            Icon(
+                                imageVector = HugeIcons.Message02,
+                                contentDescription = null,
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = chainMode,
+                                onCheckedChange = { onChainModeChange(it) },
+                            )
+                        },
+                    ) {
+                        Text("思考链")
+                    }
+
+                    if (showBackgroundTasks) {
+                        SegmentedListItem(
+                            onClick = { onShowBackgroundTasks?.invoke() },
+                            shapes = ListItemDefaults.segmentedShapes(index = itemIndex++, count = itemCount),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = HugeIcons.ComputerTerminal01,
+                                    contentDescription = null,
+                                )
+                            },
+                            trailingContent = {
+                                CountBadge(count = runningBackgroundTasks)
+                            },
+                        ) {
+                            Text("后台任务")
+                        }
+                    }
+
                     SearchPickerListItem(
                         enableSearch = assistant.enableWebSearch,
                         settings = settings,
@@ -366,6 +470,22 @@ internal fun FilesPicker(
                 }
             }
         }
+    }
+
+    // 模型选择弹层（原来挂在输入框的模型按钮上）
+    ModelListSheet(
+        state = modelListState,
+        onSelect = onUpdateChatModel,
+    )
+
+    if (showReasoningPicker) {
+        ReasoningPicker(
+            reasoningLevel = assistant.reasoningLevel,
+            onDismissRequest = { showReasoningPicker = false },
+            onUpdateReasoningLevel = { level ->
+                onUpdateAssistant(assistant.copy(reasoningLevel = level))
+            },
+        )
     }
 
     if (showCwdSheet && boundWorkspace != null) {
@@ -592,6 +712,17 @@ internal fun CountBadge(count: Int) {
     ) {
         Text(count.toString())
     }
+}
+
+@Composable
+private fun reasoningLevelLabel(level: ReasoningLevel): String = when (level) {
+    ReasoningLevel.OFF -> stringResource(R.string.reasoning_off)
+    ReasoningLevel.AUTO -> stringResource(R.string.reasoning_auto)
+    ReasoningLevel.LOW -> stringResource(R.string.reasoning_light)
+    ReasoningLevel.MEDIUM -> stringResource(R.string.reasoning_medium)
+    ReasoningLevel.HIGH -> stringResource(R.string.reasoning_heavy)
+    ReasoningLevel.XHIGH -> stringResource(R.string.reasoning_xhigh)
+    ReasoningLevel.MAX -> stringResource(R.string.reasoning_max)
 }
 
 // 上下文使用量进度环，接近上限时变色提醒压缩
