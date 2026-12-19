@@ -137,6 +137,10 @@ fun ChatInput(
     completionProviders: List<ChatCompletionProvider> = emptyList(),
     onUpdateChatModel: (Model) -> Unit,
     onUpdateAssistant: (Assistant) -> Unit,
+    chainMode: Boolean,
+    onChainModeChange: (Boolean) -> Unit,
+    chainText: String,
+    onChainTextChange: (String) -> Unit,
     onMoreClick: () -> Unit,
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
@@ -165,16 +169,7 @@ fun ChatInput(
         bottomEnd = themeShape.bottomEnd,
         bottomStart = themeShape.bottomStart,
     )
-    val modelListState = rememberModelListState(
-        modelId = chatModel?.id,
-        providers = settings.providers,
-        type = ModelType.CHAT,
-    )
-
-    // 人类思考链：她想写心事的时候临时打开，发完就收
-    var chainMode by remember { mutableStateOf(false) }
-    var chainText by remember { mutableStateOf("") }
-
+    // 人类思考链：她想写心事的时候临时打开，发完就收（状态在 ChatPage，入口在加号菜单）
     fun sendMessage() {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
@@ -188,8 +183,8 @@ fun ChatInput(
                     "【人类思考链】\n" + chain + "\n\n【正文回复】\n" + body
                 )
             }
-            chainMode = false
-            chainText = ""
+            onChainModeChange(false)
+            onChainTextChange("")
         }
 
         if (loading && state.isEmpty()) onCancelClick() else onSendClick()
@@ -294,103 +289,29 @@ fun ChatInput(
                         MediaFileInputRow(state = state)
                     }
 
-                    // 人类思考链的入口，平时就一小行
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        chainMode = !chainMode
-                        if (!chainMode) chainText = ""
-                    },
-                ) {
-                    Icon(
-                        imageVector = me.rerere.hugeicons.HugeIcons.Idea01,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (chainMode) "思考链 · 开着" else "思考链",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    if (chainText.isNotBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        Text("· 已填写", style = MaterialTheme.typography.labelSmall)
+                    if (chainMode) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = chainText,
+                            onValueChange = onChainTextChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            placeholder = { Text("那些想说又没直接说出口的，写这儿") },
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            minLines = 1,
+                            maxLines = 3,
+                            shape = RoundedCornerShape(14.dp),
+                        )
                     }
-                }
-            }
 
-            if (chainMode) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = chainText,
-                    onValueChange = { chainText = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    placeholder = { Text("那些想说又没直接说出口的，写这儿") },
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    minLines = 1,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(14.dp),
-                )
-            }
-
-            TextInputRow(
-                        state = state,
-                        assistant = assistant,
-                        completionProviders = completionProviders,
-                        onSendMessage = { sendMessage() },
-                    )
-
+                    // 一行收起的输入区：左加号、中间输入、右侧麦克风/发送；模型、思考强度、思考链、后台任务都进加号菜单
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                // Model Picker
-                                ModelSelectorButton(
-                                    state = modelListState,
-                                    onlyIcon = true,
-                                    modifier = Modifier,
-                                )
-
-                                // Reasoning
-                                if (chatModel?.abilities?.contains(ModelAbility.REASONING) == true) {
-                                    ReasoningButton(
-                                        reasoningLevel = assistant.reasoningLevel,
-                                        onUpdateReasoningLevel = {
-                                            onUpdateAssistant(assistant.copy(reasoningLevel = it))
-                                        },
-                                        onlyIcon = true,
-                                    )
-                                }
-                            }
-
-                            if (runningBackgroundTasks > 0) {
-                                BackgroundTasksButton(
-                                    running = runningBackgroundTasks,
-                                    onClick = onShowBackgroundTasks,
-                                )
-                            }
-                        }
-
                         ActionIconButton(
                             onClick = onMoreClick
                         ) {
@@ -400,7 +321,36 @@ fun ChatInput(
                             )
                         }
 
-                        if (!voiceState.isActive && (asrState.isAvailable || asrState.isRecording)) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            TextInputRow(
+                                state = state,
+                                assistant = assistant,
+                                completionProviders = completionProviders,
+                                onSendMessage = { sendMessage() },
+                            )
+                        }
+
+                        val showSend = !state.isEmpty() || loading
+
+                        // 录音中熄屏会截断语音输入；两种情况共用一个，各放一个的话先结束的那个会清掉亮屏标记
+                        if (loading || asrState.isRecording) {
+                            KeepScreenOn()
+                        }
+
+                        AnimatedVisibility(
+                            visible = !asrState.isRecording && showSend,
+                            enter = fadeIn() + scaleIn(),
+                            exit = fadeOut() + scaleOut(),
+                        ) {
+                            SendButton(
+                                loading = loading,
+                                empty = state.isEmpty(),
+                                onClick = { sendMessage() },
+                                onLongClick = { sendMessageWithoutAnswer() },
+                            )
+                        }
+
+                        if (!voiceState.isActive && (asrState.isRecording || (!showSend && asrState.isAvailable))) {
                             AsrButton(
                                 state = asrState,
                                 onClick = {
@@ -424,24 +374,6 @@ fun ChatInput(
                                 }
                             )
                         }
-
-                        // 录音中熄屏会截断语音输入；两种情况共用一个，各放一个的话先结束的那个会清掉亮屏标记
-                        if (loading || asrState.isRecording) {
-                            KeepScreenOn()
-                        }
-
-                        AnimatedVisibility(
-                            visible = !asrState.isRecording,
-                            enter = fadeIn() + scaleIn(),
-                            exit = fadeOut() + scaleOut(),
-                        ) {
-                            SendButton(
-                                loading = loading,
-                                empty = state.isEmpty(),
-                                onClick = { sendMessage() },
-                                onLongClick = { sendMessageWithoutAnswer() },
-                            )
-                        }
                     }
                 }
             }
@@ -449,10 +381,6 @@ fun ChatInput(
         }
     }
 
-    ModelListSheet(
-        state = modelListState,
-        onSelect = onUpdateChatModel,
-    )
 }
 
 @Composable
