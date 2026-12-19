@@ -472,12 +472,8 @@ internal fun FilesPicker(
         }
     }
 
-    // 模型选择弹层（原来挂在输入框的模型按钮上）
-    ModelListSheet(
-        state = modelListState,
-        onSelect = onUpdateChatModel,
-    )
-
+    // 模型选择弹层（ModelListSheet）已上提到 ChatPage 顶层渲染：
+    // 顶栏鲸鱼按钮和这里的「模型」行共用同一个 modelListState，由宿主统一渲染避免双弹
     if (showReasoningPicker) {
         ReasoningPicker(
             reasoningLevel = assistant.reasoningLevel,
