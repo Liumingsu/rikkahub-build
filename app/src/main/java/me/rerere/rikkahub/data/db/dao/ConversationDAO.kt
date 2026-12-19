@@ -50,6 +50,9 @@ interface ConversationDAO {
     )
     suspend fun getRecentConversationsOfAssistant(assistantId: String, limit: Int): List<ConversationEntity>
 
+    @Query("SELECT MAX(update_at) FROM conversationentity WHERE assistant_id = :assistantId")
+    suspend fun latestUpdateAtOfAssistant(assistantId: String): Long?
+
     @Query(
         "SELECT * FROM conversationentity WHERE title LIKE '%' || :searchText || '%' ORDER BY is_pinned DESC, update_at DESC"
     )
