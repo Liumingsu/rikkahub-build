@@ -140,6 +140,12 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_title)) },
                     )
                     switchItem(
+                        checked = displaySetting.showSenderName,
+                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showSenderName = it)) },
+                        supportingContent = { Text("在消息气泡上方显示发送者名字") },
+                        headlineContent = { Text("显示名字") },
+                    )
+                    switchItem(
                         checked = displaySetting.showAssistantBubble,
                         onCheckedChange = { updateDisplaySetting(displaySetting.copy(showAssistantBubble = it)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
