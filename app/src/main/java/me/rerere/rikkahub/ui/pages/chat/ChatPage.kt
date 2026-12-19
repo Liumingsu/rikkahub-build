@@ -66,6 +66,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
@@ -91,9 +92,11 @@ import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.ChatInput
 import me.rerere.rikkahub.ui.components.ai.ChatTopBarCapsule
 import me.rerere.rikkahub.ui.components.ai.FilesPicker
+import me.rerere.rikkahub.ui.components.ai.ModelListState
 import me.rerere.rikkahub.ui.components.ai.SearchMode
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
+import me.rerere.rikkahub.ui.components.ai.rememberModelListState
 import me.rerere.rikkahub.ui.components.message.LocalChatGlassHaze
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -318,6 +321,16 @@ private fun ChatPageContent(
     val bubbleHazeState = rememberHazeState()
     var showScreenTogether by remember { mutableStateOf(false) }
     var showFilesSheet by remember { mutableStateOf(false) }
+    var showBackgroundTasks by remember { mutableStateOf(false) }
+    // 人类思考链与模型选择状态上提，入口收进「+」菜单
+    var chainMode by rememberSaveable { mutableStateOf(false) }
+    var chainText by rememberSaveable { mutableStateOf("") }
+    val modelListState = rememberModelListState(
+        modelId = currentChatModel?.id,
+        providers = setting.providers,
+        type = ModelType.CHAT,
+    )
+    val backgroundTasks by vm.backgroundTasks.collectAsStateWithLifecycle()
     val attachmentPickerActions = rememberChatAttachmentPickerActions(
         inputState = inputState,
         setting = setting,
@@ -549,8 +562,6 @@ private fun ChatPageContent(
             bottomBar = {
                 val messageQueue by vm.messageQueue.collectAsStateWithLifecycle()
                 val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-                val backgroundTasks by vm.backgroundTasks.collectAsStateWithLifecycle()
-                var showBackgroundTasks by remember { mutableStateOf(false) }
                 if (showBackgroundTasks) {
                     BackgroundTasksSheet(
                         tasks = backgroundTasks,
@@ -609,6 +620,10 @@ private fun ChatPageContent(
                     },
                     onUpdateChatModel = vm::setChatModel,
                     onUpdateAssistant = vm::updateAssistant,
+                    chainMode = chainMode,
+                    onChainModeChange = { chainMode = it },
+                    chainText = chainText,
+                    onChainTextChange = { chainText = it },
                     onMoreClick = {
                         showFilesSheet = true
                     },
@@ -723,6 +738,14 @@ private fun ChatPageContent(
                 onStartVoiceMode = onStartVoiceMode,
                 onDismiss = { showFilesSheet = false },
                 onScreenTogether = { showFilesSheet = false; showScreenTogether = true },
+                modelListState = modelListState,
+                chainMode = chainMode,
+                onChainModeChange = { chainMode = it },
+                runningBackgroundTasks = backgroundTasks.count { it.status == BackgroundShellStatus.RUNNING },
+                onShowBackgroundTasks = {
+                    showFilesSheet = false
+                    showBackgroundTasks = true
+                },
             )
         }
         if (showScreenTogether) {
@@ -746,6 +769,11 @@ private fun ChatFilesPickerSheet(
     onScreenTogether: () -> Unit,
     onStartVoiceMode: () -> Unit,
     onDismiss: () -> Unit,
+    modelListState: ModelListState,
+    chainMode: Boolean,
+    onChainModeChange: (Boolean) -> Unit,
+    runningBackgroundTasks: Int,
+    onShowBackgroundTasks: () -> Unit,
 ) {
     val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
@@ -811,6 +839,12 @@ private fun ChatFilesPickerSheet(
                     }
                 }
             } else null,
+            modelListState = modelListState,
+            onUpdateChatModel = vm::setChatModel,
+            chainMode = chainMode,
+            onChainModeChange = onChainModeChange,
+            runningBackgroundTasks = runningBackgroundTasks,
+            onShowBackgroundTasks = { dismissAll(); onShowBackgroundTasks() },
         )
     }
 }
