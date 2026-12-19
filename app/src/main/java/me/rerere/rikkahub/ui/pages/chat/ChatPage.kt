@@ -906,6 +906,7 @@ private fun TopBar(
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     TopAppBar(
+        title = {},
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
             AruTopBarNavigation(
