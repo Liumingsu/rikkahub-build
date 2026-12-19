@@ -27,8 +27,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.rerere.common.android.appTempFolder
-import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.dream.DreamWorker
 import me.rerere.rikkahub.data.heartbeat.HeartbeatWorker
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
@@ -136,6 +136,11 @@ class RikkaHubApp : Application() {
         runCatching { PresenceScheduler.reschedule(this) }
         runCatching { FutureInstructionWorker.rescheduleAll(this) }
         runCatching { me.rerere.rikkahub.data.music.ListenTogetherSession.start(this) }
+        // 梦境：定时把最近的日子整理成记忆
+        runCatching {
+            DreamWorker.ensureScheduled(this)
+            DreamWorker.runNow(this, force = false)
+        }
 
         // Start WebServer if enabled in settings
         startWebServerIfEnabled()
@@ -157,22 +162,6 @@ class RikkaHubApp : Application() {
                 get<MediaCreationService>().resumePending()
             }.onFailure {
                 Log.e(TAG, "resumeMediaCreations failed", it)
-            }
-        }
-    }
-
-    private fun resumeMemoryConsolidation() {
-        // 应用被切走后进程随时可能被冻结，等不到空闲计时结束，这时直接开始整理
-        ProcessLifecycleOwner.get().lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) get<MemoryConsolidationScheduler>().onAppHidden()
-            }
-        )
-        get<AppScope>().launch(Dispatchers.IO) {
-            runCatching {
-                get<MemoryConsolidationScheduler>().resumePending()
-            }.onFailure {
-                Log.e(TAG, "resumeMemoryConsolidation failed", it)
             }
         }
     }
