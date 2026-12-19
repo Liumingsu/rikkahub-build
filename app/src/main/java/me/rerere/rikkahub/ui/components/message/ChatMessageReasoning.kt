@@ -201,6 +201,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
     assistant: Assistant?,
     fadeHeight: Float = 64f,
     collapsedAdaptiveWidth: Boolean = false,
+    forceExpanded: Boolean = false,
 ) {
     val (state, loading) = rememberReasoningState(reasoning)
     val thinkingTitle = reasoning.reasoning.extractThinkingTitle()
@@ -208,8 +209,8 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
     val chatFontFamily = LocalTextStyle.current.fontFamily
 
     ControlledChainOfThoughtStep(
-        expanded = state.expandState == ReasoningCardState.Expanded,
-        onExpandedChange = { state.onExpandedChange(it, loading) },
+        expanded = forceExpanded || state.expandState == ReasoningCardState.Expanded,
+        onExpandedChange = { if (!forceExpanded) state.onExpandedChange(it, loading) },
         icon = {
             Icon(
                 imageVector = HugeIcons.Idea01,
@@ -259,12 +260,12 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
             }
         },
         collapsedAdaptiveWidth = collapsedAdaptiveWidth,
-        contentVisible = state.expandState != ReasoningCardState.Collapsed,
+        contentVisible = forceExpanded || state.expandState != ReasoningCardState.Collapsed,
         content = {
             ReasoningContent(
                 reasoning = reasoning,
                 assistant = assistant,
-                expandState = state.expandState,
+                expandState = if (forceExpanded) ReasoningCardState.Expanded else state.expandState,
                 scrollState = state.scrollState,
                 fadeHeight = fadeHeight,
                 loading = loading,
