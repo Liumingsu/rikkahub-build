@@ -624,8 +624,8 @@ private fun MessagePartsBlock(
     }
 }
 
-private val BubbleCorner = 24.dp
-private val BubblePressedCorner = 12.dp
+private val BubbleCorner = 20.dp
+private val BubblePressedCorner = 10.dp
 
 /**
  * 消息气泡：四角统一大圆角（和 Aru 一样没有小尾巴）；可点击时按下圆角跟着收紧
