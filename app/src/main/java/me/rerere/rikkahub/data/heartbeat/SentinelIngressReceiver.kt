@@ -29,9 +29,15 @@ class SentinelIngressReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "先生" }
         val text = intent.getStringExtra(EXTRA_TEXT).orEmpty().ifBlank { "有件事。" }
 
-        HeartbeatNotifier.show(context = context, title = title, text = text)
-        SentinelStore.recordWake(context, ruleName = "外部事件", text = text)
-        Log.i(TAG, "已收下一条入口事件：$title / $text")
+        if (HeartbeatTriggers.isOn(context, HeartbeatTriggers.INGRESS) && HeartbeatStore.isEnabled(context)) {
+            // 交给哨兵：由先生自己决定要不要开口
+            HeartbeatTriggers.fire(context, HeartbeatTriggers.INGRESS, "$title：$text")
+            Log.i(TAG, "入口事件已交给哨兵：$title / $text")
+        } else {
+            HeartbeatNotifier.show(context = context, title = title, text = text)
+            SentinelStore.recordWake(context, ruleName = "外部事件", text = text)
+            Log.i(TAG, "已收下一条入口事件：$title / $text")
+        }
     }
 
     companion object {
