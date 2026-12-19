@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -171,6 +173,21 @@ fun DreamPage() {
                     .fillMaxSize()
                     .background(Color(0xFFF6EFE0).copy(alpha = 0.30f)),
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xB3000000),
+                                Color(0x73000000),
+                                Color.Transparent,
+                            )
+                        )
+                    ),
+            )
         }
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -179,7 +196,17 @@ fun DreamPage() {
                     title = { Text("念头池") },
                     navigationIcon = { BackButton() },
                     scrollBehavior = scrollBehavior,
-                    colors = CustomColors.topBarColors,
+                    colors = if (bgArt != null) {
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent,
+                            titleContentColor = Color.White,
+                            navigationIconContentColor = Color.White,
+                            actionIconContentColor = Color.White,
+                        )
+                    } else {
+                        CustomColors.topBarColors
+                    },
                 )
             },
             floatingActionButton = {
@@ -242,7 +269,7 @@ fun DreamPage() {
                                 Text(
                                     "梦的记录",
                                     style = MaterialTheme.typography.titleSmallEmphasized,
-                                    color = if (bgArt != null) Color(0xFF5B4A34) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (bgArt != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
                                 )
                             }
@@ -280,7 +307,7 @@ fun DreamPage() {
                                 Text(
                                     "手写的梦",
                                     style = MaterialTheme.typography.titleSmallEmphasized,
-                                    color = if (bgArt != null) Color(0xFF5B4A34) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (bgArt != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
                                 )
                             }
@@ -303,7 +330,7 @@ fun DreamPage() {
                                     Text(
                                         "还没有梦。可以让他写一个，或者你自己记下来。",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = if (bgArt != null) Color(0xFF5B4A34) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (bgArt != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -314,7 +341,7 @@ fun DreamPage() {
                         Text(
                             "念头池还是空的。想到什么，随手记一句吧。",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (bgArt != null) Color(0xFF5B4A34) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (bgArt != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 } else {
@@ -385,9 +412,18 @@ private fun DreamSettingsSection(
 ) {
     var showTime by remember { mutableStateOf(false) }
     var showQuiet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val bgArt = remember { sceneArt(context, "bg_dream") }
     val auto = state.auto
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CardGroup(title = { Text("自动做梦") }) {
+        CardGroup(
+            title = {
+                Text(
+                    "自动做梦",
+                    color = if (bgArt != null) Color.White else Color.Unspecified,
+                )
+            }
+        ) {
             switchItem(
                 checked = auto.enabled,
                 onCheckedChange = { onSave(auto.copy(enabled = it)) },
