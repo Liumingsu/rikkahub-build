@@ -38,12 +38,15 @@ class HeartbeatWorker(
 
         // 有排好的规则就先按规则走（哨兵有自己的总开关）
         val state = SentinelStore.load(context)
-        if (state.masterEnabled && state.rules.any { it.enabled }) {
+        if (!forced && state.masterEnabled && state.rules.any { it.enabled }) {
             SentinelTicker.tick(context) { title, text ->
                 speakIntoChat(context, title, text)
             }
             return Result.success()
         }
+
+        // 旧的「沉默一段时间就来找你」心跳已下线；只有触发式叫醒（解锁/电量/打开/外部口令）才走下面
+        if (!forced) return Result.success()
 
         if (!HeartbeatStore.isEnabled(context)) return Result.success()
 
@@ -73,12 +76,15 @@ class HeartbeatWorker(
 
         // 先把情况说给它，让它自己决定说什么
         val reason = inputData.getString(KEY_REASON).orEmpty()
+        val detail = inputData.getString(KEY_DETAIL).orEmpty()
         val situation = if (forced) {
             when (reason) {
                 "unlock" -> "她刚把手机解锁了，屏幕亮着。这个时刻你可以主动说一句。"
                 "battery" -> "她手机电量低了。可以说一句，别唠叨。"
+                "charging" -> "她刚把充电器插上了。可以说一句，别唠叨。"
                 "open" -> "她刚打开 Elowen。可以说一句你此刻想到的。"
                 "touch" -> "她刚碰了手机。可以说一句。"
+                "ingress" -> "外面进来一条事：$detail。不是她直接对你说的。"
                 else -> "她按了「试一下」，想看看你会说什么。"
             }
         } else {
@@ -207,14 +213,16 @@ class HeartbeatWorker(
     companion object {
         const val KEY_FORCE = "force"
         const val KEY_REASON = "reason"
+        const val KEY_DETAIL = "detail"
 
         /** 手动跑一次，走完整链路：生成 → 写进对话 → 后台通知。 */
-        fun runOnceNow(context: Context, reason: String = "") {
+        fun runOnceNow(context: Context, reason: String = "", detail: String = "") {
             val request = androidx.work.OneTimeWorkRequestBuilder<HeartbeatWorker>()
                 .setInputData(
                     androidx.work.workDataOf(
                         KEY_FORCE to true,
                         KEY_REASON to reason,
+                        KEY_DETAIL to detail,
                     )
                 )
                 .build()
