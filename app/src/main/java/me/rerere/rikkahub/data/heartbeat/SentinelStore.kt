@@ -53,6 +53,15 @@ object SentinelStore {
         }
     }
 
+    fun findRule(context: Context, key: String): SentinelRule? =
+        load(context).rules.firstOrNull { it.id == key || it.name == key }
+
+    fun replaceRule(context: Context, rule: SentinelRule) {
+        update(context) { s ->
+            s.copy(rules = s.rules.map { if (it.id == rule.id) rule else it })
+        }
+    }
+
     fun markFired(context: Context, rule: SentinelRule, text: String) {
         val now = System.currentTimeMillis()
         val day = dayKey(now)
