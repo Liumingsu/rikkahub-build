@@ -167,7 +167,7 @@ internal fun SearchPickerPage(
 }
 
 @Composable
-private fun SearchPicker(
+internal fun SearchPicker(
     enableSearch: Boolean,
     settings: Settings,
     model: Model?,
@@ -358,22 +358,25 @@ internal fun SearchProviderPicker(
     settings: Settings,
     onUpdateSearchService: (Int) -> Unit,
     onBack: () -> Unit,
+    showHeader: Boolean = true,
 ) {
     val services = settings.searchServices
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .fillMaxHeight(0.7f)
+            .then(if (showHeader) Modifier.fillMaxHeight(0.7f) else Modifier.fillMaxSize())
             .padding(horizontal = 16.dp),
     ) {
-        SheetHeader(
-            title = stringResource(R.string.search_picker_select_provider),
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
-                }
-            },
-        )
+        if (showHeader) {
+            SheetHeader(
+                title = stringResource(R.string.search_picker_select_provider),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+                    }
+                },
+            )
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
