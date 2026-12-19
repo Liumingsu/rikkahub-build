@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -164,100 +166,134 @@ fun ChatMessage(
     )
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
+    var actionsExpanded by remember(message.id) { mutableStateOf(false) }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
+    val isUser = message.role == MessageRole.USER
+    val hasParts = !message.parts.isEmptyUIMessage()
+    val hasText = message.parts.any { it is UIMessagePart.Text && it.text.isNotBlank() }
+    val senderName = if (isUser) {
+        settings.userNickname.ifEmpty { stringResource(R.string.user_default_name) }
+    } else {
+        assistant?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.assistant_page_default_assistant)
+    }
+    val showAssistantAvatar = !isUser && hasParts && settings.showModelIcon &&
+        (model != null || assistant?.useAssistantAvatar == true)
+    val showUserAvatar = isUser && hasParts && settings.showUserAvatar
     Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (!message.parts.isEmptyUIMessage()) {
+        if (hasParts) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
             ) {
-                ChatMessageAssistantAvatar(
-                    message = message,
-                    model = model,
-                    assistant = assistant,
-                    loading = loading,
-                    modifier = Modifier.weight(1f)
-                )
-                ChatMessageUserAvatar(
-                    message = message,
-                    avatar = settings.userAvatar,
-                    nickname = settings.userNickname,
-                    modifier = Modifier.weight(1f)
-                )
+                if (showAssistantAvatar) {
+                    ChatMessageAssistantAvatar(
+                        message = message,
+                        model = model,
+                        assistant = assistant,
+                        loading = loading,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Column(
+                    modifier = Modifier.weight(1f, fill = false),
+                    horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (settings.showSenderName) {
+                        Text(
+                            text = senderName,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                    CompositionLocalProvider(
+                        LocalTextStyle provides textStyle,
+                        LocalWorkspaceId provides assistant?.workspaceId?.toString(),
+                    ) {
+                        MessagePartsBlock(
+                            assistant = assistant,
+                            role = message.role,
+                            parts = message.parts,
+                            annotations = message.annotations,
+                            loading = loading,
+                            model = model,
+                            onToolApproval = onToolApproval,
+                            onToolAnswer = onToolAnswer,
+                            onMessageClick = if (hasText) {
+                                { actionsExpanded = !actionsExpanded }
+                            } else {
+                                null
+                            },
+                        )
+
+                        message.translation?.let { translation ->
+                            CollapsibleTranslationText(
+                                content = translation,
+                                onClickCitation = {}
+                            )
+                        }
+                    }
+
+                    EditedFilesList(
+                        parts = message.parts,
+                        assistant = assistant,
+                    )
+
+                    ProvideTextStyle(textStyle) {
+                        ChatMessageNerdLine(message = message, model = model)
+                    }
+
+                    val showActions = if (hasText) {
+                        actionsExpanded && !(lastMessage && loading)
+                    } else {
+                        if (lastMessage) !loading else hasParts
+                    }
+
+                    val motionScheme = MaterialTheme.motionScheme
+                    AnimatedVisibility(
+                        visible = showActions,
+                        enter = slideInVertically(motionScheme.defaultSpatialSpec()) { it / 2 } +
+                            fadeIn(motionScheme.defaultEffectsSpec()),
+                        exit = slideOutVertically(motionScheme.fastSpatialSpec()) { it / 2 } +
+                            fadeOut(motionScheme.fastEffectsSpec())
+                    ) {
+                        Column(
+                            modifier = Modifier.animateContentSize()
+                        ) {
+                            ChatMessageActionButtons(
+                                message = message,
+                                onRegenerate = onRegenerate,
+                                node = node,
+                                onUpdate = onUpdate,
+                                onOpenActionSheet = {
+                                    showActionsSheet = true
+                                },
+                                onTranslate = onTranslate,
+                                onClearTranslation = onClearTranslation
+                            )
+                        }
+                    }
+                }
+                if (showUserAvatar) {
+                    Spacer(Modifier.width(8.dp))
+                    ChatMessageUserAvatar(
+                        message = message,
+                        avatar = settings.userAvatar,
+                        nickname = settings.userNickname,
+                    )
+                }
             }
         }
-        CompositionLocalProvider(
-            LocalTextStyle provides textStyle,
-            LocalWorkspaceId provides assistant?.workspaceId?.toString(),
-        ) {
-            MessagePartsBlock(
-                assistant = assistant,
-                role = message.role,
-                parts = message.parts,
-                annotations = message.annotations,
-                loading = loading,
-                model = model,
-                onToolApproval = onToolApproval,
-                onToolAnswer = onToolAnswer,
-                onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
-            )
-
-            message.translation?.let { translation ->
-                CollapsibleTranslationText(
-                    content = translation,
-                    onClickCitation = {}
-                )
-            }
-        }
-
-        val showActions = if (lastMessage) {
-            !loading
-        } else {
-            message.parts.isEmptyUIMessage().not()
-        }
-
-        val motionScheme = MaterialTheme.motionScheme
-        AnimatedVisibility(
-            visible = showActions,
-            enter = slideInVertically(motionScheme.defaultSpatialSpec()) { it / 2 } +
-                fadeIn(motionScheme.defaultEffectsSpec()),
-            exit = slideOutVertically(motionScheme.fastSpatialSpec()) { it / 2 } +
-                fadeOut(motionScheme.fastEffectsSpec())
-        ) {
-            Column(
-                modifier = Modifier.animateContentSize()
-            ) {
-                ChatMessageActionButtons(
-                    message = message,
-                    onRegenerate = onRegenerate,
-                    node = node,
-                    onUpdate = onUpdate,
-                    onOpenActionSheet = {
-                        showActionsSheet = true
-                    },
-                    onTranslate = onTranslate,
-                    onClearTranslation = onClearTranslation
-                )
-            }
-        }
-
-        EditedFilesList(
-            parts = message.parts,
-            assistant = assistant,
-        )
-
-        ProvideTextStyle(textStyle) {
-            ChatMessageNerdLine(message = message)
-        }
-
     }
     if (showActionsSheet) {
         ChatMessageActionsSheet(
@@ -317,7 +353,7 @@ private fun MessagePartsBlock(
     loading: Boolean,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
-    onUserMessageClick: (() -> Unit)? = null,
+    onMessageClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // 消息输出HapticFeedback
@@ -364,52 +400,26 @@ private fun MessagePartsBlock(
                     val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
                     // 等待审批的工具不能折叠起来，否则用户看不到审批按钮，这一轮会一直卡在等待审批
                     val firstPendingIndex = block.steps.indexOfFirst { it is ThinkingStep.ToolStep && it.tool.isPending }
-                    val collapsedVisibleCount = if (firstPendingIndex == -1) {
-                        COLLAPSED_VISIBLE_STEPS
+                    if (firstPendingIndex != -1) {
+                        ChatMessageThinkingChain(
+                            steps = block.steps,
+                            model = model,
+                            assistant = assistant,
+                            loading = loading,
+                            onToolApproval = onToolApproval,
+                            onToolAnswer = onToolAnswer,
+                            collapsedVisibleCount = maxOf(COLLAPSED_VISIBLE_STEPS, block.steps.size - firstPendingIndex),
+                            collapsedAdaptiveWidth = isReasoningOnlyBlock,
+                        )
                     } else {
-                        maxOf(COLLAPSED_VISIBLE_STEPS, block.steps.size - firstPendingIndex)
-                    }
-                    ChainOfThought(
-                        modifier = Modifier.animateContentSize(),
-                        steps = block.steps,
-                        collapsedVisibleCount = collapsedVisibleCount,
-                        collapsedAdaptiveWidth = isReasoningOnlyBlock,
-                        cardColors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
-                        ),
-                    ) { step ->
-                        when (step) {
-                            is ThinkingStep.ReasoningStep -> {
-                                key(step.reasoning.createdAt) {
-                                    ChatMessageReasoningStep(
-                                        reasoning = step.reasoning,
-                                        model = model,
-                                        assistant = assistant,
-                                        collapsedAdaptiveWidth = isReasoningOnlyBlock,
-                                    )
-                                }
-                            }
-
-                            is ThinkingStep.ToolStep -> {
-                                key(step.tool.toolCallId.ifBlank { step.hashCode().toString() }) {
-                                    ChatMessageToolStep(
-                                        tool = step.tool,
-                                        loading = loading && !step.tool.isExecuted,
-                                        assistant = assistant,
-                                        onToolApproval = onToolApproval,
-                                        onToolAnswer = onToolAnswer,
-                                    )
-                                }
-                            }
-
-                            is ThinkingStep.ServerToolStep -> {
-                                key(step.tool.toolCallId.ifBlank { step.hashCode().toString() }) {
-                                    ChatMessageServerToolStep(tool = step.tool)
-                                }
-                            }
-
-                            is ThinkingStep.NoticeStep -> ChatMessageNoticeStep(notice = step.notice)
-                        }
+                        ChatMessageThinkingSummary(
+                            steps = block.steps,
+                            model = model,
+                            assistant = assistant,
+                            loading = loading,
+                            onToolApproval = onToolApproval,
+                            onToolAnswer = onToolAnswer,
+                        )
                     }
                 }
             }
@@ -429,7 +439,6 @@ private fun MessagePartsBlock(
                                 // 人类思考链：一条消息里塞了思考和正文，显示时拆开
                                 val ht = remember(part.text) { splitHumanThought(part.text) }
                                 Column(
-                                    modifier = Modifier.padding(start = 24.dp),
                                     horizontalAlignment = Alignment.End,
                                 ) {
                                     if (ht.chain != null) {
@@ -442,7 +451,7 @@ private fun MessagePartsBlock(
                                     ChatMessageBubble(
                                         role = role,
                                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity),
-                                        onClick = { onUserMessageClick?.invoke() },
+                                        onClick = { onMessageClick?.invoke() },
                                         modifier = Modifier.animateContentSize(),
                                     ) {
                                         MarkdownBlock(
@@ -477,6 +486,7 @@ private fun MessagePartsBlock(
                                                 ChatMessageBubble(
                                                     role = role,
                                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
+                                                    onClick = { onMessageClick?.invoke() },
                                                     modifier = Modifier.animateContentSize(),
                                                 ) {
                                                     MarkdownBlock(
@@ -489,6 +499,7 @@ private fun MessagePartsBlock(
                                         }
                                     }
                                 } else {
+                                    val noBubbleInteraction = remember { MutableInteractionSource() }
                                     MarkdownBlock(
                                         content = part.text.replaceRegexes(
                                             assistant = assistant,
@@ -499,6 +510,16 @@ private fun MessagePartsBlock(
                                         onClickCitation = handleClickCitation,
                                         modifier = Modifier
                                             .animateContentSize()
+                                            .then(
+                                                if (onMessageClick != null) {
+                                                    Modifier.clickable(
+                                                        interactionSource = noBubbleInteraction,
+                                                        indication = null,
+                                                    ) { onMessageClick?.invoke() }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                     )
                                 }
                             }
