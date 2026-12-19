@@ -129,7 +129,7 @@ fun HomePage() {
         HomeEntry("任意门", "一句话做个小页面", HugeIcons.MagicWand01) { Screen.AnyDoor },
         HomeEntry("待办", "她记它记", HugeIcons.CheckList) { Screen.Todo },
         HomeEntry("他的一天", "今天聊了什么", HugeIcons.Calendar03) { Screen.Day },
-        HomeEntry("心跳", "它会来找你", HugeIcons.Clock01) { Screen.Heartbeat },
+        HomeEntry("哨兵", "它在值班时叫先生", HugeIcons.Clock01) { Screen.Heartbeat },
         HomeEntry("想见你", "约好下次见", HugeIcons.Calendar03) { Screen.Presence },
         HomeEntry("时间锁信件", "留给未来的信", HugeIcons.Clock01) { Screen.TimeLetter },
         HomeEntry("角色手机", "先生那侧的通话、短信和相册", HugeIcons.SmartPhone01) { Screen.RolePhone },
