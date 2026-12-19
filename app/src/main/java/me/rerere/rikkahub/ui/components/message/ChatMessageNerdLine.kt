@@ -38,10 +38,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toJavaLocalDateTime
 import me.rerere.ai.core.TokenUsage
+import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Layers01
@@ -54,6 +56,7 @@ import me.rerere.rikkahub.utils.formatNumber
 import me.rerere.rikkahub.utils.toFixed
 import java.text.NumberFormat
 import java.time.Duration
+import java.util.Locale
 
 /**
  * 显示消息的技术统计信息（如 token 使用量），点击查看详情
@@ -65,14 +68,19 @@ import java.time.Duration
 fun ChatMessageNerdLine(
     message: UIMessage,
     modifier: Modifier = Modifier,
+    model: Model? = null,
     color: Color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
 ) {
     val settings = LocalSettings.current
     val resolvedColor = if (settings.displaySetting.lightOverlayText) Color.White.copy(alpha = 0.86f) else color
     val usage = message.usage
-    if (!settings.displaySetting.showTokenUsage || usage == null) return
+    val showUsage = settings.displaySetting.showTokenUsage && usage != null
+    val modelName = message.modelSnapshot?.displayName?.takeIf { it.isNotBlank() }
+        ?: model?.displayName?.takeIf { it.isNotBlank() }
+    val showModelName = settings.displaySetting.showModelName && modelName != null
+    if (!showUsage && !showModelName) return
 
-    val stats = remember(message) { message.nerdStats(usage) }
+    val stats = remember(message, usage) { usage?.let { message.nerdStats(it) } }
     // 消息里的模型快照不带上下文窗口，只能从设置里按 ID 找；模型被删了就不显示窗口大小
     val contextLength = remember(settings.providers, message.modelId) {
         settings.findModelById(message.modelId)?.contextLength?.takeIf { it > 0 }
@@ -80,19 +88,7 @@ fun ChatMessageNerdLine(
     val tooltipState = rememberTooltipState(isPersistent = true)
     val scope = rememberCoroutineScope()
 
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = {
-            RichTooltip(
-                title = { Text(stringResource(R.string.chat_message_usage_title)) },
-            ) {
-                UsageDetails(stats, contextLength)
-            }
-        },
-        state = tooltipState,
-        enableUserInput = false,
-        modifier = modifier,
-    ) {
+    val line = @Composable {
         ProvideTextStyle(MaterialTheme.typography.labelSmall.copy(color = resolvedColor)) {
             CompositionLocalProvider(LocalContentColor provides resolvedColor) {
                 FlowRow(
@@ -100,35 +96,61 @@ fun ChatMessageNerdLine(
                     itemVerticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { scope.launch { tooltipState.show() } }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    if (stats.steps > 1) {
-                        StatsItem(
-                            icon = { StatsIcon(HugeIcons.Repeat, stringResource(R.string.chat_message_usage_step_count)) },
-                            content = { Text(text = stringResource(R.string.chat_message_usage_steps, stats.steps)) }
+                    if (showModelName) {
+                        Text(
+                            text = modelName.orEmpty(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (stats.tps != null) {
-                        StatsItem(
-                            icon = { StatsIcon(HugeIcons.Zap, stringResource(R.string.chat_message_usage_speed)) },
-                            content = { Text(text = "${stats.tps.toFixed(1)} tok/s") }
-                        )
-                    }
-                    StatsItem(
-                        icon = { StatsIcon(HugeIcons.Layers01, stringResource(R.string.chat_message_usage_context)) },
-                        content = {
-                            Text(text = stringResource(R.string.chat_message_usage_context_short, stats.contextTokens.formatNumber()))
-                            val cached = stats.lastUsage.cachedTokens
-                            if (cached > 0) {
-                                Text(text = stringResource(R.string.chat_message_usage_cached_short, cached.formatNumber()))
-                            }
+                    if (stats != null) {
+                        if (showModelName) Text(text = "·")
+                        val totalTokens = stats.total.totalTokens.takeIf { it > 0 } ?: stats.contextTokens
+                        Text(text = "${totalTokens.formatNumber()} tokens")
+                        stats.durationMillis?.let { duration ->
+                            Text(text = "·")
+                            Text(text = formatDurationShort(duration))
                         }
-                    )
+                    }
                 }
             }
         }
     }
+
+    if (stats != null) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = {
+                RichTooltip(
+                    title = { Text(stringResource(R.string.chat_message_usage_title)) },
+                ) {
+                    UsageDetails(stats, contextLength)
+                }
+            },
+            state = tooltipState,
+            enableUserInput = false,
+            modifier = modifier,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { scope.launch { tooltipState.show() } }
+            ) {
+                line()
+            }
+        }
+    } else {
+        Box(modifier = modifier) {
+            line()
+        }
+    }
+}
+
+private fun formatDurationShort(millis: Long): String {
+    val totalSeconds = (millis / 1000).coerceAtLeast(0)
+    return String.format(Locale.US, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }
 
 @Composable
