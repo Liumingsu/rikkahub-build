@@ -3,25 +3,19 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowDpSize
@@ -43,9 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.components.RikkaConfirmDialog
 import me.rerere.ui.toast.ToastType
@@ -87,8 +79,6 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.screen.ScreenTogetherDialog
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.ui.hooks.ChatInputState
-import me.rerere.rikkahub.ui.hooks.EditStateContent
-import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.navigateToChatPage
 import org.koin.androidx.compose.koinViewModel
@@ -520,8 +510,6 @@ private fun ChatPageContent(
                 TopBar(
                     settings = setting,
                     assistant = assistant,
-                    chatModel = currentChatModel,
-                    conversation = conversation,
                     bigScreen = bigScreen,
                     drawerState = drawerState,
                     hazeState = hazeState,
@@ -546,9 +534,6 @@ private fun ChatPageContent(
                     },
                     onShowModelPicker = {
                         modelListState.open()
-                    },
-                    onUpdateTitle = {
-                        vm.updateTitle(it)
                     }
                 )
             },
@@ -720,9 +705,14 @@ private fun ChatPageContent(
         }
 
         if (showConversationSettings) {
-            ChatConversationSettingsSheet(
+            ChatConversationSettingsPage(
+                settings = setting,
                 conversation = conversation,
+                assistant = assistant,
+                chatModel = currentChatModel,
+                modelListState = modelListState,
                 onDismiss = { showConversationSettings = false },
+                onUpdateTitle = { vm.updateTitle(it) },
                 onTogglePin = { vm.updatePinnedStatus(conversation) },
                 onExport = {
                     // 跟消息上的分享一样进入多选，默认全选，用户可以再挑
@@ -737,6 +727,23 @@ private fun ChatPageContent(
                 onOpenAppSettings = {
                     showConversationSettings = false
                     navController.navigate(Screen.Setting)
+                },
+                onUpdateAssistant = { vm.updateAssistant(it) },
+                onUpdateSearchMode = { enable, builtIn ->
+                    vm.updateSearch(enableWebSearch = enable, builtInSearch = builtIn)
+                },
+                onUpdateSearchService = { index ->
+                    vm.updateSettings { it.copy(searchServiceSelected = index) }
+                },
+                onUpdateContextMessageLimit = { limit ->
+                    vm.updateAssistant(assistant.copy(contextMessageLimit = limit))
+                },
+                onUpdateConversationSystemPrompt = { prompt ->
+                    vm.updateConversationSystemPrompt(prompt)
+                },
+                onOpenMessageDisplay = {
+                    showConversationSettings = false
+                    navController.navigate(Screen.SettingPreferencesUI)
                 },
             )
         }
@@ -884,8 +891,6 @@ private fun ChatFilesPickerSheet(
 private fun TopBar(
     settings: Settings,
     assistant: Assistant,
-    chatModel: Model?,
-    conversation: Conversation,
     drawerState: DrawerState,
     bigScreen: Boolean,
     hazeState: HazeState,
@@ -895,14 +900,9 @@ private fun TopBar(
     onShowOverview: () -> Unit,
     onMultiSelect: () -> Unit,
     onShowReasoningPicker: () -> Unit,
-    onShowModelPicker: () -> Unit,
-    onUpdateTitle: (String) -> Unit
+    onShowModelPicker: () -> Unit
 ) {
-    val toaster = LocalToaster.current
-    val titleState = useEditState<String> {
-        onUpdateTitle(it)
-    }
-    // Aru 式左上角菜单：展开时隐藏中间标题，给 7 个图标让出手机宽度
+    // Aru 式左上角菜单：展开时占满整行，给 7 个图标让出手机宽度
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     TopAppBar(
@@ -925,79 +925,5 @@ private fun TopBar(
                 onShowModelPicker = onShowModelPicker,
             )
         },
-        title = {
-            if (!menuExpanded) {
-                val editTitleWarning = stringResource(R.string.chat_page_edit_title_warning)
-                val titleColor = if (settings.displaySetting.lightOverlayText) Color.White else LocalContentColor.current
-                Surface(
-                    onClick = {
-                        if (conversation.messageNodes.isNotEmpty()) {
-                            titleState.open(conversation.title)
-                        } else {
-                            toaster.show(editTitleWarning, type = ToastType.Warning)
-                        }
-                    },
-                    color = Color.Transparent,
-                ) {
-                    Column {
-                        val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
-                        Text(
-                            text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
-                            maxLines = 1,
-                            style = MaterialTheme.typography.bodyMedium,
-                            overflow = TextOverflow.Ellipsis,
-                            color = titleColor,
-                        )
-                        if (chatModel != null && provider != null) {
-                            Text(
-                                text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})",
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 1,
-                                color = titleColor.copy(alpha = 0.65f),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 8.sp,
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        },
     )
-    titleState.EditStateContent { title, onUpdate ->
-        AlertDialog(
-            onDismissRequest = {
-                titleState.dismiss()
-            },
-            title = {
-                Text(stringResource(R.string.chat_page_edit_title))
-            },
-            text = {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = onUpdate,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        titleState.confirm()
-                    }
-                ) {
-                    Text(stringResource(R.string.chat_page_save))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        titleState.dismiss()
-                    }
-                ) {
-                    Text(stringResource(R.string.chat_page_cancel))
-                }
-            }
-        )
-    }
 }
