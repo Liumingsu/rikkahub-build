@@ -625,11 +625,10 @@ private fun MessagePartsBlock(
 }
 
 private val BubbleCorner = 24.dp
-private val BubbleTailCorner = 6.dp
 private val BubblePressedCorner = 12.dp
 
 /**
- * 消息气泡：大圆角，靠头像一侧的顶角收紧；可点击时按下其余圆角也跟着收紧
+ * 消息气泡：四角统一大圆角（和 Aru 一样没有小尾巴）；可点击时按下圆角跟着收紧
  */
 @Composable
 private fun ChatMessageBubble(
@@ -642,11 +641,7 @@ private fun ChatMessageBubble(
     val interactionSource = remember { MutableInteractionSource() }
     val pressProgress by animatePressProgress(interactionSource)
     val corner = lerp(BubbleCorner, BubblePressedCorner, pressProgress)
-    val shape = if (role == MessageRole.USER) {
-        RoundedCornerShape(topStart = corner, topEnd = BubbleTailCorner, bottomEnd = corner, bottomStart = corner)
-    } else {
-        RoundedCornerShape(topStart = BubbleTailCorner, topEnd = corner, bottomEnd = corner, bottomStart = corner)
-    }
+    val shape = RoundedCornerShape(corner)
     val contentColor = contentColorFor(color)
     Box(
         modifier = modifier
