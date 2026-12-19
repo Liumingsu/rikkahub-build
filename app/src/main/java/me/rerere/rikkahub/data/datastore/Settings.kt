@@ -152,6 +152,7 @@ data class DisplaySetting(
     val bubbleOpacity: Float = 1.0f,
     val showModelIcon: Boolean = true,
     val showModelName: Boolean = true,
+    val showSenderName: Boolean = true,
     val showDateTimeInMessage: Boolean = false,
     val showTokenUsage: Boolean = true,
     val lightOverlayText: Boolean = false,
