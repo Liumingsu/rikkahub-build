@@ -125,6 +125,14 @@ class RikkaHubApp : Application() {
 
         // 心跳：先把定时器挂上，开不开由设置决定
         runCatching { HeartbeatWorker.ensureScheduled(this) }
+        runCatching {
+            // 哨兵默认值班：升级后自动打开一次，之后由用户或先生自己开关
+            val prefs = getSharedPreferences("sentinel_prefs", MODE_PRIVATE)
+            if (!prefs.getBoolean("master_defaulted", false)) {
+                me.rerere.rikkahub.data.heartbeat.SentinelTicker.setMaster(this, true)
+                prefs.edit().putBoolean("master_defaulted", true).apply()
+            }
+        }
         runCatching { PresenceScheduler.reschedule(this) }
         runCatching { FutureInstructionWorker.rescheduleAll(this) }
         runCatching { me.rerere.rikkahub.data.music.ListenTogetherSession.start(this) }
@@ -368,7 +376,7 @@ class RikkaHubApp : Application() {
 
         val heartbeatChannel = NotificationChannelCompat
             .Builder(HEARTBEAT_NOTIFICATION_CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_HIGH)
-            .setName("心跳")
+            .setName("哨兵")
             .setDescription("它主动来找你时弹的提醒")
             .setVibrationEnabled(true)
             .setShowBadge(true)
