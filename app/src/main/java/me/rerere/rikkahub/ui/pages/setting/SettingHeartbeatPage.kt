@@ -84,6 +84,10 @@ fun SettingHeartbeatPage() {
     var editingId by remember { mutableStateOf<String?>(null) }
     var lastWakeText by remember { mutableStateOf("") }
     val now = System.currentTimeMillis()
+    val senses = remember(sensesVersion) {
+        HeartbeatTriggers.senses.map { it to HeartbeatTriggers.isOn(context, it) }
+    }
+    val ingressToken = remember { SentinelStore.ingressToken(context) }
 
     fun refresh() {
         state = SentinelStore.load(context)
@@ -155,9 +159,6 @@ fun SettingHeartbeatPage() {
 
             item {
                 CardGroup(title = { Text("什么能叫醒先生") }) {
-                    val senses = remember(sensesVersion) {
-                        HeartbeatTriggers.senses.map { it to HeartbeatTriggers.isOn(context, it) }
-                    }
                     senses.forEach { (reason, on) ->
                         switchItem(
                             checked = on,
@@ -173,18 +174,17 @@ fun SettingHeartbeatPage() {
             }
 
             item {
-                val token = remember { SentinelStore.ingressToken(context) }
                 CardGroup(title = { Text("外部口令") }) {
                     item(
                         headlineContent = { Text("别的程序也能叫醒先生") },
-                        supportingContent = { Text("口令：$token") },
+                        supportingContent = { Text("口令：$ingressToken") },
                     )
                     item(
                         headlineContent = { Text("怎么用") },
                         supportingContent = {
                             Text(
                                 "adb shell am broadcast -a me.rerere.rikkahub.SENTINEL_INGRESS " +
-                                    "--es token $token --es title 通知 --es text \"她刚到家\""
+                                    "--es token $ingressToken --es title 通知 --es text \"她刚到家\""
                             )
                         },
                     )
