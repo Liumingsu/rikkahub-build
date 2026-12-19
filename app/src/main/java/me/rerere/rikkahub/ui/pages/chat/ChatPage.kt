@@ -3,26 +3,16 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenuGroup
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenuPopup
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
@@ -52,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,14 +58,8 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Delete01
-import me.rerere.hugeicons.stroke.LeftToRightListBullet
-import me.rerere.hugeicons.stroke.Menu03
-import me.rerere.hugeicons.stroke.MessageAdd01
-import me.rerere.hugeicons.stroke.MoreVertical
-import me.rerere.hugeicons.stroke.Share04
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getSelectedASRProvider
@@ -90,9 +73,10 @@ import me.rerere.rikkahub.service.SessionActivity
 import me.rerere.rikkahub.ui.components.ai.BackgroundTasksSheet
 import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.ChatInput
-import me.rerere.rikkahub.ui.components.ai.ChatTopBarCapsule
 import me.rerere.rikkahub.ui.components.ai.FilesPicker
 import me.rerere.rikkahub.ui.components.ai.ModelListState
+import me.rerere.rikkahub.ui.components.ai.ModelListSheet
+import me.rerere.rikkahub.ui.components.ai.ReasoningPicker
 import me.rerere.rikkahub.ui.components.ai.SearchMode
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
@@ -322,6 +306,9 @@ private fun ChatPageContent(
     var showScreenTogether by remember { mutableStateOf(false) }
     var showFilesSheet by remember { mutableStateOf(false) }
     var showBackgroundTasks by remember { mutableStateOf(false) }
+    // Aru 式顶栏菜单：对话设置弹层、推理强度弹层（模型弹层挂在 modelListState 上）
+    var showConversationSettings by remember { mutableStateOf(false) }
+    var showReasoningPicker by remember { mutableStateOf(false) }
     // 人类思考链与模型选择状态上提，入口收进「+」菜单
     var chainMode by rememberSaveable { mutableStateOf(false) }
     var chainText by rememberSaveable { mutableStateOf("") }
@@ -542,17 +529,23 @@ private fun ChatPageContent(
                     onNewChat = {
                         navigateToChatPage(navController)
                     },
+                    onOpenConversationSettings = {
+                        showConversationSettings = true
+                    },
                     onShowOverview = {
                         selectionState.selecting = false
                         previewMode = true
                     },
-                    onExport = {
-                        // 跟消息上的分享一样进入多选，默认全选，用户可以再挑
+                    onMultiSelect = {
+                        // 进入多选（空选择），底部多选工具栏出现后可以逐条勾选
                         previewMode = false
-                        selectionState.start(conversation.messageNodes.map { it.id })
+                        selectionState.start(emptyList())
                     },
-                    onDelete = {
-                        showDeleteConfirm = true
+                    onShowReasoningPicker = {
+                        showReasoningPicker = true
+                    },
+                    onShowModelPicker = {
+                        modelListState.open()
                     },
                     onUpdateTitle = {
                         vm.updateTitle(it)
@@ -710,6 +703,44 @@ private fun ChatPageContent(
             }
         }
 
+        // 模型选择弹层：顶栏鲸鱼按钮和「+」菜单里的模型行共用同一个 modelListState
+        ModelListSheet(
+            state = modelListState,
+            onSelect = vm::setChatModel,
+        )
+
+        if (showReasoningPicker) {
+            ReasoningPicker(
+                reasoningLevel = assistant.reasoningLevel,
+                onDismissRequest = { showReasoningPicker = false },
+                onUpdateReasoningLevel = { level ->
+                    vm.updateAssistant(assistant.copy(reasoningLevel = level))
+                },
+            )
+        }
+
+        if (showConversationSettings) {
+            ChatConversationSettingsSheet(
+                conversation = conversation,
+                onDismiss = { showConversationSettings = false },
+                onTogglePin = { vm.updatePinnedStatus(conversation) },
+                onExport = {
+                    // 跟消息上的分享一样进入多选，默认全选，用户可以再挑
+                    showConversationSettings = false
+                    previewMode = false
+                    selectionState.start(conversation.messageNodes.map { it.id })
+                },
+                onDelete = {
+                    showConversationSettings = false
+                    showDeleteConfirm = true
+                },
+                onOpenAppSettings = {
+                    showConversationSettings = false
+                    navController.navigate(Screen.Setting)
+                },
+            )
+        }
+
         RikkaConfirmDialog(
             show = showDeleteConfirm,
             title = stringResource(R.string.confirm_delete),
@@ -860,93 +891,76 @@ private fun TopBar(
     hazeState: HazeState,
     showCapsuleBackground: Boolean,
     onNewChat: () -> Unit,
+    onOpenConversationSettings: () -> Unit,
     onShowOverview: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
+    onMultiSelect: () -> Unit,
+    onShowReasoningPicker: () -> Unit,
+    onShowModelPicker: () -> Unit,
     onUpdateTitle: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val titleState = useEditState<String> {
         onUpdateTitle(it)
     }
+    // Aru 式左上角菜单：展开时隐藏中间标题，给 7 个图标让出手机宽度
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (!bigScreen) {
-                ChatTopBarCapsule(
-                    hazeState = hazeState,
-                    displaySetting = settings.displaySetting,
-                    showBackground = showCapsuleBackground,
-                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            scope.launch { drawerState.open() }
-                        }
-                    ) {
-                        Icon(HugeIcons.Menu03, "Messages")
-                    }
-                }
-            }
+            AruTopBarNavigation(
+                settings = settings,
+                assistant = assistant,
+                drawerState = drawerState,
+                drawerEnabled = !bigScreen,
+                hazeState = hazeState,
+                showCapsuleBackground = showCapsuleBackground,
+                expanded = menuExpanded,
+                onExpandedChange = { menuExpanded = it },
+                onNewChat = onNewChat,
+                onOpenConversationSettings = onOpenConversationSettings,
+                onShowOverview = onShowOverview,
+                onMultiSelect = onMultiSelect,
+                onShowReasoningPicker = onShowReasoningPicker,
+                onShowModelPicker = onShowModelPicker,
+            )
         },
         title = {
-            val editTitleWarning = stringResource(R.string.chat_page_edit_title_warning)
-            val titleColor = if (settings.displaySetting.lightOverlayText) Color.White else LocalContentColor.current
-            Surface(
-                onClick = {
-                    if (conversation.messageNodes.isNotEmpty()) {
-                        titleState.open(conversation.title)
-                    } else {
-                        toaster.show(editTitleWarning, type = ToastType.Warning)
-                    }
-                },
-                color = Color.Transparent,
-            ) {
-                Column {
-                    val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
-                    Text(
-                        text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
-                        maxLines = 1,
-                        style = MaterialTheme.typography.bodyMedium,
-                        overflow = TextOverflow.Ellipsis,
-                        color = titleColor,
-                    )
-                    if (chatModel != null && provider != null) {
-                        Text(
-                            text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})",
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            color = titleColor.copy(alpha = 0.65f),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.sp,
-                            )
-                        )
-                    }
-                }
-            }
-        },
-        actions = {
-            ChatTopBarCapsule(
-                hazeState = hazeState,
-                displaySetting = settings.displaySetting,
-                showBackground = showCapsuleBackground,
-                modifier = Modifier.padding(start = 4.dp, end = 8.dp),
-            ) {
-                IconButton(
+            if (!menuExpanded) {
+                val editTitleWarning = stringResource(R.string.chat_page_edit_title_warning)
+                val titleColor = if (settings.displaySetting.lightOverlayText) Color.White else LocalContentColor.current
+                Surface(
                     onClick = {
-                        onNewChat()
-                    }
+                        if (conversation.messageNodes.isNotEmpty()) {
+                            titleState.open(conversation.title)
+                        } else {
+                            toaster.show(editTitleWarning, type = ToastType.Warning)
+                        }
+                    },
+                    color = Color.Transparent,
                 ) {
-                    Icon(HugeIcons.MessageAdd01, "New Message")
+                    Column {
+                        val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
+                        Text(
+                            text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
+                            maxLines = 1,
+                            style = MaterialTheme.typography.bodyMedium,
+                            overflow = TextOverflow.Ellipsis,
+                            color = titleColor,
+                        )
+                        if (chatModel != null && provider != null) {
+                            Text(
+                                text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})",
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                color = titleColor.copy(alpha = 0.65f),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.sp,
+                                )
+                            )
+                        }
+                    }
                 }
-                ChatPageMenu(
-                    enabled = conversation.messageNodes.isNotEmpty(),
-                    onShowOverview = onShowOverview,
-                    onExport = onExport,
-                    onDelete = onDelete,
-                )
             }
         },
     )
@@ -985,81 +999,5 @@ private fun TopBar(
                 }
             }
         )
-    }
-}
-
-// 顶栏右侧的会话菜单；空对话没有内容可概览、导出或删除，菜单项全部置灰
-@Composable
-private fun ChatPageMenu(
-    enabled: Boolean,
-    onShowOverview: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    @Composable
-    fun MenuItem(
-        text: String,
-        icon: ImageVector,
-        index: Int,
-        count: Int,
-        destructive: Boolean = false,
-        onClick: () -> Unit,
-    ) {
-        DropdownMenuItem(
-            text = { Text(text) },
-            onClick = {
-                expanded = false
-                onClick()
-            },
-            shape = MenuDefaults.itemShape(index = index, count = count).shape,
-            leadingIcon = { Icon(icon, contentDescription = null) },
-            enabled = enabled,
-            colors = if (destructive) {
-                val errorColor = MaterialTheme.colorScheme.error
-                MenuDefaults.itemColors(textColor = errorColor, leadingIconColor = errorColor)
-            } else {
-                MenuDefaults.itemColors()
-            },
-        )
-    }
-
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(HugeIcons.MoreVertical, stringResource(R.string.more_options))
-        }
-        DropdownMenuPopup(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 2)) {
-                MenuItem(
-                    text = stringResource(R.string.chat_page_conversation_map),
-                    icon = HugeIcons.LeftToRightListBullet,
-                    index = 0,
-                    count = 2,
-                    onClick = onShowOverview,
-                )
-                MenuItem(
-                    text = stringResource(R.string.export_title),
-                    icon = HugeIcons.Share04,
-                    index = 1,
-                    count = 2,
-                    onClick = onExport,
-                )
-            }
-            Spacer(Modifier.height(MenuDefaults.GroupSpacing))
-            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 1, count = 2)) {
-                MenuItem(
-                    text = stringResource(R.string.delete),
-                    icon = HugeIcons.Delete01,
-                    index = 0,
-                    count = 1,
-                    destructive = true,
-                    onClick = onDelete,
-                )
-            }
-        }
     }
 }
