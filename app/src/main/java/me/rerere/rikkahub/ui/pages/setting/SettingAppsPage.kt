@@ -113,7 +113,7 @@ fun SettingAppsPage() {
                     AppItem("他的一天", HugeIcons.Calendar03) { navController.navigate(Screen.Day) }
                     AppItem("通知", HugeIcons.Notification01) { navController.navigate(Screen.Notice) }
                     AppItem("健康数据", HugeIcons.Pulse01) { navController.navigate(Screen.Health) }
-                    AppItem("心跳", HugeIcons.Clock01) { navController.navigate(Screen.Heartbeat) }
+        AppItem("哨兵", HugeIcons.Clock01) { navController.navigate(Screen.Heartbeat) }
                     AppItem("记忆库", HugeIcons.Book03) {
                         navController.navigate(Screen.MemoryCloud)
                     }
