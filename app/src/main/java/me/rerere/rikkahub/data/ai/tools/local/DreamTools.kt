@@ -11,6 +11,7 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.dream.DreamStore
+import me.rerere.rikkahub.data.dream.DreamRunner
 
 /**
  * 念头池和梦：他替她记下念头、写下梦，也能翻看她最近记的。
@@ -21,6 +22,55 @@ internal fun buildDreamTools(context: Context): List<Tool> = listOf(
     dreamNoteTool(context),
     dreamWriteTool(context),
     dreamReadTool(context),
+    dreamNowTool(context),
+)
+
+private fun dreamNowTool(context: Context): Tool = Tool(
+    name = "dream_now",
+    description = """
+        现在做一场梦：把最近没整理过的一段对话回味一遍，把值得留下的写成记忆。
+        平时不用调用，定时做梦会自己发生；只有她明确说「现在做一场梦」「整理一下最近的记忆」时调用。
+        如果今天已经梦过了或者没有新的话，会告诉你结果。
+    """.trimIndent().replace("\n", " "),
+    parameters = {
+        InputSchema.Obj(
+            properties = buildJsonObject { },
+            required = listOf<String>(),
+        )
+    },
+    execute = {
+        val result = DreamRunner.runIfDue(context, force = true)
+        val run = result.getOrNull()
+        val payload = buildJsonObject {
+            put("success", result.isSuccess)
+            when {
+                result.isFailure -> {
+                    put("status", "error")
+                    put("note", result.exceptionOrNull()?.message.orEmpty())
+                }
+                run == null -> {
+                    put("status", "nothing")
+                    put("note", "最近没有新的话可整理。")
+                }
+                else -> {
+                    put("status", run.status)
+                    put("note", run.note)
+                    put("count", run.entries.size)
+                    put("entries", buildJsonArray {
+                        run.entries.forEach { item ->
+                            add(buildJsonObject {
+                                put("text", item.text)
+                                put("accepted", item.accepted)
+                                put("skipped", item.skipped)
+                                item.memoryId?.let { put("memory_id", it) }
+                            })
+                        }
+                    })
+                }
+            }
+        }
+        listOf(UIMessagePart.Text(payload.toString()))
+    },
 )
 
 private fun dreamNoteTool(context: Context): Tool = Tool(
