@@ -1,0 +1,438 @@
+package me.rerere.rikkahub.data.repository
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import me.rerere.rikkahub.BuildConfig
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/*
+ * 云端记忆服务客户端（Elowen 小手机记忆库）。
+ * 接口来自小手机 server.py `/api/memories` 转发目标：https://sc-mem.liumingsu.com/rest/ 下的各接口
+ *   GET /rest/search?q=&k=&offset=&layer=   Authorization: Bearer <token>
+ *   GET /rest/stats                         Authorization: Bearer <token>
+ *   GET /rest/context?q=&k=&recent=&candidates=&character=  Authorization: Bearer <token>
+ *   GET /rest/recent?limit=                 Authorization: Bearer <token>
+ *   POST /rest/write                        Authorization: Bearer <token>
+ *   POST /rest/update                       Authorization: Bearer <token>
+ *   POST /rest/delete                       Authorization: Bearer <token>
+ * 提供读取、上下文、写入、修改（留痕）与移出（可恢复）。
+ * 配置来自 BuildConfig.MEMORY_CLOUD_URL / BuildConfig.MEMORY_CLOUD_TOKEN，由构建注入，不写入仓库。
+ */
+
+data class CloudMemory(
+    val id: String,
+    val layer: String,
+    val title: String,
+    val content: String,
+    val tags: List<String>,
+    val at: Long,
+    val importance: Int?,
+    val source: String = "",
+    val foreign: Boolean = false,
+    val happenedAt: String = "",
+    val summary: String = "",
+    val decay: Double? = null,
+    val recallCount: Int = 0,
+    val pinned: Boolean = false,
+    val protected: Boolean = false,
+    val highlight: Boolean = false,
+    val createdBy: String = "",
+)
+
+data class CloudMemoryStats(
+    val total: Int,
+    val layers: Map<String, Int>,
+)
+
+object MemoryCloudClient {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    // 上下文与写入用 12 秒总超时的独立 client，避免聊天被 30 秒读超时挂住
+    private val chatClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private fun baseUrl(): String {
+        val base = BuildConfig.MEMORY_CLOUD_URL.trim().trimEnd('/')
+        if (base.isEmpty()) {
+            throw IllegalStateException("未配置云端记忆地址（BuildConfig.MEMORY_CLOUD_URL）")
+        }
+        return base
+    }
+
+    private fun token(): String {
+        val token = BuildConfig.MEMORY_CLOUD_TOKEN.trim()
+        if (token.isEmpty()) {
+            throw IllegalStateException("未配置云端记忆口令（BuildConfig.MEMORY_CLOUD_TOKEN）")
+        }
+        return token
+    }
+
+    /** 云端记忆地址与口令是否都已配置；任一为空时聊天侧不注入云端记忆 */
+    fun isConfigured(): Boolean =
+        BuildConfig.MEMORY_CLOUD_URL.trim().isNotEmpty() && BuildConfig.MEMORY_CLOUD_TOKEN.trim().isNotEmpty()
+
+    suspend fun search(
+        q: String = "",
+        layer: String? = null,
+        source: String? = null,
+        k: Int = 120,
+        offset: Int = 0,
+    ): List<CloudMemory> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/search")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.apply {
+                if (q.isNotBlank()) addQueryParameter("q", q)
+                if (!layer.isNullOrBlank()) addQueryParameter("layer", layer)
+                if (!source.isNullOrBlank()) addQueryParameter("source", source)
+                addQueryParameter("k", k.toString())
+                addQueryParameter("offset", offset.toString())
+            }
+            ?.build()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val body = getJson(url.toString())
+        val items = (body["items"] as? JsonArray).orEmpty()
+        items.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj.text("id") ?: ""
+            CloudMemory(
+                id = id.ifBlank { (obj.text("title") ?: "") + "#" + (obj["at"]?.asLong() ?: 0L) },
+                layer = obj.text("layer") ?: "",
+                title = obj.text("title") ?: "",
+                content = obj.text("content") ?: "",
+                tags = (obj["tags"] as? JsonArray).orEmpty().mapNotNull { it.textOrNull() },
+                at = obj["at"]?.asLong() ?: 0L,
+                importance = obj["importance"]?.asInt(),
+                source = obj.text("source") ?: "",
+                foreign = (obj["foreign"] as? JsonPrimitive)?.content == "true",
+                happenedAt = obj.text("happened_at") ?: "",
+                summary = obj.text("summary") ?: "",
+                decay = obj["decay"]?.asDouble(),
+                recallCount = obj["recall_count"]?.asInt() ?: 0,
+                pinned = (obj["pinned"] as? JsonPrimitive)?.content == "true",
+                protected = (obj["protected"] as? JsonPrimitive)?.content == "true",
+                highlight = (obj["highlight"] as? JsonPrimitive)?.content == "true",
+                createdBy = obj.text("created_by") ?: "",
+            )
+        }
+    }
+
+    suspend fun stats(): CloudMemoryStats = withContext(Dispatchers.IO) {
+        val body = getJson(baseUrl() + "/rest/stats")
+        // 云端 /rest/stats 用 layers，小手机转发层用 by_layer；两个都兼容
+        val layersObj = (body["layers"] ?: body["by_layer"]) as? JsonObject
+        CloudMemoryStats(
+            total = body["total"]?.asInt() ?: 0,
+            layers = layersObj.orEmpty().mapNotNull { (key, value) ->
+                value.asInt()?.let { key to it }
+            }.toMap(),
+        )
+    }
+
+    /**
+     * 取与 [q] 相关的云端记忆提示块；空 [q] 时取最近的 [k] 条。返回服务端渲染好的 block 文本（缺省空串）。
+     */
+    /**
+     * 取与 [q] 相关的云端记忆提示块，可同时带上最近发生的 [recent] 条与刚捞到的 [candidates] 条素材。
+     * 返回服务端渲染好的 block 文本（缺省空串）。
+     */
+    suspend fun context(
+        q: String = "",
+        k: Int = 6,
+        recent: Int = 0,
+        candidates: Int = 0,
+    ): String = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/context")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.apply {
+                addQueryParameter("q", q)
+                addQueryParameter("k", k.toString())
+                if (recent > 0) addQueryParameter("recent", recent.toString())
+                if (candidates > 0) addQueryParameter("candidates", candidates.toString())
+            }
+            ?.build()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val body = getJson(url.toString(), chatClient)
+        body["block"]?.textOrNull().orEmpty()
+    }
+
+    /** 最近发生的几条云端记忆（按发生时间倒序，服务端按天分散） */
+    suspend fun recent(limit: Int = 5): List<CloudMemory> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/recent")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.apply { addQueryParameter("limit", limit.toString()) }
+            ?.build()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val body = getJson(url.toString(), chatClient)
+        (body["items"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            CloudMemory(
+                id = obj.text("id") ?: "",
+                layer = obj.text("layer") ?: "",
+                title = obj.text("title") ?: "",
+                content = obj.text("content") ?: "",
+                tags = (obj["tags"] as? JsonArray).orEmpty().mapNotNull { it.textOrNull() },
+                at = obj["at"]?.asLong() ?: 0L,
+                importance = obj["importance"]?.asInt(),
+                source = obj.text("source") ?: "",
+                happenedAt = obj.text("happened_at") ?: "",
+            )
+        }
+    }
+
+    /** 写入一条云端记忆，返回服务端分配的 id；失败抛异常 */
+    suspend fun write(
+        content: String,
+        layer: String = "experience",
+        title: String = "",
+        tags: List<String> = emptyList(),
+        importance: Int = 3,
+        happenedAt: String = "",
+        mood: String = "",
+        candidateIds: List<String> = emptyList(),
+        source: String = "jiaren",
+    ): Long? = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/write").toHttpUrlOrNull()?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val payload = buildJsonObject {
+            put("content", content)
+            put("layer", layer)
+            put("title", title)
+            put("tags", buildJsonArray { tags.forEach { add(it) } })
+            put("importance", importance)
+            put("source", source)
+            if (happenedAt.isNotBlank()) put("happened_at", happenedAt)
+            if (mood.isNotBlank()) put("mood", mood)
+            if (candidateIds.isNotEmpty()) {
+                put("candidate_ids", buildJsonArray { candidateIds.forEach { add(it) } })
+            }
+        }
+        val body = postJson(url, payload)
+        body["id"]?.asLong() ?: throw IllegalStateException("云端写入成功但未返回 id")
+    }
+
+    /** 改一条云端记忆（只传要改的字段）；旧版本由服务端留在修改留痕里 */
+    suspend fun update(
+        id: Long,
+        content: String? = null,
+        layer: String? = null,
+        title: String? = null,
+        tags: List<String>? = null,
+        importance: Int? = null,
+        happenedAt: String? = null,
+        mood: String? = null,
+        reason: String = "",
+    ): Boolean = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/update").toHttpUrlOrNull()?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val payload = buildJsonObject {
+            put("id", id)
+            if (content != null) put("content", content)
+            if (layer != null) put("layer", layer)
+            if (title != null) put("title", title)
+            if (tags != null) put("tags", buildJsonArray { tags.forEach { add(it) } })
+            if (importance != null) put("importance", importance)
+            if (happenedAt != null) put("happened_at", happenedAt)
+            if (mood != null) put("mood", mood)
+            if (reason.isNotBlank()) put("reason", reason)
+            put("actor", "ai")
+        }
+        val body = postJson(url, payload)
+        body["ok"]?.textOrNull() == "true"
+    }
+
+    /** 把一条云端记忆移出记忆库（软删，正文和留痕仍在，管理页可以恢复） */
+    suspend fun delete(id: Long, reason: String = ""): Boolean = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = (base + "/rest/delete").toHttpUrlOrNull()?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val payload = buildJsonObject {
+            put("id", id)
+            if (reason.isNotBlank()) put("reason", reason)
+            put("actor", "ai")
+        }
+        val body = postJson(url, payload)
+        body["ok"]?.textOrNull() == "true"
+    }
+
+    private fun getJson(url: String): JsonObject = getJson(url, client)
+
+    /** 云端海龟汤题库索引（/rest/soup/index） */
+    suspend fun soupIndexRaw(): JsonObject = withContext(Dispatchers.IO) {
+        getJson(baseUrl() + "/rest/soup/index")
+    }
+
+    /** 云端某个汤包（/rest/soup/pack?id=） */
+    suspend fun soupPackRaw(id: String): JsonObject = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/rest/soup/pack")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("id", id)
+            ?.build()
+            ?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：${baseUrl()}")
+        getJson(url)
+    }
+
+    /** 云端剧本书单（/rest/story/index） */
+    suspend fun storyIndexRaw(): JsonObject = withContext(Dispatchers.IO) {
+        getJson(baseUrl() + "/rest/story/index")
+    }
+
+    /** 云端某个剧本包（/rest/story/book?id=）的原始 JSON 文本 */
+    suspend fun storyBookRaw(id: String): String = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/rest/story/book")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("id", id)
+            ?.build()
+            ?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：${baseUrl()}")
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer ${token()}")
+            .build()
+        getText(request, client)
+    }
+
+    /** 云端剧本资源（/rest/story/asset?id=&path=assets/...）的原始字节；失败抛异常 */
+    suspend fun storyAsset(id: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/rest/story/asset")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addQueryParameter("id", id)
+            ?.addQueryParameter("path", path)
+            ?.build()
+            ?.toString()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：${baseUrl()}")
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer ${token()}")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    when (response.code) {
+                        401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
+                        404 -> "云端没有这个资源（HTTP 404）"
+                        else -> "云端返回 HTTP ${response.code}"
+                    }
+                )
+            }
+            response.body?.bytes() ?: throw IllegalStateException("云端返回内容为空")
+        }
+    }
+
+    private fun getText(request: Request, httpClient: OkHttpClient): String {
+        httpClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    when (response.code) {
+                        401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
+                        404 -> "云端没有这个剧本（HTTP 404）"
+                        else -> "云端返回 HTTP ${response.code}"
+                    }
+                )
+            }
+            return text
+        }
+    }
+
+    private fun getJson(url: String, httpClient: OkHttpClient): JsonObject {
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer ${token()}")
+            .header("Accept", "application/json")
+            .build()
+        return executeJson(request, httpClient)
+    }
+
+    private fun postJson(url: String, payload: JsonObject): JsonObject {
+        val request = Request.Builder()
+            .url(url)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Authorization", "Bearer ${token()}")
+            .header("Accept", "application/json")
+            .build()
+        return executeJson(request, chatClient)
+    }
+
+    private fun executeJson(request: Request, httpClient: OkHttpClient): JsonObject {
+        httpClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(
+                    when (response.code) {
+                        401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
+                        404 -> "云端没有这个接口（HTTP 404）"
+                        else -> "云端返回 HTTP ${response.code}"
+                    }
+                )
+            }
+            val root = json.parseToJsonElement(text) as? JsonObject
+                ?: throw IllegalStateException("云端返回格式不对")
+            if (root["error"] != null && root["error"] !is JsonNull) {
+                throw IllegalStateException("云端说：${root["error"].textOrNull() ?: "未知错误"}")
+            }
+            return root
+        }
+    }
+}
+
+private fun JsonObject.text(key: String): String? = this[key]?.textOrNull()
+
+private fun JsonElement?.textOrNull(): String? = when (this) {
+    null, JsonNull -> null
+    is JsonPrimitive -> content
+    else -> null
+}
+
+private fun JsonElement?.asLong(): Long? = when (this) {
+    is JsonPrimitive -> content.toLongOrNull() ?: content.toDoubleOrNull()?.toLong()
+    else -> null
+}
+
+private fun JsonElement?.asInt(): Int? = when (this) {
+    is JsonPrimitive -> content.toIntOrNull() ?: content.toDoubleOrNull()?.toInt()
+    else -> null
+}
+
+private fun JsonElement?.asDouble(): Double? = when (this) {
+    is JsonPrimitive -> content.toDoubleOrNull()
+    else -> null
+}

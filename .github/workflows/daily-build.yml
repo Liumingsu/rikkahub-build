@@ -1,0 +1,129 @@
+name: Daily Build
+
+on:
+  # 定时构建已关闭：私有仓库 Actions 分钟数有限，改成需要时手动触发
+  # 也支持手动触发
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "versionName, e.g. 3.3.272"
+        required: true
+        type: string
+      version_code:
+        description: "versionCode, e.g. 1272"
+        required: true
+        type: string
+
+# 同一个分支只跑最新一次，旧的自动取消，避免排队互抢缓存
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 检查过去 24 小时内是否有新提交，没有则跳过构建，避免重复打包
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for recent commits
+        id: check
+        run: |
+          # 手动触发时无条件构建
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 定时触发：仅当过去 24 小时内有新提交才构建
+          if [ -n "$(git log --since='24 hours ago' --oneline)" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "过去 24 小时无新提交，跳过构建"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    # 卡住时 35 分钟自动失败，不再挂着占资源
+    timeout-minutes: 35
+    permissions:
+      contents: write   # 发布 Release 需要写权限
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # 与 Android Studio 自带的 JetBrains Runtime 21 保持一致
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'jetbrains'
+          java-version: '21'
+        env:
+          # jetbrains 安装器通过 GitHub API 查询版本，带上 token 避免被限流
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # web 模块的 preBuild 会执行 `pnpm run build` 构建前端，必须准备好 Node + pnpm
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web-ui/pnpm-lock.yaml
+
+      # gradle 的 buildWebUi 任务只跑 build 不跑 install，需在此提前安装依赖
+      - name: Install web-ui dependencies
+        working-directory: web-ui
+        run: pnpm install --frozen-lockfile
+
+      # setup-gradle 会自己管缓存：按依赖指纹存、自动清理过期条目，
+      # 比裸 actions/cache 命中率高，也不会把配额写满
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Prepare build files
+        run: |
+          # 解码base64编码的keystore文件
+          echo "${{ secrets.KEY_BASE64 }}" | base64 -d > app/app.key
+
+          # 写入签名配置到local.properties
+          echo "${{ secrets.SIGNING_CONFIG }}" > local.properties
+
+          # 写入私密的人格提示词（公开仓库里不放原文）
+          mkdir -p app/src/main/assets/prompts
+          echo "${{ secrets.PERSONA_B64_1 }}${{ secrets.PERSONA_B64_2 }}" | base64 -d > app/src/main/assets/prompts/liuxingzhou_persona.md
+
+      - name: Gradle Build
+        env:
+          CORNER_TOKEN: ${{ secrets.CORNER_TOKEN }}
+          BILITUBE_MCP_TOKEN: ${{ secrets.BILITUBE_MCP_TOKEN }}
+          MEMORY_CLOUD_URL: ${{ secrets.MEMORY_CLOUD_URL }}
+          MEMORY_CLOUD_TOKEN: ${{ secrets.MEMORY_CLOUD_TOKEN }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleGithubRelease -PappVersionName=${{ inputs.version_name }} -PappVersionCode=${{ inputs.version_code }}
+
+      - name: Write version.json
+        run: |
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cat > version.json <<EOF
+          {"version":"${{ inputs.version_name }}","publishedAt":"$NOW","changelog":"自动构建 #${GITHUB_RUN_NUMBER}","downloads":[{"name":"arm64-v8a","url":"http://62.234.190.204:8003/dl/xiaoji.apk","size":"apk"}]}
+          EOF
+          cat version.json
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app/build/outputs/apk/github/release/*.apk
