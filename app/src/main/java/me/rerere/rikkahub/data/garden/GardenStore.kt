@@ -12,6 +12,7 @@ import java.io.File
 object GardenStore {
     private const val FILE_NAME = "entries.json"
     private const val MAX_BODY_CHARS = 20_000
+    private const val MAX_COMMENT_CHARS = 2_000
     private const val TAG = "GardenStore"
     private const val MAX_CORRUPT_BACKUPS = 2
 
@@ -129,6 +130,8 @@ object GardenStore {
                 if (it.id == entry.id) {
                     entry.copy(
                         body = entry.body.take(MAX_BODY_CHARS),
+                        // 留言只能从 addComment 改，避免编辑正文时用旧快照把新留言覆盖掉
+                        comments = it.comments,
                         updatedAt = now,
                         revision = it.revision + 1,
                     )
@@ -137,6 +140,39 @@ object GardenStore {
                 }
             },
         )
+    }
+
+    /** 在一条已经可以打开的条目下新增留言。锁定中、找不到或内容为空都返回 null。 */
+    fun addComment(
+        context: Context,
+        entryId: String,
+        author: String,
+        text: String,
+    ): GardenComment? {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return null
+        val now = System.currentTimeMillis()
+        val comment = GardenComment(
+            author = author.trim().ifBlank { "她" },
+            text = trimmed.take(MAX_COMMENT_CHARS),
+            createdAt = now,
+        )
+        var added: GardenComment? = null
+        write(
+            context,
+            all(context).map {
+                if (it.id == entryId && !it.isLocked(now)) {
+                    added = comment
+                    it.copy(
+                        comments = it.comments + comment,
+                        updatedAt = now,
+                    )
+                } else {
+                    it
+                }
+            },
+        )
+        return added
     }
 
     fun remove(context: Context, id: String) {
