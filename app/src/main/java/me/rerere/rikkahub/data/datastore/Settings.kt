@@ -18,6 +18,7 @@ import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.QuickMessage
 import me.rerere.rikkahub.data.model.Tag
+import me.rerere.rikkahub.data.ocg.OcgAccount
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
 import me.rerere.rikkahub.ui.theme.PresetThemes
@@ -90,6 +91,16 @@ data class Settings(
     val remotePhoneClientToken: String = "",
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val sponsorAlertDismissedAt: Int = 0,
+    // OCG（OpenCode Go）余量查询账户，每个账户一把 key，独立显示各自套餐用量
+    val ocgAccounts: List<OcgAccount> = emptyList(),
+    // OCG 页面可选的 DeepSeek 官方余额 key
+    val ocgDeepSeekApiKey: String = "",
+    // auto / cny / usd
+    val ocgCurrencyMode: String = "auto",
+    // used / left
+    val ocgPercentMode: String = "used",
+    // 配额折算参考模型 id，最多 5 个
+    val ocgRefModels: List<String> = listOf("deepseek-v4.1-flash"),
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
