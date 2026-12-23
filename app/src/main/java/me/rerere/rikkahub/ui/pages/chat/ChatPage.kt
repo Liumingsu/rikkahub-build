@@ -703,6 +703,10 @@ private fun ChatPageContent(
             )
             }
         }
+        OcgFloatingBall(
+            setting = setting,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         // 模型选择弹层：顶栏鲸鱼按钮和「+」菜单里的模型行共用同一个 modelListState
         ModelListSheet(
