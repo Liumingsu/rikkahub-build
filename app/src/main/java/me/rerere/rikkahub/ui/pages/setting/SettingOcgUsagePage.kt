@@ -247,6 +247,25 @@ fun SettingOcgUsagePage(vm: SettingVM = koinViewModel()) {
                             Text("选择（${settings.ocgRefModels.size}/5）")
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("对话页悬浮球", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "在对话页显示可拖动的小球，点开看各账户余额",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.ocgFloatingBallEnabled,
+                            onCheckedChange = { enabled ->
+                                vm.updateSettings { it.copy(ocgFloatingBallEnabled = enabled) }
+                            },
+                        )
+                    }
                     if (modelsError != null) {
                         Text(
                             "模型表刷新失败，已用内置表：$modelsError",
