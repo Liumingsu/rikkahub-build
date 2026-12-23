@@ -40,14 +40,27 @@ private val cache = SimpleCache.builder<String, ProviderQuota>()
  * 查询提供商的额度，结果缓存 2 分钟，失败不缓存。返回 null 表示还在查询。
  *
  * 调用前先用 [supportsQuota] 判断有没有额度可查。
+ *
+ * @param apiKeyOverride 指定用密钥池里的某一条 key 查询（构造 keyPool 为空的临时配置）。
+ * 不传时按提供商原有逻辑查询；传了以后额度请求只使用该 key，不再轮换。
  */
 @Composable
-fun rememberProviderQuota(providerSetting: ProviderSetting): Result<ProviderQuota>? {
+fun rememberProviderQuota(
+    providerSetting: ProviderSetting,
+    apiKeyOverride: String? = null,
+): Result<ProviderQuota>? {
     val providerManager = koinInject<ProviderManager>()
-    // 查询配置或登录的账号变了要重新查
-    val cacheKey = "${providerSetting.id}," + when (providerSetting) {
-        is ProviderSetting.ApiKey -> providerSetting.quotaQuery.hashCode()
-        is ProviderSetting.Account -> providerSetting.credential?.accountId
+    // 指定单条 key 时用临时配置查询，确保额度请求只带这一条 key（keyPool 置空）
+    val querySetting = if (apiKeyOverride != null && providerSetting is ProviderSetting.ApiKey) {
+        providerSetting.withApiKey(apiKeyOverride)
+    } else {
+        providerSetting
+    }
+    // 查询配置、登录的账号或实际使用的 key 变了要重新查；把 key 的 hash 放进缓存键，
+    // 避免密钥池里不同 key 共用同一份额度缓存
+    val cacheKey = "${providerSetting.id}," + when (querySetting) {
+        is ProviderSetting.ApiKey -> "${querySetting.quotaQuery.hashCode()},${querySetting.effectiveApiKeyString().hashCode()}"
+        is ProviderSetting.Account -> querySetting.credential?.accountId
     }
     val quota by produceState(
         initialValue = cache.getIfPresent(cacheKey)?.let { Result.success(it) },
@@ -60,7 +73,7 @@ fun rememberProviderQuota(providerSetting: ProviderSetting): Result<ProviderQuot
         }
         value = null
         value = runCatching {
-            providerManager.getProviderByType(providerSetting).getQuota(providerSetting)
+            providerManager.getProviderByType(querySetting).getQuota(querySetting)
                 ?: error("Quota is not available")
         }.onSuccess { cache.put(cacheKey, it) }
     }
@@ -73,11 +86,12 @@ fun ProviderQuotaText(
     providerSetting: ProviderSetting,
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
-    color: Color = Color.Unspecified
+    color: Color = Color.Unspecified,
+    apiKeyOverride: String? = null,
 ) {
     if (!providerSetting.supportsQuota) return
 
-    val result = rememberProviderQuota(providerSetting)
+    val result = rememberProviderQuota(providerSetting, apiKeyOverride)
     val quota = result?.getOrNull()
     val text = when {
         result == null -> "~"
