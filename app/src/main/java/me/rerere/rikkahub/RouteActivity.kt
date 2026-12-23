@@ -174,6 +174,7 @@ import me.rerere.rikkahub.ui.pages.tsumego.TsumegoPage
 import me.rerere.rikkahub.ui.pages.gogame.GoGamePage
 import me.rerere.rikkahub.ui.pages.setting.SettingVoiceWakePage
 import me.rerere.rikkahub.ui.pages.setting.SettingHeartbeatPage
+import me.rerere.rikkahub.ui.pages.setting.SettingOcgUsagePage
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
 import me.rerere.rikkahub.ui.pages.setting.SettingProviderDetailPage
 import me.rerere.rikkahub.ui.pages.setting.SettingProviderPage
@@ -714,6 +715,10 @@ class RouteActivity : ComponentActivity() {
                                 SettingProviderPage()
                             }
 
+                            entry<Screen.SettingOcgUsage> {
+                                SettingOcgUsagePage()
+                            }
+
                             entry<Screen.SettingProviderDetail> { key ->
                                 val id = Uuid.parse(key.providerId)
                                 SettingProviderDetailPage(id = id)
@@ -1157,6 +1162,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingProvider : Screen
+
+    @Serializable
+    data object SettingOcgUsage : Screen
 
     @Serializable
     data class SettingProviderDetail(val providerId: String) : Screen
