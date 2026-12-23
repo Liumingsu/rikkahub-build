@@ -41,6 +41,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import me.rerere.rikkahub.data.garden.GardenComment
 import me.rerere.rikkahub.data.garden.GardenEntry
 import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
@@ -57,6 +61,8 @@ internal fun GardenEditor(
     var author by remember { mutableStateOf(entry?.author ?: "她") }
     var unlockDays by remember { mutableStateOf(initialUnlockDays(entry)) }
     var askDelete by remember { mutableStateOf(false) }
+    var comments by remember(entry?.id) { mutableStateOf(entry?.comments.orEmpty()) }
+    var commentText by remember(entry?.id) { mutableStateOf("") }
 
     fun save() {
         if (body.isBlank()) return
@@ -88,6 +94,15 @@ internal fun GardenEditor(
             )
         }
         onDismiss()
+    }
+
+    fun submitComment() {
+        val current = entry ?: return
+        if (commentText.isBlank()) return
+        if (GardenStore.addComment(context, current.id, "她", commentText) != null) {
+            comments = GardenStore.find(context, current.id)?.comments.orEmpty()
+            commentText = ""
+        }
     }
 
     Box(
@@ -232,6 +247,52 @@ internal fun GardenEditor(
             if (entry != null) {
                 Spacer(Modifier.height(16.dp))
                 Text(
+                    text = "留言",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GardenInk,
+                )
+                Spacer(Modifier.height(6.dp))
+                if (comments.isEmpty()) {
+                    Text(
+                        text = "还没有留言",
+                        fontSize = 12.sp,
+                        color = GardenMuted,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        comments.forEach { comment ->
+                            GardenCommentRow(comment)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = commentText,
+                    onValueChange = { commentText = it.take(2000) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("给这条${kind.label}留句话") },
+                    maxLines = 4,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = { submitComment() },
+                        enabled = commentText.isNotBlank(),
+                    ) {
+                        Text(
+                            text = "留言",
+                            color = if (commentText.isNotBlank()) MoonPurpleDeep else GardenMuted,
+                        )
+                    }
+                }
+            }
+
+            if (entry != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(
                     text = "删掉这条",
                     fontSize = 13.sp,
                     color = Color(0xFFC96A6A),
@@ -262,6 +323,47 @@ internal fun GardenEditor(
             dismissButton = {
                 TextButton(onClick = { askDelete = false }) { Text("算了", color = GardenMuted) }
             },
+        )
+    }
+}
+
+@Composable
+private fun GardenCommentRow(comment: GardenComment) {
+    val mine = comment.author == "她"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (mine) GlassFill else MoonPurpleSoft)
+            .border(
+                1.dp,
+                if (mine) GlassStroke else MoonPurple.copy(alpha = 0.24f),
+                RoundedCornerShape(14.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = comment.author,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (mine) MoonPurpleDeep else MoonPurple,
+            )
+            Text(
+                text = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(comment.createdAt)),
+                fontSize = 10.sp,
+                color = GardenMuted,
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = comment.text,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            color = GardenInk,
         )
     }
 }
