@@ -140,6 +140,7 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
     // 账号凭据不能带到可以自填地址的类型上，从账号类转过来时 key、地址和额度查询都用目标类型的默认值
     val source = this as? ProviderSetting.ApiKey
     val apiKey = source?.apiKey.orEmpty()
+    val keyPool = source?.keyPool.orEmpty()
     val targetDefaultBaseUrl = when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI().baseUrl
         ProviderSetting.Google::class -> ProviderSetting.Google().baseUrl
@@ -153,19 +154,19 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             customHeaders = this.customHeaders, builtIn = this.builtIn,
             description = this.description, shortDescription = this.shortDescription,
-            apiKey = apiKey, baseUrl = convertedBaseUrl
+            apiKey = apiKey, keyPool = keyPool, baseUrl = convertedBaseUrl
         )
         ProviderSetting.Google::class -> ProviderSetting.Google(
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             customHeaders = this.customHeaders, builtIn = this.builtIn,
             description = this.description, shortDescription = this.shortDescription,
-            apiKey = apiKey, baseUrl = convertedBaseUrl
+            apiKey = apiKey, keyPool = keyPool, baseUrl = convertedBaseUrl
         )
         ProviderSetting.Claude::class -> ProviderSetting.Claude(
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             customHeaders = this.customHeaders, builtIn = this.builtIn,
             description = this.description, shortDescription = this.shortDescription,
-            apiKey = apiKey, baseUrl = convertedBaseUrl
+            apiKey = apiKey, keyPool = keyPool, baseUrl = convertedBaseUrl
         )
         else -> error("Unsupported provider type: $type")
     }
@@ -339,6 +340,11 @@ private fun ProviderConfigureOpenAI(
             enabled = !provider.builtIn,
         )
     }
+
+    ProviderKeyPoolSection(
+        provider = provider,
+        onEdit = { onEdit(it) },
+    )
 
     CardGroup {
         switchItem(
@@ -524,6 +530,11 @@ private fun ProviderConfigureClaude(
         )
     }
 
+    ProviderKeyPoolSection(
+        provider = provider,
+        onEdit = { onEdit(it) },
+    )
+
     CardGroup {
         switchItem(
             checked = provider.promptCaching,
@@ -604,6 +615,13 @@ private fun ProviderConfigureGoogle(
                 },
             )
         }
+    }
+
+    if (!useServiceAccount) {
+        ProviderKeyPoolSection(
+            provider = provider,
+            onEdit = { onEdit(it) },
+        )
     }
 
     CardGroup {
