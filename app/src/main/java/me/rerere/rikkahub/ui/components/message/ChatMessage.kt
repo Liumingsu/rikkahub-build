@@ -466,6 +466,14 @@ private fun MessagePartsBlock(
 
     // Render parts in original order (group thinking/tool as chain-of-thought)
     val groupedParts = remember(parts) { parts.groupMessageParts() }
+    val generatedImages = remember(parts) {
+        parts
+            .filterIsInstance<UIMessagePart.Tool>()
+            .filter { it.toolName == "generate_image" && it.isExecuted }
+            .flatMap { tool -> tool.output.filterIsInstance<UIMessagePart.Image>() }
+            .map { it.url }
+            .filter { it.isNotBlank() }
+    }
     groupedParts.fastForEach { block ->
         when (block) {
             is MessagePartBlock.ThinkingBlock -> {
@@ -696,6 +704,10 @@ private fun MessagePartsBlock(
                 }
             }
         }
+    }
+
+    if (role == MessageRole.ASSISTANT && generatedImages.isNotEmpty()) {
+        ChatMessageGeneratedImages(urls = generatedImages)
     }
 
     // Annotations (always rendered at the end)
