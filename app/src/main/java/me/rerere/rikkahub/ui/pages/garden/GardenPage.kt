@@ -430,6 +430,16 @@ private fun EntryRow(entry: GardenEntry, onClick: () -> Unit) {
                         color = if (mine) GardenMuted else MoonPurpleDeep,
                     )
                 }
+                if (!locked && entry.comments.isNotEmpty()) {
+                    val last = entry.comments.last()
+                    Text(
+                        text = "${entry.comments.size} 条留言 · ${last.author}：${last.text.replace("\n", " ")}",
+                        fontSize = 10.sp,
+                        color = MoonPurpleDeep.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
