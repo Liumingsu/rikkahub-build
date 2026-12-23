@@ -14,6 +14,15 @@ enum class GardenKind(val label: String, val hint: String) {
 }
 
 @Serializable
+data class GardenComment(
+    val id: String = UUID.randomUUID().toString(),
+    /** 谁留的言：她，或者先生 */
+    val author: String = "她",
+    val text: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Serializable
 data class GardenEntry(
     val id: String = UUID.randomUUID().toString(),
     val kind: GardenKind = GardenKind.DIARY,
@@ -26,6 +35,8 @@ data class GardenEntry(
     val revision: Int = 1,
     /** 时间锁：到这个时间（毫秒）之后才能拆开看；0 表示不锁 */
     val unlockAt: Long = 0L,
+    /** 这条下面的留言，按时间从早到晚 */
+    val comments: List<GardenComment> = emptyList(),
 ) {
     /** 时间锁是否还没到（到点后可读） */
     fun isLocked(now: Long = System.currentTimeMillis()): Boolean = unlockAt > now
