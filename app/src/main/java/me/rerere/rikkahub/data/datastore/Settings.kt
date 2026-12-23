@@ -101,6 +101,8 @@ data class Settings(
     val ocgPercentMode: String = "used",
     // 配额折算参考模型 id，最多 5 个
     val ocgRefModels: List<String> = listOf("deepseek-v4.1-flash"),
+    // 对话页显示可拖动的 OCG 余量悬浮球
+    val ocgFloatingBallEnabled: Boolean = true,
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
