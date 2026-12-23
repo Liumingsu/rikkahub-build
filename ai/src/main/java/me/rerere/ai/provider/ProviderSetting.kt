@@ -26,6 +26,23 @@ data class OAuthCredential(
     private fun String.masked(): String = if (length <= 8) "***" else "${take(4)}***${takeLast(4)}"
 }
 
+/**
+ * 供应商密钥池里的一条密钥。
+ *
+ * [id] 用于界面定位和增删改，不参与鉴权；[label] 仅用于展示；[enabled] 为 false 或 [key] 为空
+ * 的条目不会参与轮换。旧配置没有这个字段时反序列化为空列表，行为与单个 [ProviderSetting.ApiKey.apiKey] 一致。
+ */
+@Serializable
+data class ProviderKey(
+    val id: Uuid = Uuid.random(),
+    val label: String = "",
+    val key: String = "",
+    val enabled: Boolean = true,
+) {
+    override fun toString(): String =
+        "ProviderKey(id=$id, label=$label, key=${if (key.length <= 8) "***" else "${key.take(3)}***${key.takeLast(4)}"}, enabled=$enabled)"
+}
+
 @Serializable
 enum class ClaudePromptCacheTtl(val apiValue: String?) {
     @SerialName("5m")
@@ -103,6 +120,7 @@ sealed class ProviderSetting {
         var useResponseApi: Boolean = false,
         var includeHistoryReasoning: Boolean = true,
         var responsesPath: String = "/responses",
+        override val keyPool: List<ProviderKey> = emptyList(),
     ) : ApiKey() {
         override fun withQuotaQuery(query: QuotaQuery): ApiKey = copy(quotaQuery = query)
 
@@ -151,6 +169,7 @@ sealed class ProviderSetting {
         var location: String = "us-central1", // only for vertex AI service account
         var projectId: String = "", // only for vertex AI service account
         var useInteractionsApi: Boolean = false, // vertex AI: service account + global/us/eu location only
+        override val keyPool: List<ProviderKey> = emptyList(),
     ) : ApiKey() {
         override fun withQuotaQuery(query: QuotaQuery): ApiKey = copy(quotaQuery = query)
 
@@ -193,6 +212,7 @@ sealed class ProviderSetting {
         override var baseUrl: String = "https://api.anthropic.com/v1",
         var promptCaching: Boolean = false,
         var promptCacheTtl: ClaudePromptCacheTtl = ClaudePromptCacheTtl.FIVE_MINUTES,
+        override val keyPool: List<ProviderKey> = emptyList(),
     ) : ApiKey() {
         override fun withQuotaQuery(query: QuotaQuery): ApiKey = copy(quotaQuery = query)
 
@@ -227,6 +247,38 @@ sealed class ProviderSetting {
 
         /** 用户自定义的额度查询 */
         abstract val quotaQuery: QuotaQuery
+
+        /** 可选的多密钥池；为空时只用 [apiKey] */
+        abstract val keyPool: List<ProviderKey>
+
+        /**
+         * 实际参与请求鉴权的 key 字符串。
+         *
+         * 密钥池里有启用的非空 key 时按顺序用换行符连接（[KeyRoulette] 按空白/逗号拆分并轮换）；
+         * 否则退回旧的单个 [apiKey]，旧配置行为不变。
+         */
+        fun effectiveApiKeyString(): String {
+            val pooled = keyPool.asSequence()
+                .filter { it.enabled }
+                .map { it.key.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString("\n")
+            return pooled.ifEmpty { apiKey }
+        }
+
+        /** 用指定单个 key 构造一个不使用密钥池的临时配置（额度查询等单 key 场景） */
+        fun withApiKey(newApiKey: String): ApiKey = when (this) {
+            is ProviderSetting.OpenAI -> copy(apiKey = newApiKey, keyPool = emptyList())
+            is ProviderSetting.Google -> copy(apiKey = newApiKey, keyPool = emptyList())
+            is ProviderSetting.Claude -> copy(apiKey = newApiKey, keyPool = emptyList())
+        }
+
+        /** 替换整个密钥池，其余配置保持不变 */
+        fun withKeyPool(newKeyPool: List<ProviderKey>): ApiKey = when (this) {
+            is ProviderSetting.OpenAI -> copy(keyPool = newKeyPool)
+            is ProviderSetting.Google -> copy(keyPool = newKeyPool)
+            is ProviderSetting.Claude -> copy(keyPool = newKeyPool)
+        }
 
         abstract fun withQuotaQuery(query: QuotaQuery): ApiKey
     }
