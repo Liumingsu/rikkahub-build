@@ -176,6 +176,16 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
 
         // 赞助提醒
         plain(SPONSOR_ALERT_DISMISSED_AT, Settings::sponsorAlertDismissedAt) { copy(sponsorAlertDismissedAt = it) },
+
+        // OCG（OpenCode Go）余量
+        json(OCG_ACCOUNTS, Settings::ocgAccounts) { copy(ocgAccounts = it) },
+        plain(OCG_DEEPSEEK_API_KEY, Settings::ocgDeepSeekApiKey) { copy(ocgDeepSeekApiKey = it) },
+        plain(OCG_CURRENCY_MODE, Settings::ocgCurrencyMode) { copy(ocgCurrencyMode = it) },
+        plain(OCG_PERCENT_MODE, Settings::ocgPercentMode) { copy(ocgPercentMode = it) },
+        json(OCG_REF_MODELS, Settings::ocgRefModels) { copy(ocgRefModels = it) },
+        plain(OCG_FLOATING_BALL_ENABLED, Settings::ocgFloatingBallEnabled) {
+            copy(ocgFloatingBallEnabled = it)
+        },
     )
 }
 
