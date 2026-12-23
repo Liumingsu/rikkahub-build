@@ -22,6 +22,7 @@ import me.rerere.rikkahub.data.garden.GardenStore
  */
 internal fun buildGardenTools(context: Context, assistantName: () -> String): List<Tool> = listOf(
     gardenWriteTool(context, assistantName),
+    gardenCommentTool(context, assistantName),
     gardenReadTool(context),
 )
 
@@ -154,10 +155,87 @@ private fun gardenReadTool(context: Context): Tool = Tool(
                             put("body", if (locked) "" else entry.body)
                             put("locked", locked)
                             if (entry.unlockAt > 0L) put("unlock_at", entry.unlockAt)
+                            put("comment_count", if (locked) 0 else entry.comments.size)
+                            if (!locked) {
+                                put("comments", buildJsonArray {
+                                    entry.comments.forEach { comment ->
+                                        add(
+                                            buildJsonObject {
+                                                put("id", comment.id)
+                                                put("author", comment.author)
+                                                put("text", comment.text)
+                                                put("created_at", comment.createdAt)
+                                            }
+                                        )
+                                    }
+                                })
+                            }
                         }
                     )
                 }
             })
+        }
+        listOf(UIMessagePart.Text(payload.toString()))
+    },
+)
+
+private fun gardenCommentTool(context: Context, assistantName: () -> String): Tool = Tool(
+    name = "garden_comment",
+    description = """
+        Leave a comment under an existing entry in the shared garden (diary, anchor, letter or wish).
+        Use it when she wrote something and you want to reply beneath it, or when continuing a comment thread.
+        Call garden_read first to get the entry_id. You cannot comment on a time-locked entry before it opens.
+    """.trimIndent().replace("\n", " "),
+    parameters = {
+        InputSchema.Obj(
+            properties = buildJsonObject {
+                put("entry_id", buildJsonObject {
+                    put("type", "string")
+                    put("description", "The id of the garden entry from garden_read")
+                })
+                put("content", buildJsonObject {
+                    put("type", "string")
+                    put("description", "The comment text")
+                })
+            },
+            required = listOf("entry_id", "content"),
+        )
+    },
+    execute = {
+        val args = it.jsonObject
+        val entryId = args["entry_id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+        val content = args["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val visible = PrivacyStore.withoutPrivateGarden(context, GardenStore.all(context)) { entry ->
+            entry.id
+        }
+        val entry = visible.firstOrNull { it.id == entryId }
+        val now = System.currentTimeMillis()
+        val failed = when {
+            entryId.isBlank() || entry == null -> "not_found"
+            entry.isLocked(now) -> "locked"
+            content.isBlank() -> "empty_content"
+            else -> null
+        }
+        val comment = if (failed == null) {
+            GardenStore.addComment(
+                context = context,
+                entryId = entryId,
+                author = assistantName().ifBlank { "先生" },
+                text = content,
+            )
+        } else {
+            null
+        }
+        val payload = buildJsonObject {
+            put("success", comment != null)
+            if (comment != null) {
+                put("entry_id", entryId)
+                put("comment_id", comment.id)
+                put("author", comment.author)
+                put("created_at", comment.createdAt)
+            } else {
+                put("error", failed ?: "write_failed")
+            }
         }
         listOf(UIMessagePart.Text(payload.toString()))
     },
