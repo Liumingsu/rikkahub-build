@@ -187,6 +187,14 @@ class SettingsStore internal constructor(
         // 备份提醒
         val BACKUP_REMINDER_CONFIG = stringPreferencesKey("backup_reminder_config")
 
+        // OCG（OpenCode Go）余量
+        val OCG_ACCOUNTS = stringPreferencesKey("ocg_accounts")
+        val OCG_DEEPSEEK_API_KEY = stringPreferencesKey("ocg_deepseek_api_key")
+        val OCG_CURRENCY_MODE = stringPreferencesKey("ocg_currency_mode")
+        val OCG_PERCENT_MODE = stringPreferencesKey("ocg_percent_mode")
+        val OCG_REF_MODELS = stringPreferencesKey("ocg_ref_models")
+        val OCG_FLOATING_BALL_ENABLED = booleanPreferencesKey("ocg_floating_ball_enabled")
+
         // 统计
         val LAUNCH_COUNT = intPreferencesKey("launch_count")
 
