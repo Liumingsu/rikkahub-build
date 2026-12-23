@@ -3,6 +3,9 @@ package me.rerere.rikkahub.data.datastore
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
+import me.rerere.mediagen.model.MediaGenerationModel
+import me.rerere.mediagen.model.MediaKind
+import me.rerere.mediagen.provider.MediaGenerationProviderSetting
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.tts.provider.TTSProviderSetting
 import kotlin.uuid.Uuid
@@ -28,6 +31,17 @@ fun List<ProviderSetting>.findModelById(uuid: Uuid): Model? {
             if (model.id == uuid) {
                 return model
             }
+        }
+    }
+    return null
+}
+
+/** 按 ID 查找「媒体 → 提供商」里选中的生图模型，返回它的厂商配置与模型。 */
+fun Settings.findImageGenerationModel(uuid: Uuid?): Pair<MediaGenerationProviderSetting, MediaGenerationModel>? {
+    if (uuid == null) return null
+    mediaGenerationProviders.forEach { setting ->
+        setting.models.firstOrNull { it.id == uuid && it.kind == MediaKind.IMAGE }?.let {
+            return setting to it
         }
     }
     return null
