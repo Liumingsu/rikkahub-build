@@ -60,7 +60,7 @@ class OpenAIProvider(
 
     override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> =
         withContext(Dispatchers.IO) {
-            val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+            val key = keyRoulette.next(providerSetting.effectiveApiKeyString(), providerSetting.id.toString())
             val base = providerSetting.baseUrl.trim().trimEnd('/')
             // 有人填 https://xxx（不带 /v1），有人填 https://xxx/v1；
             // 两种都试一遍，别让少写一段路径就变成「拉不到模型」
@@ -120,7 +120,7 @@ class OpenAIProvider(
 
     override suspend fun getQuota(providerSetting: ProviderSetting.OpenAI): ProviderQuota? =
         client.runQuotaQuery(providerSetting) {
-            keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+            keyRoulette.next(providerSetting.effectiveApiKeyString(), providerSetting.id.toString())
         }
 
     override suspend fun streamText(
@@ -165,7 +165,7 @@ class OpenAIProvider(
     ): EmbeddingGenerationResult = withContext(Dispatchers.IO) {
         require(params.input.isNotEmpty()) { "Embedding input cannot be empty" }
 
-        val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val key = keyRoulette.next(providerSetting.effectiveApiKeyString(), providerSetting.id.toString())
         val requestBody = json.encodeToString(
             buildJsonObject {
                 put("model", params.model.modelId)
@@ -218,7 +218,7 @@ class OpenAIProvider(
             "Expected OpenAI provider setting"
         }
 
-        val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val key = keyRoulette.next(providerSetting.effectiveApiKeyString(), providerSetting.id.toString())
 
         val requestBody = json.encodeToString(
             buildJsonObject {
@@ -271,7 +271,7 @@ class OpenAIProvider(
             "At least one image is required"
         }
 
-        val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val key = keyRoulette.next(providerSetting.effectiveApiKeyString(), providerSetting.id.toString())
 
         // OpenRouter 没有 /images/edits，参考图通过图像生成接口的 input_references 传入
         if (providerSetting.baseUrl.toHttpUrlOrNull()?.host?.lowercase() == "openrouter.ai") {
