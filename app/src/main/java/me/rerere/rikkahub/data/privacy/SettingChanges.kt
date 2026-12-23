@@ -449,7 +449,7 @@ object SettingChanges {
                     ProbeLevel.WARN,
                     "聊天模型「$modelName」所在的供应商「${providerName(provider)}」被关掉了，发消息会失败。到「模型」里打开它。",
                 )
-                provider is ProviderSetting.ApiKey && provider.apiKey.isBlank() -> items += ProbeItem(
+                provider is ProviderSetting.ApiKey && provider.effectiveApiKeyString().isBlank() -> items += ProbeItem(
                     ProbeLevel.WARN,
                     "供应商「${providerName(provider)}」还没填 API Key，发消息会失败。",
                 )
