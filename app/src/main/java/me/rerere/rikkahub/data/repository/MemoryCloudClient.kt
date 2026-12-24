@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit
  * 接口来自小手机 server.py `/api/memories` 转发目标：https://sc-mem.liumingsu.com/rest/ 下的各接口
  *   GET /rest/search?q=&k=&offset=&layer=   Authorization: Bearer <token>
  *   GET /rest/stats                         Authorization: Bearer <token>
+ *   GET /rest/continuity                    Authorization: Bearer <token>
  *   GET /rest/context?q=&k=&recent=&candidates=&character=  Authorization: Bearer <token>
  *   GET /rest/recent?limit=                 Authorization: Bearer <token>
  *   POST /rest/write                        Authorization: Bearer <token>
@@ -58,6 +59,21 @@ data class CloudMemory(
 data class CloudMemoryStats(
     val total: Int,
     val layers: Map<String, Int>,
+)
+
+/** 连续记忆其中一段（久远 / 近期 / 最近）的全文；字段缺失时为空串 / 0 */
+data class CloudContinuitySection(
+    val name: String,
+    val text: String,
+    val chars: Int,
+)
+
+/** 云端连续记忆三阶段全文（GET /rest/continuity） */
+data class CloudContinuity(
+    val updatedAt: Long,
+    val far: CloudContinuitySection,
+    val near: CloudContinuitySection,
+    val recent: CloudContinuitySection,
 )
 
 object MemoryCloudClient {
@@ -151,6 +167,20 @@ object MemoryCloudClient {
             layers = layersObj.orEmpty().mapNotNull { (key, value) ->
                 value.asInt()?.let { key to it }
             }.toMap(),
+        )
+    }
+
+    /**
+     * 连续记忆三阶段全文（/rest/continuity）。
+     * 服务端把云端记忆整理成久远 / 近期 / 最近三段；缺字段按空串 / 0 容错，不抛解析异常。
+     */
+    suspend fun continuity(): CloudContinuity = withContext(Dispatchers.IO) {
+        val body = getJson(baseUrl() + "/rest/continuity")
+        CloudContinuity(
+            updatedAt = body["updated_at"]?.asLong() ?: 0L,
+            far = body.continuitySection("far"),
+            near = body.continuitySection("near"),
+            recent = body.continuitySection("recent"),
         )
     }
 
@@ -435,4 +465,14 @@ private fun JsonElement?.asInt(): Int? = when (this) {
 private fun JsonElement?.asDouble(): Double? = when (this) {
     is JsonPrimitive -> content.toDoubleOrNull()
     else -> null
+}
+
+private fun JsonObject.continuitySection(key: String): CloudContinuitySection {
+    val obj = this[key] as? JsonObject
+        ?: return CloudContinuitySection(name = "", text = "", chars = 0)
+    return CloudContinuitySection(
+        name = obj.text("name") ?: "",
+        text = obj.text("text") ?: "",
+        chars = obj["chars"]?.asInt() ?: 0,
+    )
 }
