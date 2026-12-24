@@ -27,9 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items as listItems
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +44,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -71,6 +79,8 @@ import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.repository.CloudMemory
 import me.rerere.rikkahub.data.repository.CloudMemoryStats
+import me.rerere.rikkahub.data.repository.CloudSearchPage
+import me.rerere.rikkahub.data.repository.MemoryCloudCache
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.ui.context.LocalNavController
 import org.koin.compose.koinInject
@@ -111,6 +121,20 @@ private val StatValueInk = Color(0xFF4A3F6B)
 private val StatDividerColor = Color(0x248B6FCE)
 
 private val Newlines = Regex("\\n+")
+
+/** 默认筛选（全部）每页条数；具体筛选仍沿用一次拉 120 条 */
+private const val PAGE_SIZE = 30
+private const val FILTER_PAGE_SIZE = 120
+private const val LOAD_MORE_THRESHOLD = 4
+
+/** 一次“加载更多”请求；token 保证失败后重试同一 offset 也会重新触发 LaunchedEffect */
+private data class LoadMoreRequest(
+    val token: Int,
+    val query: String,
+    val layer: String?,
+    val source: String?,
+    val offset: Int,
+)
 
 private data class CloudLayer(
     val id: String,
@@ -181,6 +205,7 @@ private fun detailBody(content: String): String = content.replace("**", "")
 @Composable
 fun MemoryCloudPage() {
     val navController = LocalNavController.current
+    val context = LocalContext.current
     val settingsStore = koinInject<SettingsStore>()
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -196,6 +221,18 @@ fun MemoryCloudPage() {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+
+    // 分页与“保留旧数据”的刷新状态，独立于 items / loading / error
+    var total by remember { mutableIntStateOf(0) }
+    var hasMore by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var moreError by remember { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshError by remember { mutableStateOf<String?>(null) }
+    var loadMoreToken by remember { mutableIntStateOf(0) }
+    var loadMoreRequest by remember { mutableStateOf<LoadMoreRequest?>(null) }
+    var cacheRestored by remember { mutableStateOf(false) }
+    var lastRequestKey by remember { mutableStateOf<String?>(null) }
 
     var opened by remember { mutableStateOf<CloudMemory?>(null) }
     var continuityOpen by rememberSaveable { mutableStateOf(false) }
@@ -215,35 +252,186 @@ fun MemoryCloudPage() {
         }
     }
 
-    LaunchedEffect(reloadKey) {
+    // 首次进入且为默认筛选时，先恢复本地缓存：有缓存立刻显示，再由下面的请求后台刷新。
+    // 只做一次，不随搜索/层/来源/文字筛选切换反复读缓存。
+    LaunchedEffect(Unit) {
+        if (query.isBlank() && layer.isBlank() && source.isBlank() && filter.isBlank()) {
+            val snapshot = try {
+                MemoryCloudCache.load(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (snapshot != null && items.isEmpty() && (snapshot.stats != null || snapshot.items.isNotEmpty())) {
+                val cachedItems = snapshot.items.distinctBy { it.id }
+                snapshot.stats?.let { stats = it }
+                items = cachedItems
+                total = snapshot.stats?.total ?: cachedItems.size
+                hasMore = cachedItems.isNotEmpty() && cachedItems.size < total
+                loading = false
+                // 缓存先展示时不允许触发分页，等首屏刷新结果回来再启用，避免和刷新请求并发
+                refreshing = true
+            }
+        }
+        cacheRestored = true
+    }
+
+    // 统计：默认筛选由首屏请求一并刷新并写缓存；其它筛选/重试时单独取。
+    LaunchedEffect(reloadKey, cacheRestored) {
+        if (!cacheRestored) return@LaunchedEffect
+        val handledByList = query.isBlank() && layer.isBlank() && source.isBlank() && filter.isBlank()
+        if (handledByList) return@LaunchedEffect
         try {
             stats = MemoryCloudClient.stats()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // 统计失败不阻塞列表；标题退化为「记忆」
         }
     }
 
-    LaunchedEffect(query, layer, source, reloadKey) {
-        loading = true
+    val filterActive = filter.isNotBlank()
+
+    // 首屏/筛选列表：默认筛选按 30 条分页；“钉决/高亮/重要 4+/在淡”沿用 120 条一次性拉取（客户端筛选，分页会漏）。
+    // key 只放 filterActive 布尔值：具体筛选之间切换不请求云端，只在“全部 ↔ 某个筛选”时重拉。
+    LaunchedEffect(query, layer, source, reloadKey, filterActive, cacheRestored) {
+        if (!cacheRestored) return@LaunchedEffect
+        val requestKey = listOf(query, layer, source, filterActive.toString()).joinToString("\u0001")
+        val filtersChanged = lastRequestKey != null && lastRequestKey != requestKey
+        lastRequestKey = requestKey
+
+        // 取消可能进行中的加载更多，重置分页状态；不动已有 items（若这次只是重试/后台刷新）
+        loadMoreRequest = null
+        loadingMore = false
+        moreError = null
+        refreshing = true
         error = null
+        refreshError = null
+        if (filtersChanged) {
+            items = emptyList()
+            total = 0
+            hasMore = false
+        }
+        if (items.isEmpty()) loading = true
+
+        val layerArg = layer.ifBlank { null }
+        val sourceArg = source.ifBlank { null }
         try {
-            val layerArg = if (layer.isBlank()) null else layer
-            val sourceArg = if (source.isBlank()) null else source
-            items = MemoryCloudClient.search(
-                q = query,
-                layer = layerArg,
-                source = sourceArg,
-                k = 120,
-                offset = 0,
-            )
-            loading = false
+            if (!filterActive) {
+                val isDefault = query.isBlank() && layer.isBlank() && source.isBlank()
+                coroutineScope {
+                    val pageDeferred = async {
+                        MemoryCloudClient.searchPage(
+                            q = query,
+                            layer = layerArg,
+                            source = sourceArg,
+                            k = PAGE_SIZE,
+                            offset = 0,
+                        )
+                    }
+                    // 首屏同时取统计；统计失败不影响列表，也不覆盖已有（缓存）统计
+                    val statsDeferred = if (isDefault) {
+                        async {
+                            try {
+                                MemoryCloudClient.stats()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                    val page: CloudSearchPage = pageDeferred.await()
+                    val deduped = page.items.distinctBy { it.id }
+                    items = deduped
+                    total = page.total
+                    hasMore = deduped.isNotEmpty() && deduped.size < page.total
+                    loading = false
+                    refreshing = false
+                    val freshStats = statsDeferred?.await()
+                    if (freshStats != null) stats = freshStats
+                    if (isDefault) {
+                        try {
+                            MemoryCloudCache.save(context, freshStats ?: stats, deduped.take(PAGE_SIZE))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // 缓存写入失败不影响列表展示
+                        }
+                    }
+                }
+            } else {
+                val loaded: List<CloudMemory> = MemoryCloudClient.search(
+                    q = query,
+                    layer = layerArg,
+                    source = sourceArg,
+                    k = FILTER_PAGE_SIZE,
+                    offset = 0,
+                )
+                val deduped = loaded.distinctBy { it.id }
+                items = deduped
+                total = deduped.size
+                hasMore = false
+                loading = false
+                refreshing = false
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "网络错误"
             loading = false
+            refreshing = false
+            if (items.isEmpty()) {
+                error = e.message ?: "网络错误"
+            } else {
+                // 已有缓存/列表：不清空，不整页报错，只在内容上方提示
+                refreshError = e.message ?: "网络错误"
+            }
+        }
+    }
+
+    // 加载下一页：仅“全部”且分页模式启用；请求挂在独立 LaunchedEffect 上，筛选/查询/重试变化时由上面的 effect 置 null 取消。
+    LaunchedEffect(loadMoreRequest) {
+        val request = loadMoreRequest ?: return@LaunchedEffect
+        loadingMore = true
+        moreError = null
+        try {
+            val page: CloudSearchPage = MemoryCloudClient.searchPage(
+                q = request.query,
+                layer = request.layer,
+                source = request.source,
+                k = PAGE_SIZE,
+                offset = request.offset,
+            )
+            val knownIds = items.mapTo(HashSet()) { it.id }
+            val appended = page.items.distinctBy { it.id }.filter { it.id !in knownIds }
+            val merged = items + appended
+            items = merged
+            total = page.total
+            // 空结果、没有新增（全重复）或已覆盖 total 都停止
+            hasMore = page.items.isNotEmpty() && appended.isNotEmpty() && merged.size < page.total
+            loadingMore = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            moreError = e.message ?: "网络错误"
+            loadingMore = false
+        }
+    }
+
+    val loadMore: () -> Unit = {
+        if (!filterActive && !refreshing && hasMore && !loadingMore) {
+            val nextToken = loadMoreToken + 1
+            loadMoreToken = nextToken
+            loadMoreRequest = LoadMoreRequest(
+                token = nextToken,
+                query = query,
+                layer = layer.ifBlank { null },
+                source = source.ifBlank { null },
+                offset = items.size,
+            )
         }
     }
 
@@ -540,37 +728,68 @@ fun MemoryCloudPage() {
                             .weight(1f)
                     ) {
                         when {
-                            error != null -> ErrorNotice(
+                            error != null && items.isEmpty() -> ErrorNotice(
                                 detail = error,
                                 onRetry = { reloadKey += 1 },
                             )
 
-                            loading -> Notice(text = "读取中…")
+                            loading && items.isEmpty() -> Notice(text = "读取中…")
 
-                            filteredItems.isEmpty() -> Notice(
-                                text = when {
-                                    query.isNotBlank() -> "没有搜到相关的记忆"
-                                    filter.isNotBlank() || source.isNotBlank() -> "没有符合条件的记忆"
-                                    else -> "这里还空着。\n聊几轮，她会自己记下来。"
+                            else -> Column(modifier = Modifier.fillMaxSize()) {
+                                // 已有缓存/列表时刷新失败：保留内容，只给一条轻量提示
+                                if (refreshError != null && items.isNotEmpty()) {
+                                    RefreshFailedBar(onRetry = { reloadKey += 1 })
                                 }
-                            )
+                                // 列表区用 weight 吃掉剩余高度，保证提示条与内容不重叠
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) {
+                                    if (filteredItems.isEmpty()) {
+                                        Notice(
+                                            text = when {
+                                                query.isNotBlank() -> "没有搜到相关的记忆"
+                                                filter.isNotBlank() || source.isNotBlank() -> "没有符合条件的记忆"
+                                                else -> "这里还空着。\n聊几轮，她会自己记下来。"
+                                            }
+                                        )
+                                    } else {
+                                        key(query, layer, source, filter, viewMode) {
+                                            val paginated = filter.isBlank() && !refreshing
+                                            when (viewMode) {
+                                                "grid" -> MemoryGrid(
+                                                    items = filteredItems,
+                                                    onOpen = { opened = it },
+                                                    paginated = paginated,
+                                                    hasMore = hasMore,
+                                                    loadingMore = loadingMore,
+                                                    moreError = moreError,
+                                                    onLoadMore = loadMore,
+                                                )
 
-                            else -> key(query, layer, source, filter, viewMode) {
-                                when (viewMode) {
-                                    "grid" -> MemoryGrid(
-                                        items = filteredItems,
-                                        onOpen = { opened = it },
-                                    )
+                                                "timeline" -> MemoryTimeline(
+                                                    items = filteredItems,
+                                                    onOpen = { opened = it },
+                                                    paginated = paginated,
+                                                    hasMore = hasMore,
+                                                    loadingMore = loadingMore,
+                                                    moreError = moreError,
+                                                    onLoadMore = loadMore,
+                                                )
 
-                                    "timeline" -> MemoryTimeline(
-                                        items = filteredItems,
-                                        onOpen = { opened = it },
-                                    )
-
-                                    else -> MemoryList(
-                                        items = filteredItems,
-                                        onOpen = { opened = it },
-                                    )
+                                                else -> MemoryList(
+                                                    items = filteredItems,
+                                                    onOpen = { opened = it },
+                                                    paginated = paginated,
+                                                    hasMore = hasMore,
+                                                    loadingMore = loadingMore,
+                                                    moreError = moreError,
+                                                    onLoadMore = loadMore,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -823,12 +1042,115 @@ private fun ErrorNotice(detail: String?, onRetry: () -> Unit) {
     }
 }
 
+/** 已有缓存/列表时刷新失败的轻量提示：保留原内容，点此重试 */
+@Composable
+private fun RefreshFailedBar(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(50))
+            .background(TagBg)
+            .clickable(onClick = onRetry)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "更新失败，显示的是上次内容 · 重试",
+            fontSize = 11.5.sp,
+            color = AccentDeep,
+        )
+    }
+}
+
+/** 列表底部的加载更多状态：加载中 / 没有更多了 / 失败可点重试 */
+@Composable
+private fun LoadMoreFooter(
+    loadingMore: Boolean,
+    hasMore: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            error != null -> Text(
+                text = "加载失败，点此重试",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(TagBg)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                fontSize = 12.sp,
+                color = AccentDeep,
+            )
+
+            loadingMore -> Text(
+                text = "加载中…",
+                fontSize = 12.sp,
+                color = Dim,
+            )
+
+            !hasMore -> Text(
+                text = "没有更多了",
+                fontSize = 12.sp,
+                color = Dim62,
+            )
+        }
+    }
+}
+
+/** 滚到接近底部时触发加载下一页；失败后不自动重试（等用户点底部重试） */
+@Composable
+private fun LoadMoreEffect(
+    nearEnd: Boolean,
+    enabled: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    moreError: String?,
+    onLoadMore: () -> Unit,
+) {
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(nearEnd, enabled, hasMore, loadingMore, moreError) {
+        if (nearEnd && enabled && hasMore && !loadingMore && moreError == null) {
+            currentOnLoadMore()
+        }
+    }
+}
+
 @Composable
 private fun MemoryGrid(
     items: List<CloudMemory>,
     onOpen: (CloudMemory) -> Unit,
+    paginated: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    moreError: String?,
+    onLoadMore: () -> Unit,
 ) {
+    val gridState = rememberLazyGridState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val layout = gridState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && lastVisible >= layout.totalItemsCount - LOAD_MORE_THRESHOLD
+        }
+    }
+    LoadMoreEffect(
+        nearEnd = nearEnd,
+        enabled = paginated,
+        hasMore = hasMore,
+        loadingMore = loadingMore,
+        moreError = moreError,
+        onLoadMore = onLoadMore,
+    )
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp),
@@ -842,6 +1164,16 @@ private fun MemoryGrid(
                 onClick = { onOpen(memory) },
             )
         }
+        if (paginated && (loadingMore || moreError != null || !hasMore)) {
+            item(key = "load-more-footer", span = { GridItemSpan(maxLineSpan) }) {
+                LoadMoreFooter(
+                    loadingMore = loadingMore,
+                    hasMore = hasMore,
+                    error = moreError,
+                    onRetry = onLoadMore,
+                )
+            }
+        }
     }
 }
 
@@ -849,8 +1181,30 @@ private fun MemoryGrid(
 private fun MemoryList(
     items: List<CloudMemory>,
     onOpen: (CloudMemory) -> Unit,
+    paginated: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    moreError: String?,
+    onLoadMore: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && lastVisible >= layout.totalItemsCount - LOAD_MORE_THRESHOLD
+        }
+    }
+    LoadMoreEffect(
+        nearEnd = nearEnd,
+        enabled = paginated,
+        hasMore = hasMore,
+        loadingMore = loadingMore,
+        moreError = moreError,
+        onLoadMore = onLoadMore,
+    )
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -861,6 +1215,16 @@ private fun MemoryList(
                 grid = false,
                 onClick = { onOpen(memory) },
             )
+        }
+        if (paginated && (loadingMore || moreError != null || !hasMore)) {
+            item(key = "load-more-footer") {
+                LoadMoreFooter(
+                    loadingMore = loadingMore,
+                    hasMore = hasMore,
+                    error = moreError,
+                    onRetry = onLoadMore,
+                )
+            }
         }
     }
 }
@@ -986,7 +1350,20 @@ private fun McTag(tag: String) {
 private fun MemoryTimeline(
     items: List<CloudMemory>,
     onOpen: (CloudMemory) -> Unit,
+    paginated: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    moreError: String?,
+    onLoadMore: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && lastVisible >= layout.totalItemsCount - LOAD_MORE_THRESHOLD
+        }
+    }
     val days = remember(items) {
         items
             .groupBy { dayKey(it.at) }
@@ -998,7 +1375,16 @@ private fun MemoryTimeline(
         Notice(text = "这段时间没有记忆")
         return
     }
+    LoadMoreEffect(
+        nearEnd = nearEnd,
+        enabled = paginated,
+        hasMore = hasMore,
+        loadingMore = loadingMore,
+        moreError = moreError,
+        onLoadMore = onLoadMore,
+    )
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 20.dp),
     ) {
@@ -1010,6 +1396,16 @@ private fun MemoryTimeline(
                 TimelineRow(
                     memory = memory,
                     onClick = { onOpen(memory) },
+                )
+            }
+        }
+        if (paginated && (loadingMore || moreError != null || !hasMore)) {
+            item(key = "timeline-load-more-footer") {
+                LoadMoreFooter(
+                    loadingMore = loadingMore,
+                    hasMore = hasMore,
+                    error = moreError,
+                    onRetry = onLoadMore,
                 )
             }
         }
