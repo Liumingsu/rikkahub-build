@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.repository
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -36,6 +37,7 @@ import java.util.concurrent.TimeUnit
  * 配置来自 BuildConfig.MEMORY_CLOUD_URL / BuildConfig.MEMORY_CLOUD_TOKEN，由构建注入，不写入仓库。
  */
 
+@Serializable
 data class CloudMemory(
     val id: String,
     val layer: String,
@@ -56,9 +58,16 @@ data class CloudMemory(
     val createdBy: String = "",
 )
 
+@Serializable
 data class CloudMemoryStats(
     val total: Int,
     val layers: Map<String, Int>,
+)
+
+/** 一页云端搜索结果：[items] 是本页记忆，[total] 是云端命中的总条数（缺失时回退为本页条数）。 */
+data class CloudSearchPage(
+    val items: List<CloudMemory>,
+    val total: Int,
 )
 
 /** 连续记忆其中一段（久远 / 近期 / 最近）的全文；字段缺失时为空串 / 0 */
@@ -117,7 +126,26 @@ object MemoryCloudClient {
         source: String? = null,
         k: Int = 120,
         offset: Int = 0,
-    ): List<CloudMemory> = withContext(Dispatchers.IO) {
+    ): List<CloudMemory> = searchPage(
+        q = q,
+        layer = layer,
+        source = source,
+        k = k,
+        offset = offset,
+    ).items
+
+    /**
+     * 分页搜索云端记忆（GET /rest/search）：返回本页 [CloudSearchPage.items] 与云端给出的命中总数 [CloudSearchPage.total]。
+     * 服务端没给 total（或不是数字）时回退为本页条数；其余请求参数与错误处理同 [search]。
+     * [search] 保留旧签名（默认 k=120）委托到这里，现有工具与调用方不受影响。
+     */
+    suspend fun searchPage(
+        q: String = "",
+        layer: String? = null,
+        source: String? = null,
+        k: Int = 30,
+        offset: Int = 0,
+    ): CloudSearchPage = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/search")
             .toHttpUrlOrNull()
@@ -132,8 +160,16 @@ object MemoryCloudClient {
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
         val body = getJson(url.toString())
-        val items = (body["items"] as? JsonArray).orEmpty()
-        items.mapNotNull { element ->
+        val items = parseCloudMemories(body["items"])
+        CloudSearchPage(
+            items = items,
+            total = body["total"]?.asInt() ?: items.size,
+        )
+    }
+
+    /** 把 /rest/search 的 items 数组解析成 [CloudMemory]；逐字段容错规则与原来一致。 */
+    private fun parseCloudMemories(raw: JsonElement?): List<CloudMemory> =
+        (raw as? JsonArray).orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = obj.text("id") ?: ""
             CloudMemory(
@@ -156,7 +192,6 @@ object MemoryCloudClient {
                 createdBy = obj.text("created_by") ?: "",
             )
         }
-    }
 
     suspend fun stats(): CloudMemoryStats = withContext(Dispatchers.IO) {
         val body = getJson(baseUrl() + "/rest/stats")
