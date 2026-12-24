@@ -121,6 +121,7 @@ private data class CloudLayer(
 private val Layers = listOf(
     CloudLayer("deep", "深层记忆", Color(0xFFD98A5C)),
     CloudLayer("experience", "经历", Color(0xFF4F6B60)),
+    CloudLayer("dream", "梦", Color(0xFF6F7F9F)),
     CloudLayer("intimate", "私密记忆", Color(0xFF8D5F5F)),
     CloudLayer("letter", "信件", Color(0xFF5A6B8F)),
     CloudLayer("note", "自我笔记", Color(0xFF5F5F80)),
@@ -197,6 +198,7 @@ fun MemoryCloudPage() {
     var reloadKey by remember { mutableIntStateOf(0) }
 
     var opened by remember { mutableStateOf<CloudMemory?>(null) }
+    var continuityOpen by rememberSaveable { mutableStateOf(false) }
 
     var levelLayer by remember { mutableStateOf<String?>(null) }
     var levelItems by remember { mutableStateOf<List<CloudMemory>>(emptyList()) }
@@ -288,8 +290,9 @@ fun MemoryCloudPage() {
         }
     }
 
-    BackHandler(enabled = opened != null || levelLayer != null) {
+    BackHandler(enabled = opened != null || levelLayer != null || continuityOpen) {
         when {
+            continuityOpen -> continuityOpen = false
             opened != null -> opened = null
             levelLayer == "" -> levelLayer = null
             levelLayer != null -> levelLayer = ""
@@ -307,6 +310,10 @@ fun MemoryCloudPage() {
         val detail = opened
         val level = levelLayer
         when {
+            continuityOpen -> MemoryContinuityScreen(
+                onBack = { continuityOpen = false },
+            )
+
             detail != null -> MemoryDetail(
                 memory = detail,
                 onBack = { opened = null },
@@ -441,8 +448,11 @@ fun MemoryCloudPage() {
                                 name = "全部",
                                 count = stats?.total,
                                 dotColor = null,
-                                selected = layer.isEmpty(),
-                                onClick = { layer = "" },
+                                selected = !continuityOpen && layer.isEmpty(),
+                                onClick = {
+                                    continuityOpen = false
+                                    layer = ""
+                                },
                             )
                         }
                         listItems(Layers, key = { it.id }) { info ->
@@ -450,8 +460,20 @@ fun MemoryCloudPage() {
                                 name = info.name,
                                 count = stats?.layers?.get(info.id),
                                 dotColor = info.color,
-                                selected = layer == info.id,
-                                onClick = { layer = info.id },
+                                selected = !continuityOpen && layer == info.id,
+                                onClick = {
+                                    continuityOpen = false
+                                    layer = info.id
+                                },
+                            )
+                        }
+                        item(key = "continuity") {
+                            LayerChip(
+                                name = "连续记忆",
+                                count = null,
+                                dotColor = Accent,
+                                selected = continuityOpen,
+                                onClick = { continuityOpen = true },
                             )
                         }
                     }
