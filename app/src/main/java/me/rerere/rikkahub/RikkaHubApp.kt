@@ -33,6 +33,7 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatWorker
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
+import me.rerere.rikkahub.data.repository.MemorySyncWorker
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.BackupManager
@@ -140,6 +141,8 @@ class RikkaHubApp : Application() {
             DreamWorker.ensureScheduled(this)
             DreamWorker.runNow(this, force = false)
         }
+        // 记忆库：每 12 小时把云端记忆完整同步到本地 SQLite（没配云端时 worker 自己直接成功）
+        runCatching { MemorySyncWorker.ensureScheduled(this) }
 
         // Start WebServer if enabled in settings
         startWebServerIfEnabled()
