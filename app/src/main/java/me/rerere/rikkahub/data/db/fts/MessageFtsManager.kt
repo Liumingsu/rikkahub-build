@@ -137,16 +137,29 @@ class MessageFtsManager(private val database: AppDatabase) {
         sort: MessageSearchSort = MessageSearchSort.RELEVANCE,
         // 只搜这些助手的对话，null 表示不限
         assistantIds: Collection<String>? = null,
+        // 按会话最近更新时间筛选，区间为 [startMillis, endMillis)，null 表示不限
+        startMillis: Long? = null,
+        endMillis: Long? = null,
     ): List<MessageSearchResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<MessageSearchResult>()
         if (assistantIds != null && assistantIds.isEmpty()) return@withContext results
         val matchQuery = buildFtsMatchQuery(keyword, ::simpleQuery) ?: return@withContext results
-        val assistantFilter = if (assistantIds != null) {
-            "AND conversation.assistant_id IN (${assistantIds.joinToString { "?" }})"
-        } else {
-            ""
+        // 占位符按追加顺序绑定：MATCH ? -> assistant_id IN (...) -> update_at >= ? -> update_at < ?
+        val filters = StringBuilder()
+        val bindArgs = mutableListOf<Any?>(matchQuery)
+        if (assistantIds != null) {
+            filters.append("\nAND conversation.assistant_id IN (${assistantIds.joinToString { "?" }})")
+            bindArgs.addAll(assistantIds)
         }
-        // 标题和更新时间以会话表为准，改标题、发消息都不用改写索引
+        if (startMillis != null) {
+            filters.append("\nAND conversation.update_at >= ?")
+            bindArgs.add(startMillis)
+        }
+        if (endMillis != null) {
+            filters.append("\nAND conversation.update_at < ?")
+            bindArgs.add(endMillis)
+        }
+        // 标题和更新时间以会话表为准，改标题、发消息都不用改写索引；日期筛选也只能按会话最近更新时间
         val cursor = db.query(
             """
             SELECT message_fts.node_id, message_fts.message_id, message_fts.conversation_id,
@@ -155,11 +168,11 @@ class MessageFtsManager(private val database: AppDatabase) {
             FROM message_fts
             JOIN conversationentity AS conversation ON conversation.id = message_fts.conversation_id
             WHERE message_fts.text MATCH ?
-            $assistantFilter
+            $filters
             ORDER BY ${sort.orderBy}
             LIMIT 50
             """.trimIndent(),
-            arrayOf(matchQuery, *assistantIds.orEmpty().toTypedArray())
+            bindArgs.toTypedArray()
         )
         Log.i(TAG, "search: $keyword")
         cursor.use {
