@@ -34,6 +34,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.ai.reasoning.ReasoningOptimizationScope
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.Conversation
@@ -107,6 +108,9 @@ class ChatVM(
 
     /** 每个会话最近一次发给模型的请求快照，供「本轮上下文」查看器读取 */
     val requestContexts = chatService.requestContexts
+
+    /** 每个会话最近的思考链整理状态 */
+    val reasoningOptimizationStates = chatService.reasoningOptimizationStates
 
     init {
         // 添加对话引用
@@ -219,6 +223,25 @@ class ChatVM(
         viewModelScope.launch {
             chatService.updateChatAssistant(_conversationId) { assistant }
         }
+    }
+
+    fun startReasoningOptimization(
+        scope: ReasoningOptimizationScope,
+        selectedMessageIds: Set<Uuid> = emptySet(),
+    ) {
+        chatService.startReasoningOptimization(_conversationId, scope, selectedMessageIds)
+    }
+
+    fun cancelReasoningOptimization() {
+        chatService.cancelReasoningOptimization(_conversationId)
+    }
+
+    fun undoReasoningOptimization() {
+        chatService.undoReasoningOptimization(_conversationId)
+    }
+
+    fun dismissReasoningOptimizationBanner() {
+        chatService.dismissReasoningOptimizationBanner(_conversationId)
     }
 
     // 新会话开始前归入抽屉里选中的文件夹
