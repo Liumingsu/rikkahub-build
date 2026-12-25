@@ -160,7 +160,7 @@ private fun recentTool() = Tool(
 
 private fun updateTool() = Tool(
     name = "memory_update",
-    description = "改一条已经写下的云端记忆，只传要改的字段。记错了、过时了、后来变了——改原来那条（#编号），别另写一条新的；旧版本会自动留在修改留痕里，可以回看和恢复。",
+    description = "改一条已经写下的云端记忆，只传要改的字段；至少传一个要改的字段，只传 id 和 reason 不会改动任何内容。记错了、过时了、后来变了——改原来那条（#编号），别另写一条新的；旧版本会自动留在修改留痕里，可以回看和恢复。",
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
@@ -184,6 +184,18 @@ private fun updateTool() = Tool(
                 "修改失败：没给要改的记忆 id。"
             } else {
                 val content = argString(args, "content")?.trim()?.takeIf { it.isNotEmpty() }
+                val title = argString(args, "title")?.trim()?.takeIf { it.isNotEmpty() }
+                val layer = argString(args, "layer")?.trim()?.takeIf { it.isNotEmpty() }
+                val happenedAt = argString(args, "happened_at")?.trim()?.takeIf { it.isNotEmpty() }
+                val mood = argString(args, "mood")?.trim()?.takeIf { it.isNotEmpty() }
+                val tags = if (args.jsonObject["tags"] != null) argTags(args, "tags") else null
+                val importance = argInt(args, "importance")?.coerceIn(1, 5)
+                // 至少要有一样真要改的内容；只传 id / reason（或空值）时不发请求，直接说明原因
+                if (content == null && title == null && layer == null && happenedAt == null &&
+                    mood == null && tags == null && importance == null
+                ) {
+                    return@runCloudTool "修改失败：没有要改的内容（只传 id 和 reason 不会改动记忆）"
+                }
                 if (content != null) {
                     val forbidden = findForbiddenMemoryContent(content)
                     if (forbidden != null) {
@@ -193,12 +205,12 @@ private fun updateTool() = Tool(
                 val ok = MemoryCloudClient.update(
                     id = id,
                     content = content,
-                    layer = argString(args, "layer")?.trim()?.takeIf { it.isNotEmpty() },
-                    title = argString(args, "title")?.trim()?.takeIf { it.isNotEmpty() },
-                    tags = if (args.jsonObject["tags"] != null) argTags(args, "tags") else null,
-                    importance = argInt(args, "importance")?.coerceIn(1, 5),
-                    happenedAt = argString(args, "happened_at")?.trim()?.takeIf { it.isNotEmpty() },
-                    mood = argString(args, "mood")?.trim()?.takeIf { it.isNotEmpty() },
+                    layer = layer,
+                    title = title,
+                    tags = tags,
+                    importance = importance,
+                    happenedAt = happenedAt,
+                    mood = mood,
                     reason = argString(args, "reason").orEmpty().trim(),
                 )
                 if (ok) "改好了（#$id），旧版本留在修改留痕里。" else "修改失败：没找到这条记忆（#$id）或没有可改的内容。"
