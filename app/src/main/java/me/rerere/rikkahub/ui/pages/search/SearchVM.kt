@@ -20,6 +20,8 @@ import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.ui.hooks.readStringPreference
 import me.rerere.rikkahub.ui.hooks.writeStringPreference
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.uuid.Uuid
 
 private const val SORT_ORDER_PREF_KEY = "search_page_sort_order"
@@ -34,6 +36,8 @@ private data class SearchRequest(
     val sort: MessageSearchSort,
     val scope: MessageSearchScope,
     val assistantId: Uuid?,
+    // 按会话最近更新时间筛选；null 表示不限日期
+    val dateFilter: LocalDate?,
     val debounce: Boolean,
 )
 
@@ -48,6 +52,9 @@ class SearchVM(
     var searchQuery by mutableStateOf("")
         private set
     var searchScope by mutableStateOf(MessageSearchScope.CURRENT_ASSISTANT)
+        private set
+    // 按会话最近更新日期筛选（不是按消息发送时间），null 表示不限日期
+    var dateFilter by mutableStateOf<LocalDate?>(null)
         private set
     var sortOrder by mutableStateOf(
         runCatching {
@@ -101,6 +108,12 @@ class SearchVM(
         search()
     }
 
+    fun onDateFilterChange(date: LocalDate?) {
+        if (dateFilter == date) return
+        dateFilter = date
+        search()
+    }
+
     fun search() {
         requestSearch()
     }
@@ -116,6 +129,7 @@ class SearchVM(
                 sort = sortOrder,
                 scope = searchScope,
                 assistantId = assistantId,
+                dateFilter = dateFilter,
                 debounce = debounce,
             )
         )
@@ -145,7 +159,25 @@ class SearchVM(
         isLoading = true
         try {
             if (request.debounce) delay(300L)
-            results = conversationRepo.searchMessages(request.query, request.sort, request.assistantId)
+            // 选中日按系统时区换算成 [当天 00:00, 次日 00:00) 的毫秒区间；用 atStartOfDay 兼容夏令时
+            val date = request.dateFilter
+            val startMillis: Long?
+            val endMillis: Long?
+            if (date == null) {
+                startMillis = null
+                endMillis = null
+            } else {
+                val zone = ZoneId.systemDefault()
+                startMillis = date.atStartOfDay(zone).toInstant().toEpochMilli()
+                endMillis = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            }
+            results = conversationRepo.searchMessages(
+                keyword = request.query,
+                sort = request.sort,
+                assistantId = request.assistantId,
+                startMillis = startMillis,
+                endMillis = endMillis,
+            )
         } finally {
             isLoading = false
         }
