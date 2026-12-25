@@ -292,6 +292,7 @@ private fun ChatPageContent(
     val workspaceRepository: WorkspaceRepository = koinInject()
     val sessionActivity by vm.sessionActivity.collectAsStateWithLifecycle()
     val requestContexts by vm.requestContexts.collectAsStateWithLifecycle()
+    val reasoningOptimizationStates by vm.reasoningOptimizationStates.collectAsStateWithLifecycle()
 
     var previewMode by rememberSaveable { mutableStateOf(false) }
     val selectionState = rememberChatSelectionState()
@@ -311,6 +312,7 @@ private fun ChatPageContent(
     var showConversationSettings by remember { mutableStateOf(false) }
     var showReasoningPicker by remember { mutableStateOf(false) }
     var showContextPreview by remember { mutableStateOf(false) }
+    var showReasoningOptimization by remember { mutableStateOf(false) }
     // 人类思考链与模型选择状态上提，入口收进「+」菜单
     var chainMode by rememberSaveable { mutableStateOf(false) }
     var chainText by rememberSaveable { mutableStateOf("") }
@@ -769,6 +771,7 @@ private fun ChatPageContent(
                     navController.navigate(Screen.SettingPreferencesUI)
                 },
                 onOpenContextPreview = { showContextPreview = true },
+                onOpenReasoningOptimization = { showReasoningOptimization = true },
             )
         }
 
@@ -784,6 +787,31 @@ private fun ChatPageContent(
                 ChatContextPage(
                     snapshot = requestContexts[conversation.id],
                     onDismiss = { showContextPreview = false },
+                )
+            }
+        }
+
+        if (showReasoningOptimization) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showReasoningOptimization = false },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = false,
+                ),
+            ) {
+                ReasoningOptimizationPage(
+                    conversation = conversation,
+                    assistant = assistant,
+                    state = reasoningOptimizationStates[conversation.id],
+                    onDismiss = { showReasoningOptimization = false },
+                    onUpdateAssistant = { vm.updateAssistant(it) },
+                    onStart = { scope, selectedIds ->
+                        vm.startReasoningOptimization(scope, selectedIds)
+                    },
+                    onCancel = { vm.cancelReasoningOptimization() },
+                    onUndo = { vm.undoReasoningOptimization() },
+                    onDismissBanner = { vm.dismissReasoningOptimizationBanner() },
                 )
             }
         }
