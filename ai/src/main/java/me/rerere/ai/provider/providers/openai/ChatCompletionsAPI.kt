@@ -53,10 +53,12 @@ import me.rerere.ai.util.configureReferHeaders
 import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
 import me.rerere.ai.util.json
+import me.rerere.ai.util.lastActiveTurnUserIndex
 import me.rerere.ai.util.logRequestBody
 import me.rerere.ai.util.mergeCustomBody
 import me.rerere.ai.util.mergeCustomHeaders
 import me.rerere.ai.util.parseErrorDetail
+import me.rerere.ai.util.shouldIncludeHistoricalReasoningForTarget
 import me.rerere.ai.util.stringSafe
 import me.rerere.common.http.await
 import me.rerere.common.http.jsonArrayOrNull
@@ -72,6 +74,7 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 private const val TAG = "ChatCompletionsAPI"
 
@@ -237,19 +240,23 @@ class ChatCompletionsAPI(
     ): JsonObject {
         val host = providerSetting.baseUrl.toHttpUrl().host
         val isOpenRouter = host == "openrouter.ai"
-        return buildJsonObject {
+        val reasoningReplayFormat = when (host) {
+            "openrouter.ai" -> ReasoningReplayFormat.OPENROUTER_DETAILS
+            "api.mistral.ai" -> ReasoningReplayFormat.MISTRAL_THINKING_CHUNK
+            else -> ReasoningReplayFormat.REASONING_CONTENT
+        }
+        val request = buildJsonObject {
             put("model", params.model.modelId)
             put(
                 "messages",
                 buildMessages(
                     messages = messages,
                     includeHistoryReasoning = providerSetting.includeHistoryReasoning,
-                    reasoningReplayFormat = when (host) {
-                        "openrouter.ai" -> ReasoningReplayFormat.OPENROUTER_DETAILS
-                        "api.mistral.ai" -> ReasoningReplayFormat.MISTRAL_THINKING_CHUNK
-                        else -> ReasoningReplayFormat.REASONING_CONTENT
-                    },
+                    reasoningReplayFormat = reasoningReplayFormat,
                     supportInputModalities = params.model.inputModalities,
+                    targetModelId = params.model.modelId,
+                    targetModelUuid = params.model.id,
+                    targetProviderHint = host,
                 )
             )
 
@@ -448,6 +455,51 @@ class ChatCompletionsAPI(
                 }
             }
         }.mergeCustomBody(params.customBody)
+        return applyDeepSeekHistoryReasoningFilter(
+            request = request,
+            messages = messages,
+            params = params,
+            providerSetting = providerSetting,
+            host = host,
+            reasoningReplayFormat = reasoningReplayFormat,
+        )
+    }
+
+    private fun applyDeepSeekHistoryReasoningFilter(
+        request: JsonObject,
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+        providerSetting: ProviderSetting.OpenAI,
+        host: String,
+        reasoningReplayFormat: ReasoningReplayFormat,
+    ): JsonObject {
+        val config = params.deepSeekReasoningFilter ?: return request
+        val callerOwnedMessages = params.customBody.any { it.key == "messages" }
+        val gate = evaluateDeepSeekRequestGate(
+            host = host,
+            mergedRequest = request,
+            includeHistoryReasoning = providerSetting.includeHistoryReasoning,
+            callerOwnedMessages = callerOwnedMessages,
+        )
+        if (!gate.filterEligible) return request
+        if (
+            config.mode == DeepSeekReasoningFilterMode.OFF &&
+            messages.none { it.hasManualReasoningScrubExclusion() }
+        ) {
+            return request
+        }
+        val report = evaluateAndProjectDeepSeekHistoryReasoning(messages, config)
+        if (report.entries.none { it.scrubbed }) return request
+        val filteredMessages = buildMessages(
+            messages = report.projectedMessages,
+            includeHistoryReasoning = providerSetting.includeHistoryReasoning,
+            reasoningReplayFormat = reasoningReplayFormat,
+            supportInputModalities = params.model.inputModalities,
+            targetModelId = params.model.modelId,
+            targetModelUuid = params.model.id,
+            targetProviderHint = host,
+        )
+        return JsonObject(request + ("messages" to filteredMessages))
     }
 
     private fun isModelAllowTemperature(model: Model): Boolean {
@@ -465,14 +517,28 @@ class ChatCompletionsAPI(
         includeHistoryReasoning: Boolean = true,
         reasoningReplayFormat: ReasoningReplayFormat = ReasoningReplayFormat.REASONING_CONTENT,
         supportInputModalities: List<Modality> = listOf(Modality.TEXT, Modality.IMAGE),
+        targetModelId: String? = null,
+        targetModelUuid: Uuid? = null,
+        targetProviderHint: String? = null,
     ) = buildJsonArray {
         val filteredMessages = messages.filter { it.isValidToUpload() }
+        val activeTurnUserIndex = lastActiveTurnUserIndex(filteredMessages)
 
-        filteredMessages.forEach { message ->
+        filteredMessages.forEachIndexed { index, message ->
             if (message.role == MessageRole.ASSISTANT) {
+                val includeMessageReasoning = includeHistoryReasoning && (
+                    index >= activeTurnUserIndex ||
+                        message.isContextCheckpoint ||
+                        shouldIncludeHistoricalReasoningForTarget(
+                            message = message,
+                            targetModelId = targetModelId,
+                            targetModelUuid = targetModelUuid,
+                            targetProviderHint = targetProviderHint,
+                        )
+                    )
                 addAssistantMessages(
                     message = message,
-                    includeReasoning = includeHistoryReasoning,
+                    includeReasoning = includeMessageReasoning,
                     reasoningReplayFormat = reasoningReplayFormat,
                     supportInputModalities = supportInputModalities,
                 )
