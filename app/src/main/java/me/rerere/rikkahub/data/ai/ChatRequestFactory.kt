@@ -305,6 +305,54 @@ class ChatRequestFactory(
         return summary.ifBlank { error("Failed to generate compressed summary") }
     }
 
+    /**
+     * 用当前助手、当前模型和完整上下文在后台重写一批历史思考。
+     * 只把它当作一次内部整理请求：不携带工具定义，也不把整理结果写进聊天消息。
+     */
+    suspend fun generateReasoningOptimization(
+        turn: ChatTurnContext,
+        messages: List<UIMessage>,
+        instruction: String,
+    ): String {
+        val work = CoroutineScope(Dispatchers.IO).async {
+            requestReasoningOptimization(turn, messages, instruction)
+        }
+        return try {
+            work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    private suspend fun requestReasoningOptimization(
+        turn: ChatTurnContext,
+        messages: List<UIMessage>,
+        instruction: String,
+    ): String {
+        val (requestMessages, params) = buildStep(turn, messages)
+        val result = withRetry(
+            policy = turn.settings.retryPolicy(),
+            onRetry = { Log.w(TAG, "Reasoning optimization request failed, retrying in ${it.delay}", it.cause) },
+        ) {
+            usageRecorder.wrap(
+                providerManager.getProviderByType(turn.providerSetting),
+                UsageTag(UsageSource.COMPRESSION, turn.assistant.id, turn.conversationId),
+            ).generateText(
+                providerSetting = turn.providerSetting,
+                messages = requestMessages + UIMessage.user(instruction),
+                params = params.copy(
+                    maxTokens = null,
+                    tools = emptyList(),
+                    deepSeekReasoningFilter = null,
+                ),
+            )
+        }
+        return result.message.parts
+            .filterIsInstance<UIMessagePart.Text>()
+            .joinToString("\n") { it.text }
+            .trim()
+    }
+
     /** 一步请求实际发出的消息和参数；正常对话和压缩共用，二者的请求前缀必须一致才能命中提示词缓存 */
     private suspend fun buildStep(
         turn: ChatTurnContext,
@@ -422,6 +470,7 @@ class ChatRequestFactory(
                 addAll(turn.model.customBodies)
             },
             sessionId = turn.conversationId.toString(),
+            deepSeekReasoningFilter = assistant.deepSeekReasoningFilter,
         )
         if (recordSnapshot) {
             val tools = turn.tools.map { tool ->
