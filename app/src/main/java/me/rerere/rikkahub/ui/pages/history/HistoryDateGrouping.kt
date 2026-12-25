@@ -69,6 +69,9 @@ fun filterHistoryConversationsByDate(
 fun historyDateGroupTitle(date: LocalDate, today: LocalDate): String = when (date) {
     today -> "今天"
     today.minusDays(1) -> "昨天"
-    date.year == today.year -> "${date.monthValue}月${date.dayOfMonth}日"
-    else -> "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+    else -> if (date.year == today.year) {
+        "${date.monthValue}月${date.dayOfMonth}日"
+    } else {
+        "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+    }
 }
