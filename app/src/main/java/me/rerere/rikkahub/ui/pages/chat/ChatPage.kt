@@ -533,6 +533,9 @@ private fun ChatPageContent(
                     onOpenConversationSettings = {
                         showConversationSettings = true
                     },
+                    onOpenHistory = {
+                        navController.navigate(Screen.History)
+                    },
                     onShowOverview = {
                         selectionState.selecting = false
                         previewMode = true
@@ -933,12 +936,13 @@ private fun TopBar(
     onOpenHome: () -> Unit,
     onOpenAssistantSettings: () -> Unit,
     onOpenConversationSettings: () -> Unit,
+    onOpenHistory: () -> Unit,
     onShowOverview: () -> Unit,
     onMultiSelect: () -> Unit,
     onShowReasoningPicker: () -> Unit,
     onShowModelPicker: () -> Unit
 ) {
-    // Aru 式左上角菜单：展开时占满整行，给 7 个图标让出手机宽度
+    // Aru 式左上角菜单：展开时占满整行，给 8 个图标让出手机宽度
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     TopAppBar(
@@ -955,6 +959,7 @@ private fun TopBar(
                 onOpenHome = onOpenHome,
                 onOpenAssistantSettings = onOpenAssistantSettings,
                 onOpenConversationSettings = onOpenConversationSettings,
+                onOpenHistory = onOpenHistory,
                 onShowOverview = onShowOverview,
                 onMultiSelect = onMultiSelect,
                 onShowReasoningPicker = onShowReasoningPicker,
