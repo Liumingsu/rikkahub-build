@@ -461,13 +461,23 @@ object MemoryCloudClient {
         httpClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException(
-                    when (response.code) {
-                        401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
-                        404 -> "云端没有这个接口（HTTP 404）"
-                        else -> "云端返回 HTTP ${response.code}"
+                // 非 2xx 优先读服务端返回的 JSON error 字段，把真实原因带给用户；
+                // 401/403 仍按口令问题提示，404 没有 error 时才说接口不存在。
+                val serverError = parseErrorFromBody(text)
+                val message = when (response.code) {
+                    401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
+                    404 -> if (serverError != null) {
+                        "云端说：$serverError"
+                    } else {
+                        "云端没有这个接口（HTTP 404）"
                     }
-                )
+                    else -> if (serverError != null) {
+                        "云端说：$serverError（HTTP ${response.code}）"
+                    } else {
+                        "云端返回 HTTP ${response.code}"
+                    }
+                }
+                throw IllegalStateException(message)
             }
             val root = json.parseToJsonElement(text) as? JsonObject
                 ?: throw IllegalStateException("云端返回格式不对")
@@ -477,6 +487,12 @@ object MemoryCloudClient {
             return root
         }
     }
+
+    /** 从非 2xx 响应的 body 里尽量取出服务端给的 error 文案；不是 JSON、没有 error 或为空时返回 null。 */
+    private fun parseErrorFromBody(text: String): String? = runCatching {
+        val root = json.parseToJsonElement(text) as? JsonObject
+        root?.get("error")?.textOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
 }
 
 private fun JsonObject.text(key: String): String? = this[key]?.textOrNull()
