@@ -373,7 +373,16 @@ class ConversationRepository(
         keyword: String,
         sort: MessageSearchSort = MessageSearchSort.RELEVANCE,
         assistantId: Uuid? = null,
-    ) = messageFtsManager.search(keyword, sort, assistantId?.let { listOf(it.toString()) })
+        // 按会话最近更新时间筛选，区间为 [startMillis, endMillis)，null 表示不限
+        startMillis: Long? = null,
+        endMillis: Long? = null,
+    ) = messageFtsManager.search(
+        keyword = keyword,
+        sort = sort,
+        assistantIds = assistantId?.let { listOf(it.toString()) },
+        startMillis = startMillis,
+        endMillis = endMillis,
+    )
 
     suspend fun rebuildAllIndexes(onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }) {
         messageFtsManager.deleteAll()
