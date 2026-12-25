@@ -108,6 +108,7 @@ internal fun ChatConversationSettingsPage(
     onUpdateConversationSystemPrompt: (String?) -> Unit,
     onOpenMessageDisplay: () -> Unit,
     onOpenContextPreview: () -> Unit,
+    onOpenReasoningOptimization: () -> Unit,
     onOpenAppSettings: () -> Unit,
 ) {
     val navController = LocalNavController.current
@@ -310,6 +311,14 @@ internal fun ChatConversationSettingsPage(
                                 trailingContent = { RowChevron() },
                             ) {
                                 Text("本轮上下文")
+                            }
+                            item(
+                                onClick = onOpenReasoningOptimization,
+                                leadingContent = { CardGroupIcon(HugeIcons.Brain02) },
+                                supportingContent = { Text("整理先生的历史思考链，减少第三人称分析腔") },
+                                trailingContent = { RowChevron() },
+                            ) {
+                                Text("思考链优化")
                             }
                             if (assistant.allowConversationSystemPrompt) {
                                 item(
