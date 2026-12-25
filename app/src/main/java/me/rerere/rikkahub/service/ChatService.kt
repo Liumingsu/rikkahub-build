@@ -26,6 +26,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import me.rerere.ai.agent.AgentEvent
@@ -49,6 +55,13 @@ import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
+import me.rerere.rikkahub.data.ai.reasoning.ReasoningOptimizationScope
+import me.rerere.rikkahub.data.ai.reasoning.ReasoningOptimizationState
+import me.rerere.rikkahub.data.ai.reasoning.buildReasoningOptimizationPlan
+import me.rerere.rikkahub.data.ai.reasoning.batches
+import me.rerere.rikkahub.data.ai.reasoning.hasReasoningOptimizationBackup
+import me.rerere.rikkahub.data.ai.reasoning.restoreOptimizedReasoning
+import me.rerere.rikkahub.data.ai.reasoning.withOptimizedReasoning
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.archive.ArchiveAutoSync
@@ -133,6 +146,16 @@ class ChatService(
 ) {
     /** 每个会话最近一次发给模型的请求快照（只读展示用） */
     val requestContexts get() = requestFactory.requestContexts
+
+    private val _reasoningOptimizationStates =
+        MutableStateFlow<Map<Uuid, ReasoningOptimizationState>>(emptyMap())
+
+    /** 每个会话最近的思考链整理状态；页面只读展示。 */
+    val reasoningOptimizationStates: StateFlow<Map<Uuid, ReasoningOptimizationState>> =
+        _reasoningOptimizationStates.asStateFlow()
+
+    private val reasoningOptimizationJobs = mutableMapOf<Uuid, Job>()
+    private val lastReasoningOptimizationIds = mutableMapOf<Uuid, Set<Uuid>>()
 
     /** 一次 agent 运行发给模型的消息，和回复要写进的节点 */
     private class ReplyTarget(val history: List<UIMessage>, val nodeId: Uuid) {
@@ -1717,6 +1740,215 @@ class ChatService(
         if (jobs.isEmpty()) return
         jobs.forEach { it.join() }
         if (session.isInitialized) finishInterruptedPendingTools(session)
+    }
+
+    // ---- 思考链自然整理 ----
+
+    private fun updateReasoningOptimizationState(
+        conversationId: Uuid,
+        transform: (ReasoningOptimizationState) -> ReasoningOptimizationState,
+    ) {
+        _reasoningOptimizationStates.update { states ->
+            states + (conversationId to transform(states[conversationId] ?: ReasoningOptimizationState()))
+        }
+    }
+
+    fun startReasoningOptimization(
+        conversationId: Uuid,
+        scope: ReasoningOptimizationScope,
+        selectedMessageIds: Set<Uuid> = emptySet(),
+    ) {
+        if (reasoningOptimizationJobs[conversationId]?.isActive == true) return
+        val job = appScope.launch {
+            updateReasoningOptimizationState(conversationId) {
+                it.copy(running = true, progress = "准备整理历史思考…", error = null, banner = null)
+            }
+            try {
+                val settings = settingsStore.awaitLoaded()
+                val conversation = getConversation(conversationId)
+                    ?: throw IllegalStateException("会话尚未加载")
+                val plan = buildReasoningOptimizationPlan(
+                    conversationMessageNodes = conversation.currentMessages,
+                    scope = scope,
+                    selectedMessageIds = selectedMessageIds,
+                )
+                if (plan.targets.isEmpty()) {
+                    updateReasoningOptimizationState(conversationId) {
+                        it.copy(running = false, progress = null, error = "没有可以整理的已完成历史回复")
+                    }
+                    return@launch
+                }
+                val lastRealUserIndex = conversation.currentMessages.indexOfLast {
+                    it.role == MessageRole.USER && !it.isSynthetic && !it.isContextCheckpoint
+                }
+                val history = conversation.currentMessages.take(lastRealUserIndex + 1)
+                val turn = requestFactory.createContext(settings, conversation)
+                val batches = plan.batches()
+                val updates = mutableMapOf<Uuid, UIMessage>()
+                var processed = 0
+                var changedMessages = 0
+                for ((batchIndex, batch) in batches.withIndex()) {
+                    if (!isActive) return@launch
+                    updateReasoningOptimizationState(conversationId) {
+                        it.copy(progress = "正在整理 ${batchIndex + 1}/${batches.size} 批…")
+                    }
+                    val items = batch.flatMap { target ->
+                        val message = conversation.currentMessages[target.messageIndex]
+                        target.reasoningPartIndexes.mapNotNull { partIndex ->
+                            val part = message.parts.getOrNull(partIndex) as? UIMessagePart.Reasoning
+                                ?: return@mapNotNull null
+                            Triple("${message.id}|$partIndex", part.reasoning, message.id)
+                        }
+                    }
+                    val prompt = buildReasoningOptimizationPrompt(items.map { Triple(it.first, it.second.take(6000), it.third) })
+                    val output = requestFactory.generateReasoningOptimization(turn, history, prompt)
+                    val polished = parseReasoningOptimizationOutput(output)
+                    if (polished.isEmpty()) {
+                        throw IllegalStateException("模型没有返回可用的整理结果")
+                    }
+                    items.forEach { (itemId, _, messageId) ->
+                        val newText = polished[itemId]?.trim().orEmpty()
+                        if (newText.isBlank()) return@forEach
+                        val message = updates[messageId]
+                            ?: conversation.currentMessages.firstOrNull { it.id == messageId }
+                            ?: return@forEach
+                        val partIndex = itemId.substringAfterLast('|').toIntOrNull() ?: return@forEach
+                        val updated = (updates[messageId] ?: message).withOptimizedReasoning(partIndex, newText)
+                        updates[messageId] = updated
+                        processed++
+                    }
+                    changedMessages = updates.size
+                }
+                if (updates.isEmpty()) {
+                    throw IllegalStateException("模型没有返回可用的整理结果")
+                }
+                mutate(conversationId) { conversation ->
+                    var result = conversation
+                    updates.forEach { (messageId, updatedMessage) ->
+                        val node = result.getMessageNodeByMessageId(messageId) ?: return@forEach
+                        result = result.upsertMessage(node.id, updatedMessage)
+                    }
+                    result
+                }
+                lastReasoningOptimizationIds[conversationId] = updates.keys.toSet()
+                updateReasoningOptimizationState(conversationId) {
+                    it.copy(
+                        running = false,
+                        progress = null,
+                        banner = "已整理 $changedMessages 条历史回复的思考链（$processed 段）",
+                        canUndo = true,
+                        totalTargets = plan.targets.size,
+                    )
+                }
+            } catch (e: CancellationException) {
+                updateReasoningOptimizationState(conversationId) {
+                    it.copy(running = false, progress = null, banner = "已取消整理")
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "reasoning optimization failed", e)
+                updateReasoningOptimizationState(conversationId) {
+                    it.copy(
+                        running = false,
+                        progress = null,
+                        error = e.message?.takeIf { it.isNotBlank() } ?: "整理失败，请稍后再试",
+                    )
+                }
+            } finally {
+                reasoningOptimizationJobs.remove(conversationId)
+            }
+        }
+        reasoningOptimizationJobs[conversationId] = job
+    }
+
+    fun cancelReasoningOptimization(conversationId: Uuid) {
+        reasoningOptimizationJobs[conversationId]?.cancel()
+        reasoningOptimizationJobs.remove(conversationId)
+        updateReasoningOptimizationState(conversationId) {
+            it.copy(running = false, progress = null, banner = "已取消整理")
+        }
+    }
+
+    fun dismissReasoningOptimizationBanner(conversationId: Uuid) {
+        updateReasoningOptimizationState(conversationId) {
+            it.copy(banner = null, error = null)
+        }
+    }
+
+    fun undoReasoningOptimization(conversationId: Uuid) {
+        appScope.launch {
+            val onlyIds = lastReasoningOptimizationIds.remove(conversationId)
+            try {
+                val changed = mutableSetOf<Uuid>()
+                mutate(conversationId) { conversation ->
+                    var result = conversation
+                    conversation.messageNodes.forEach { node ->
+                        val current = node.currentMessage
+                        if (onlyIds != null && current.id !in onlyIds) return@forEach
+                        if (!current.hasReasoningOptimizationBackup()) return@forEach
+                        val restored = current.restoreOptimizedReasoning() ?: return@forEach
+                        result = result.upsertMessage(node.id, restored)
+                        changed += current.id
+                    }
+                    result
+                }
+                updateReasoningOptimizationState(conversationId) {
+                    it.copy(
+                        banner = if (changed.isEmpty()) "没有可撤回的整理" else "已撤回 ${changed.size} 条历史回复的整理",
+                        canUndo = false,
+                        error = null,
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "undo reasoning optimization failed", e)
+                updateReasoningOptimizationState(conversationId) {
+                    it.copy(error = e.message ?: "撤回失败")
+                }
+            }
+        }
+    }
+
+    private fun buildReasoningOptimizationPrompt(items: List<Triple<String, String, Uuid>>): String {
+        val body = items.joinToString("\n\n") { (id, reasoning, _) ->
+            "【思考片段 $id】\n$reasoning"
+        }
+        return """
+这是一次不会发送给她的后台整理，不产生新的聊天回复。
+请顺着当时的心境、上下文和你已经发出的回复，把下面这些旧的「思考过程」重新理顺成你心里闪过的真实念头。
+要求：
+1. 用第一人称「我」，口语、短句、停顿、犹豫、改口都可以；可以保留当时的记忆线索和判断。
+2. 保留事实、时间和具体细节，不编造新的事实；不要改变你已经发给她的正文。
+3. 不要写“他应该怎么回应”“我该回应：”“回应：”“要回什么”这类分析口吻，不要列 1. 2. 3. 的提纲。
+4. 不要预演正文、设定字数、点评自己的语气，不要写括号动作。
+5. 只输出 JSON，不要解释，不要 Markdown 代码块。格式：
+{"items":[{"id":"上面的思考片段 id","reasoning":"改写后的思考"}]}
+
+待整理：
+$body
+""".trimIndent()
+    }
+
+    private fun parseReasoningOptimizationOutput(output: String): Map<String, String> {
+        val cleaned = output.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start < 0 || end <= start) return emptyMap()
+        val root = runCatching {
+            Json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject
+        }.getOrNull() ?: return emptyMap()
+        val items = (root["items"] as? JsonArray) ?: return emptyMap()
+        return buildMap {
+            items.forEach { item ->
+                val obj = item as? JsonObject ?: return@forEach
+                val id = (obj["id"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
+                val reasoning = (obj["reasoning"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
+                if (reasoning.isNotBlank()) put(id, reasoning)
+            }
+        }
     }
 }
 
