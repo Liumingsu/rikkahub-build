@@ -32,6 +32,7 @@ import me.rerere.hugeicons.stroke.Idea01
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.Settings02
 import me.rerere.hugeicons.stroke.Tick01
+import me.rerere.hugeicons.stroke.TransactionHistory
 import me.rerere.hugeicons.stroke.UserCircle
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
@@ -44,9 +45,10 @@ private val AruMenuButtonSize = 36.dp
 private val AruMenuIconSize = 20.dp
 
 /**
- * Aru 式左上角菜单：收起态是 [助手头像][⋯]；点 ⋯ 横向展开成一排 7 个图标按钮：
- * ⋯ 收起、头像 助手设置、齿轮 对话设置、对话地图、✓ 多选消息、紫色推理强度、鲸鱼选择模型。
+ * Aru 式左上角菜单：收起态是 [助手头像][⋯]；点 ⋯ 横向展开成一排 8 个图标按钮：
+ * ⋯ 收起、头像 助手设置、齿轮 对话设置、对话地图、历史记录、✓ 多选消息、紫色推理强度、鲸鱼选择模型。
  * 展开状态由调用方持有，展开时顶栏中间标题隐藏，避免在约 360dp 手机宽度上挤压。
+ * 宽度核算：8 × 36dp = 288dp，加上 Row 内边距 8dp 与胶囊外边距 12dp 共 308dp，360dp 屏仍放得下。
  */
 @Composable
 internal fun AruTopBarNavigation(
@@ -59,6 +61,7 @@ internal fun AruTopBarNavigation(
     onOpenHome: () -> Unit,
     onOpenAssistantSettings: () -> Unit,
     onOpenConversationSettings: () -> Unit,
+    onOpenHistory: () -> Unit,
     onShowOverview: () -> Unit,
     onMultiSelect: () -> Unit,
     onShowReasoningPicker: () -> Unit,
@@ -106,6 +109,14 @@ internal fun AruTopBarNavigation(
                         onClick = {
                             onExpandedChange(false)
                             onShowOverview()
+                        },
+                    )
+                    AruMenuIconButton(
+                        icon = HugeIcons.TransactionHistory,
+                        contentDescription = "历史记录",
+                        onClick = {
+                            onExpandedChange(false)
+                            onOpenHistory()
                         },
                     )
                     AruMenuIconButton(
