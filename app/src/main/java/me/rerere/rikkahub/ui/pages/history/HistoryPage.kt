@@ -1,36 +1,29 @@
 package me.rerere.rikkahub.ui.pages.history
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,257 +39,57 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.rerere.ai.core.MessageRole
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Calendar03
-import me.rerere.hugeicons.stroke.Cancel01
-import me.rerere.hugeicons.stroke.CheckList
-import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.GlobalSearch
-import me.rerere.hugeicons.stroke.Pin
-import me.rerere.hugeicons.stroke.PinOff
-import me.rerere.rikkahub.R
+import me.rerere.hugeicons.stroke.Refresh01
 import me.rerere.rikkahub.Screen
-import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.navigateToChatPage
-import me.rerere.rikkahub.utils.toLocalDateTime
-import me.rerere.ui.components.RikkaConfirmDialog
-import me.rerere.ui.components.Tooltip
 import org.koin.androidx.compose.koinViewModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlin.uuid.Uuid
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val MESSAGE_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryPage(vm: HistoryVM = koinViewModel()) {
     val navController = LocalNavController.current
-    var showDeleteAllDialog by remember { mutableStateOf(false) }
-    var showDeleteSelectedDialog by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    // 日期筛选存 epochDay（Long?），跨旋转保留；null 表示没筛选
+    val history by vm.messageHistory.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
     var selectedDateEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
-    // null 表示不在多选状态
-    var selectedIds by remember { mutableStateOf<Set<Uuid>?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
 
-    val conversations by vm.conversations.collectAsStateWithLifecycle()
-
-    // 列表变了（删除、切换助手）就去掉已经不在列表里的选中项
-    LaunchedEffect(conversations) {
-        val existing = conversations.mapTo(HashSet()) { it.id }
-        selectedIds = selectedIds?.filterTo(HashSet()) { it in existing }
-    }
-
-    BackHandler(enabled = selectedIds != null) {
-        selectedIds = null
-    }
-
-    fun toggleSelection(id: Uuid) {
-        selectedIds = selectedIds?.let { if (id in it) it - id else it + id }
+    LaunchedEffect(Unit) {
+        vm.refreshMessageHistory()
     }
 
     val selectedDate = selectedDateEpochDay?.let { LocalDate.ofEpochDay(it) }
     val today = LocalDate.now()
-    // 没筛选时按期分组；筛选时改成平铺当天会话（清空筛选即回到分组列表）
-    val dateGroups = remember(conversations, selectedDate, today) {
-        if (selectedDate == null) groupHistoryConversations(conversations, today) else emptyList()
-    }
-    val filteredConversations = remember(conversations, selectedDate) {
-        if (selectedDate == null) emptyList() else filterHistoryConversationsByDate(conversations, selectedDate)
-    }
-
-    fun handleConversationClick(conversation: Conversation) {
-        val selected = selectedIds
-        if (selected != null) {
-            toggleSelection(conversation.id)
-        } else {
-            navigateToChatPage(navController, conversation.id)
+    val filtered = remember(history.items, query, selectedDate) {
+        val keyword = query.trim()
+        history.items.filter { item ->
+            (selectedDate == null || item.time.toLocalDate() == selectedDate) &&
+                (keyword.isEmpty() || item.text.contains(keyword, ignoreCase = true))
         }
     }
-
-    fun handleConversationLongClick(conversation: Conversation) {
-        val selected = selectedIds
-        if (selected != null) {
-            toggleSelection(conversation.id)
-        } else {
-            selectedIds = setOf(conversation.id)
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    val selected = selectedIds
-                    if (selected != null) {
-                        Text(stringResource(R.string.history_page_selected_count, selected.size))
-                    } else {
-                        Text(stringResource(R.string.history_page_title))
-                    }
-                },
-                navigationIcon = {
-                    BackButton()
-                },
-                actions = {
-                    if (selectedIds == null) {
-                        IconButton(
-                            onClick = {
-                                navController.navigate(Screen.MessageSearch)
-                            }
-                        ) {
-                            Icon(
-                                HugeIcons.GlobalSearch,
-                                contentDescription = stringResource(R.string.history_page_search_messages)
-                            )
-                        }
-                        val filterLabel = "按日期筛选"
-                        Tooltip(tooltip = { Text(filterLabel) }) {
-                            IconButton(onClick = { showDatePicker = true }) {
-                                Icon(
-                                    imageVector = HugeIcons.Calendar03,
-                                    contentDescription = filterLabel,
-                                    tint = if (selectedDate != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        LocalContentColor.current
-                                    },
-                                )
-                            }
-                        }
-                        if (conversations.isNotEmpty()) {
-                            val selectLabel = stringResource(R.string.history_page_select)
-                            Tooltip(tooltip = { Text(selectLabel) }) {
-                                IconButton(onClick = { selectedIds = emptySet() }) {
-                                    Icon(HugeIcons.CheckList, contentDescription = selectLabel)
-                                }
-                            }
-                        }
-                        IconButton(
-                            onClick = {
-                                showDeleteAllDialog = true
-                            }
-                        ) {
-                            Icon(
-                                HugeIcons.Delete01,
-                                contentDescription = stringResource(R.string.history_page_delete_all)
-                            )
-                        }
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            val selected = selectedIds
-            if (selected != null) {
-                HistorySelectionBar(
-                    selectedCount = selected.size,
-                    onExit = { selectedIds = null },
-                    onDelete = { showDeleteSelectedDialog = true },
-                )
-            }
-        }
-    ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding),
-        ) {
-            if (selectedDate != null) {
-                HistoryDateFilterBar(
-                    date = selectedDate,
-                    onClear = {
-                        selectedDateEpochDay = null
-                        selectedIds = null
-                    },
-                )
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (selectedDate != null) {
-                    if (filteredConversations.isEmpty()) {
-                        item(key = "history-empty-filtered") {
-                            HistoryEmptyState(onClearFilter = {
-                                selectedDateEpochDay = null
-                                selectedIds = null
-                            })
-                        }
-                    } else {
-                        historyConversationItems(
-                            conversations = filteredConversations,
-                            selectedIds = selectedIds,
-                            onConversationClick = { handleConversationClick(it) },
-                            onConversationLongClick = { handleConversationLongClick(it) },
-                            onTogglePin = { vm.togglePinStatus(it.id) },
-                        )
-                    }
-                } else {
-                    dateGroups.forEach { group ->
-                        item(key = "history-group-${group.key}") {
-                            HistoryGroupHeader(title = group.title)
-                        }
-                        historyConversationItems(
-                            conversations = group.conversations,
-                            selectedIds = selectedIds,
-                            onConversationClick = { handleConversationClick(it) },
-                            onConversationLongClick = { handleConversationLongClick(it) },
-                            onTogglePin = { vm.togglePinStatus(it.id) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    RikkaConfirmDialog(
-        show = showDeleteSelectedDialog,
-        title = stringResource(R.string.confirm_delete),
-        confirmText = stringResource(R.string.delete),
-        dismissText = stringResource(R.string.cancel),
-        onConfirm = {
-            showDeleteSelectedDialog = false
-            selectedIds?.let { vm.deleteConversations(it) }
-            selectedIds = null
-        },
-        onDismiss = { showDeleteSelectedDialog = false },
-    ) {
-        Text(stringResource(R.string.history_page_delete_selected_text, selectedIds?.size ?: 0))
-    }
-
-    if (showDeleteAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteAllDialog = false },
-            title = { Text(stringResource(R.string.history_page_delete_all_conversations)) },
-            text = { Text(stringResource(R.string.history_page_delete_all_confirmation)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.deleteAllConversations()
-                        showDeleteAllDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.history_page_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeleteAllDialog = false }
-                ) {
-                    Text(stringResource(R.string.history_page_cancel))
-                }
-            }
-        )
+    val grouped = remember(filtered) {
+        filtered.groupBy { it.time.toLocalDate() }
+            .entries
+            .sortedByDescending { it.key }
     }
 
     if (showDatePicker) {
@@ -312,13 +105,14 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pickerState.selectedDateMillis?.let { picked ->
-                            // DatePicker 返回的是所选日期在 UTC 零点的毫秒；按 UTC 取年月日，
-                            // 存成本地日历日期（epochDay），筛选和分组再用本地时区去比，避免差一天
+                        val picked = pickerState.selectedDateMillis
+                        if (picked != null) {
                             selectedDateEpochDay = Instant.ofEpochMilli(picked)
                                 .atZone(ZoneOffset.UTC)
                                 .toLocalDate()
                                 .toEpochDay()
+                        } else {
+                            selectedDateEpochDay = null
                         }
                         showDatePicker = false
                     },
@@ -331,37 +125,233 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
             DatePicker(state = pickerState)
         }
     }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { BackButton() },
+                title = { Text("聊天记录") },
+                actions = {
+                    IconButton(
+                        onClick = { vm.refreshMessageHistory() },
+                        enabled = !history.isLoading,
+                    ) {
+                        Icon(
+                            HugeIcons.Refresh01,
+                            contentDescription = "刷新聊天记录",
+                        )
+                    }
+                    IconButton(onClick = { showDatePicker = true }) {
+                        Icon(
+                            HugeIcons.Calendar03,
+                            contentDescription = "按消息日期筛选",
+                            tint = if (selectedDate != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                LocalContentColor.current
+                            },
+                        )
+                    }
+                    TextButton(
+                        onClick = { navController.navigate(Screen.HistoryConversations) },
+                    ) {
+                        Text("会话")
+                    }
+                },
+                colors = CustomColors.topBarColors,
+            )
+        },
+        containerColor = CustomColors.topBarColors.containerColor,
+    ) { contentPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding),
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text("搜索聊天内容") },
+                leadingIcon = {
+                    Icon(HugeIcons.GlobalSearch, contentDescription = null)
+                },
+                shape = RoundedCornerShape(50),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            )
+
+            MessageDateFilterRow(
+                dateFilter = selectedDate,
+                onDateClick = { showDatePicker = true },
+                onClear = { selectedDateEpochDay = null },
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val assistantName = history.assistantName.ifBlank { "助手" }
+                Text(
+                    text = buildString {
+                        append("与")
+                        append(assistantName)
+                        append(" · 共 ")
+                        append(history.items.size)
+                        append(" 条")
+                        if (filtered.size != history.items.size) {
+                            append("（当前 ")
+                            append(filtered.size)
+                            append(" 条）")
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (query.isNotBlank() || selectedDate != null) {
+                    TextButton(
+                        onClick = {
+                            query = ""
+                            selectedDateEpochDay = null
+                        },
+                    ) {
+                        Text("清除筛选")
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f)) {
+                if (history.isLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                when {
+                    history.error != null && history.items.isEmpty() -> {
+                        HistoryMessageEmptyState(
+                            title = "读取聊天记录失败",
+                            detail = history.error,
+                            actionText = "重试",
+                            onAction = { vm.refreshMessageHistory() },
+                        )
+                    }
+
+                    filtered.isEmpty() && !history.isLoading -> {
+                        HistoryMessageEmptyState(
+                            title = if (query.isNotBlank() || selectedDate != null) {
+                                "没有找到匹配的聊天记录"
+                            } else {
+                                "还没有聊天记录"
+                            },
+                            detail = null,
+                            actionText = if (query.isNotBlank() || selectedDate != null) "清除筛选" else null,
+                            onAction = {
+                                query = ""
+                                selectedDateEpochDay = null
+                            },
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            grouped.forEach { (date, dateItems) ->
+                                item(key = "history-message-date-$date") {
+                                    Text(
+                                        text = historyDateGroupTitle(date, today),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+                                    )
+                                }
+                                items(
+                                    items = dateItems,
+                                    key = { item ->
+                                        "${item.conversationId}-${item.nodeId}-${item.messageId}"
+                                    },
+                                ) { item ->
+                                    MessageHistoryCard(
+                                        item = item,
+                                        assistantName = history.assistantName,
+                                        onClick = {
+                                            navigateToChatPage(
+                                                navController,
+                                                chatId = item.conversationId,
+                                                nodeId = item.nodeId,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-/** 日期筛选条：显示当前筛选的本地日期，可清除回到分组列表。 */
 @Composable
-private fun HistoryDateFilterBar(
-    date: LocalDate,
+private fun MessageDateFilterRow(
+    dateFilter: LocalDate?,
+    onDateClick: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+            onClick = onDateClick,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(50),
+            color = if (dateFilter != null) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            contentColor = if (dateFilter != null) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         ) {
-            Icon(
-                imageVector = HugeIcons.Calendar03,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "当前筛选：$date",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    HugeIcons.Calendar03,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (dateFilter != null) {
+                        "按消息日期筛选：$dateFilter"
+                    } else {
+                        "按消息日期筛选"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        if (dateFilter != null) {
             TextButton(onClick = onClear) {
                 Text("清除")
             }
@@ -369,12 +359,90 @@ private fun HistoryDateFilterBar(
     }
 }
 
-/** 筛选当天没有匹配会话时的空态：一句提示 + 清空筛选；不筛选且没有会话时保持原来的空列表。 */
 @Composable
-private fun HistoryEmptyState(onClearFilter: () -> Unit) {
+private fun MessageHistoryCard(
+    item: MessageHistoryItem,
+    assistantName: String,
+    onClick: () -> Unit,
+) {
+    val senderName = if (item.role == MessageRole.USER) {
+        "你"
+    } else {
+        assistantName.ifBlank { "助手" }
+    }
+    val timeLabel = remember(item.time) { item.time.format(MESSAGE_TIME_FORMATTER) }
+    val isUser = item.role == MessageRole.USER
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isUser) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    contentColor = if (isUser) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                ) {
+                    Text(
+                        text = senderName,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = item.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (item.conversationTitle.isNotBlank()) {
+                Text(
+                    text = item.conversationTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryMessageEmptyState(
+    title: String,
+    detail: String?,
+    actionText: String?,
+    onAction: () -> Unit,
+) {
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .padding(horizontal = 24.dp, vertical = 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -386,168 +454,23 @@ private fun HistoryEmptyState(onClearFilter: () -> Unit) {
             modifier = Modifier.size(40.dp),
         )
         Text(
-            text = "这一天没有聊天记录",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
-        TextButton(onClick = onClearFilter) {
-            Text("清除筛选，看看全部")
-        }
-    }
-}
-
-/** 分组头（普通 item，不吸顶，保持原来 LazyColumn 的简洁风格）。 */
-@Composable
-private fun HistoryGroupHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
-    )
-}
-
-/** 把一组会话铺进 LazyColumn；分组列表和日期筛选结果共用，行内交互保持不变。 */
-private fun LazyListScope.historyConversationItems(
-    conversations: List<Conversation>,
-    selectedIds: Set<Uuid>?,
-    onConversationClick: (Conversation) -> Unit,
-    onConversationLongClick: (Conversation) -> Unit,
-    onTogglePin: (Conversation) -> Unit,
-) {
-    items(conversations, key = { it.id }) { conversation ->
-        ConversationItem(
-            conversation = conversation,
-            selected = selectedIds?.let { conversation.id in it },
-            onClick = { onConversationClick(conversation) },
-            onLongClick = { onConversationLongClick(conversation) },
-            onTogglePin = { onTogglePin(conversation) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateItem()
-        )
-    }
-}
-
-/** 多选时的底部操作栏：退出多选，删除选中的对话。 */
-@Composable
-private fun HistorySelectionBar(
-    selectedCount: Int,
-    onExit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 8.dp)
-            .padding(bottom = 8.dp)
-            .fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.largeIncreased,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val exitLabel = stringResource(R.string.history_page_exit_selection)
-            Tooltip(tooltip = { Text(exitLabel) }) {
-                IconButton(onClick = onExit) {
-                    Icon(HugeIcons.Cancel01, contentDescription = exitLabel)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = onDelete,
-                enabled = selectedCount > 0,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-            ) {
-                Icon(HugeIcons.Delete01, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.delete))
-            }
-        }
-    }
-}
-
-/**
- * [selected] 为 null 表示不在多选状态，此时右侧是置顶按钮；多选时换成勾选框，点整行切换选中。
- */
-@Composable
-private fun ConversationItem(
-    conversation: Conversation,
-    selected: Boolean?,
-    modifier: Modifier = Modifier,
-    onTogglePin: () -> Unit = {},
-    onClick: () -> Unit = {},
-    onLongClick: () -> Unit = {},
-) {
-    val shape = RoundedCornerShape(25)
-    Surface(
-        tonalElevation = 2.dp,
-        color = if (selected == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-        shape = shape,
-        modifier = modifier
-            .clip(shape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                onLongClickLabel = stringResource(R.string.history_page_select),
+        if (!detail.isNullOrBlank()) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
-    ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (conversation.isPinned) {
-                        Icon(
-                            imageVector = HugeIcons.Pin,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Text(
-                        text = conversation.title.ifBlank { stringResource(R.string.history_page_new_conversation) }
-                            .trim(),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            },
-            supportingContent = {
-                // 显示最近一条消息的时间；旧数据没写过 updateAt 时才退回创建时间
-                Text(conversation.lastActiveInstant().toLocalDateTime())
-            },
-            trailingContent = {
-                if (selected != null) {
-                    Checkbox(checked = selected, onCheckedChange = null)
-                } else {
-                    IconButton(
-                        onClick = onTogglePin
-                    ) {
-                        Icon(
-                            if (conversation.isPinned) HugeIcons.PinOff else HugeIcons.Pin,
-                            contentDescription = if (conversation.isPinned) {
-                                stringResource(R.string.history_page_unpin)
-                            } else {
-                                stringResource(R.string.history_page_pin)
-                            }
-                        )
-                    }
-                }
+        }
+        if (actionText != null) {
+            TextButton(onClick = onAction) {
+                Text(actionText)
             }
-        )
+        }
     }
 }
