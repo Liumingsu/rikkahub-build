@@ -4,46 +4,57 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.Delete01
@@ -56,18 +67,24 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.navigateToChatPage
-import me.rerere.rikkahub.utils.plus
 import me.rerere.rikkahub.utils.toLocalDateTime
 import me.rerere.ui.components.RikkaConfirmDialog
 import me.rerere.ui.components.Tooltip
 import org.koin.androidx.compose.koinViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.uuid.Uuid
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryPage(vm: HistoryVM = koinViewModel()) {
     val navController = LocalNavController.current
     var showDeleteAllDialog by remember { mutableStateOf(false) }
     var showDeleteSelectedDialog by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    // 日期筛选存 epochDay（Long?），跨旋转保留；null 表示没筛选
+    var selectedDateEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
     // null 表示不在多选状态
     var selectedIds by remember { mutableStateOf<Set<Uuid>?>(null) }
 
@@ -85,6 +102,34 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
 
     fun toggleSelection(id: Uuid) {
         selectedIds = selectedIds?.let { if (id in it) it - id else it + id }
+    }
+
+    val selectedDate = selectedDateEpochDay?.let { LocalDate.ofEpochDay(it) }
+    val today = LocalDate.now()
+    // 没筛选时按期分组；筛选时改成平铺当天会话（清空筛选即回到分组列表）
+    val dateGroups = remember(conversations, selectedDate, today) {
+        if (selectedDate == null) groupHistoryConversations(conversations, today) else emptyList()
+    }
+    val filteredConversations = remember(conversations, selectedDate) {
+        if (selectedDate == null) emptyList() else filterHistoryConversationsByDate(conversations, selectedDate)
+    }
+
+    fun handleConversationClick(conversation: Conversation) {
+        val selected = selectedIds
+        if (selected != null) {
+            toggleSelection(conversation.id)
+        } else {
+            navigateToChatPage(navController, conversation.id)
+        }
+    }
+
+    fun handleConversationLongClick(conversation: Conversation) {
+        val selected = selectedIds
+        if (selected != null) {
+            toggleSelection(conversation.id)
+        } else {
+            selectedIds = setOf(conversation.id)
+        }
     }
 
     Scaffold(
@@ -112,6 +157,20 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
                                 HugeIcons.GlobalSearch,
                                 contentDescription = stringResource(R.string.history_page_search_messages)
                             )
+                        }
+                        val filterLabel = "按日期筛选"
+                        Tooltip(tooltip = { Text(filterLabel) }) {
+                            IconButton(onClick = { showDatePicker = true }) {
+                                Icon(
+                                    imageVector = HugeIcons.Calendar03,
+                                    contentDescription = filterLabel,
+                                    tint = if (selectedDate != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        LocalContentColor.current
+                                    },
+                                )
+                            }
                         }
                         if (conversations.isNotEmpty()) {
                             val selectLabel = stringResource(R.string.history_page_select)
@@ -146,34 +205,56 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
             }
         }
     ) { contentPadding ->
-        LazyColumn(
-            contentPadding = contentPadding + PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding),
         ) {
-            items(conversations, key = { it.id }) { conversation ->
-                val selected = selectedIds
-                ConversationItem(
-                    conversation = conversation,
-                    selected = selected?.let { conversation.id in it },
-                    onClick = {
-                        if (selected != null) {
-                            toggleSelection(conversation.id)
-                        } else {
-                            navigateToChatPage(navController, conversation.id)
-                        }
+            if (selectedDate != null) {
+                HistoryDateFilterBar(
+                    date = selectedDate,
+                    onClear = {
+                        selectedDateEpochDay = null
+                        selectedIds = null
                     },
-                    onLongClick = {
-                        if (selected != null) {
-                            toggleSelection(conversation.id)
-                        } else {
-                            selectedIds = setOf(conversation.id)
-                        }
-                    },
-                    onTogglePin = { vm.togglePinStatus(conversation.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem()
                 )
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (selectedDate != null) {
+                    if (filteredConversations.isEmpty()) {
+                        item(key = "history-empty-filtered") {
+                            HistoryEmptyState(onClearFilter = {
+                                selectedDateEpochDay = null
+                                selectedIds = null
+                            })
+                        }
+                    } else {
+                        historyConversationItems(
+                            conversations = filteredConversations,
+                            selectedIds = selectedIds,
+                            onConversationClick = { handleConversationClick(it) },
+                            onConversationLongClick = { handleConversationLongClick(it) },
+                            onTogglePin = { vm.togglePinStatus(it.id) },
+                        )
+                    }
+                } else {
+                    dateGroups.forEach { group ->
+                        item(key = "history-group-${group.key}") {
+                            HistoryGroupHeader(title = group.title)
+                        }
+                        historyConversationItems(
+                            conversations = group.conversations,
+                            selectedIds = selectedIds,
+                            onConversationClick = { handleConversationClick(it) },
+                            onConversationLongClick = { handleConversationLongClick(it) },
+                            onTogglePin = { vm.togglePinStatus(it.id) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -215,6 +296,136 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
                     Text(stringResource(R.string.history_page_cancel))
                 }
             }
+        )
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedDateEpochDay
+                ?.let { LocalDate.ofEpochDay(it) }
+                ?.atStartOfDay(ZoneOffset.UTC)
+                ?.toInstant()
+                ?.toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { picked ->
+                            // DatePicker 返回的是所选日期在 UTC 零点的毫秒；按 UTC 取年月日，
+                            // 存成本地日历日期（epochDay），筛选和分组再用本地时区去比，避免差一天
+                            selectedDateEpochDay = Instant.ofEpochMilli(picked)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                                .toEpochDay()
+                        }
+                        showDatePicker = false
+                    },
+                ) { Text("就看这天") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("算了") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+/** 日期筛选条：显示当前筛选的本地日期，可清除回到分组列表。 */
+@Composable
+private fun HistoryDateFilterBar(
+    date: LocalDate,
+    onClear: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = HugeIcons.Calendar03,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "当前筛选：$date",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onClear) {
+                Text("清除")
+            }
+        }
+    }
+}
+
+/** 筛选当天没有匹配会话时的空态：一句提示 + 清空筛选；不筛选且没有会话时保持原来的空列表。 */
+@Composable
+private fun HistoryEmptyState(onClearFilter: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = HugeIcons.Calendar03,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(40.dp),
+        )
+        Text(
+            text = "这一天没有聊天记录",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = onClearFilter) {
+            Text("清除筛选，看看全部")
+        }
+    }
+}
+
+/** 分组头（普通 item，不吸顶，保持原来 LazyColumn 的简洁风格）。 */
+@Composable
+private fun HistoryGroupHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+    )
+}
+
+/** 把一组会话铺进 LazyColumn；分组列表和日期筛选结果共用，行内交互保持不变。 */
+private fun LazyListScope.historyConversationItems(
+    conversations: List<Conversation>,
+    selectedIds: Set<Uuid>?,
+    onConversationClick: (Conversation) -> Unit,
+    onConversationLongClick: (Conversation) -> Unit,
+    onTogglePin: (Conversation) -> Unit,
+) {
+    items(conversations, key = { it.id }) { conversation ->
+        ConversationItem(
+            conversation = conversation,
+            selected = selectedIds?.let { conversation.id in it },
+            onClick = { onConversationClick(conversation) },
+            onLongClick = { onConversationLongClick(conversation) },
+            onTogglePin = { onTogglePin(conversation) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateItem()
         )
     }
 }
@@ -317,8 +528,7 @@ private fun ConversationItem(
             },
             supportingContent = {
                 // 显示最近一条消息的时间；旧数据没写过 updateAt 时才退回创建时间
-                val lastActiveAt = conversation.updateAt.takeIf { it.toEpochMilli() > 0L } ?: conversation.createAt
-                Text(lastActiveAt.toLocalDateTime())
+                Text(conversation.lastActiveInstant().toLocalDateTime())
             },
             trailingContent = {
                 if (selected != null) {
