@@ -70,8 +70,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -79,9 +77,7 @@ import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.repository.CloudMemory
 import me.rerere.rikkahub.data.repository.CloudMemoryStats
-import me.rerere.rikkahub.data.repository.CloudSearchPage
-import me.rerere.rikkahub.data.repository.MemoryCloudCache
-import me.rerere.rikkahub.data.repository.MemoryCloudClient
+import me.rerere.rikkahub.data.repository.MemoryLocalStore
 import me.rerere.rikkahub.ui.context.LocalNavController
 import org.koin.compose.koinInject
 import java.text.SimpleDateFormat
@@ -91,6 +87,7 @@ import java.util.Locale
 /*
  * 小手机网页版记忆库（static/memory.js + static/style.css「记忆库 · 月光紫」）的只读 Compose 移植。
  * 只读：去掉「写一条」、编辑、删除入口；字段（衰减/想起/钉决/高亮/置顶）与来源/状态筛选对齐网页版。
+ * 数据源为 App 本地记忆库：进入页面先展示本地全量，后台只同步一次；搜索/筛选/分页均在本地完成。
  */
 
 private val BgTop = Color(0xFFF7F3FB)
@@ -121,20 +118,11 @@ private val StatValueInk = Color(0xFF4A3F6B)
 private val StatDividerColor = Color(0x248B6FCE)
 
 private val Newlines = Regex("\\n+")
+private val Whitespace = Regex("\\s+")
 
-/** 默认筛选（全部）每页条数；具体筛选仍沿用一次拉 120 条 */
+/** 本地全量列表每页展示条数（搜索、全部筛选共用） */
 private const val PAGE_SIZE = 30
-private const val FILTER_PAGE_SIZE = 120
 private const val LOAD_MORE_THRESHOLD = 4
-
-/** 一次“加载更多”请求；token 保证失败后重试同一 offset 也会重新触发 LaunchedEffect */
-private data class LoadMoreRequest(
-    val token: Int,
-    val query: String,
-    val layer: String?,
-    val source: String?,
-    val offset: Int,
-)
 
 private data class CloudLayer(
     val id: String,
@@ -202,6 +190,33 @@ private fun cardBody(content: String): String =
 
 private fun detailBody(content: String): String = content.replace("**", "")
 
+/** 同步状态时间：MM月dd日 HH:mm；0 表示尚未同步，由调用方展示「尚未同步」 */
+private fun fmtSync(at: Long): String =
+    SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA).format(Date(at))
+
+/** 本地搜索：title / content / tags 大小写不敏感；多个空格分词按 AND 匹配 */
+private fun matchQuery(memory: CloudMemory, query: String): Boolean {
+    val tokens = query.trim().lowercase(Locale.ROOT).split(Whitespace).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return true
+    val haystack = buildString {
+        append(memory.title)
+        append('\n')
+        append(memory.content)
+        memory.tags.forEach {
+            append('\n')
+            append(it)
+        }
+    }.lowercase(Locale.ROOT)
+    return tokens.all { haystack.contains(it) }
+}
+
+/** 本地来源筛选，对齐小手机 memory.py：jiaren=先生（source=='jiaren'），shen=小深（其余） */
+private fun matchSource(memory: CloudMemory, source: String): Boolean = when (source) {
+    "jiaren" -> memory.source == "jiaren"
+    "shen" -> memory.source != "jiaren"
+    else -> true
+}
+
 @Composable
 fun MemoryCloudPage() {
     val navController = LocalNavController.current
@@ -216,34 +231,27 @@ fun MemoryCloudPage() {
     var source by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("") }
     var viewMode by rememberSaveable { mutableStateOf("grid") }
+    // 本地全量数据；页面内容由本地搜索/筛选/分页派生，不再按筛选重新请求或写云端缓存
     var items by remember { mutableStateOf<List<CloudMemory>>(emptyList()) }
     var stats by remember { mutableStateOf<CloudMemoryStats?>(null) }
+    var syncedAt by remember { mutableStateOf(0L) }
+    var hasLocalData by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var syncing by remember { mutableStateOf(true) }
+    var syncError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
 
-    // 分页与“保留旧数据”的刷新状态，独立于 items / loading / error
-    var total by remember { mutableIntStateOf(0) }
-    var hasMore by remember { mutableStateOf(false) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var moreError by remember { mutableStateOf<String?>(null) }
-    var refreshing by remember { mutableStateOf(false) }
-    var refreshError by remember { mutableStateOf<String?>(null) }
-    var loadMoreToken by remember { mutableIntStateOf(0) }
-    var loadMoreRequest by remember { mutableStateOf<LoadMoreRequest?>(null) }
-    var cacheRestored by remember { mutableStateOf(false) }
-    var lastRequestKey by remember { mutableStateOf<String?>(null) }
+    // 本地分页：当前筛选结果展示前 visibleCount 条；条件变化时自动回到第一页 30 条
+    val listKey = listOf(query, layer, source, filter).joinToString("\u0001")
+    var visibleCount by remember(listKey) { mutableIntStateOf(PAGE_SIZE) }
 
     var opened by remember { mutableStateOf<CloudMemory?>(null) }
     var continuityOpen by rememberSaveable { mutableStateOf(false) }
 
     var levelLayer by remember { mutableStateOf<String?>(null) }
-    var levelItems by remember { mutableStateOf<List<CloudMemory>>(emptyList()) }
-    var levelLoading by remember { mutableStateOf(false) }
-    var levelError by remember { mutableStateOf<String?>(null) }
-    var levelReloadKey by remember { mutableIntStateOf(0) }
 
-    // 搜索防抖，对齐小手机 memory.js 的 250ms
+    // 搜索防抖，对齐小手机 memory.js 的 250ms；只做本地匹配，不触发同步
     LaunchedEffect(queryInput) {
         val next = queryInput.trim()
         if (next != query) {
@@ -252,230 +260,95 @@ fun MemoryCloudPage() {
         }
     }
 
-    // 首次进入且为默认筛选时，先恢复本地缓存：有缓存立刻显示，再由下面的请求后台刷新。
-    // 只做一次，不随搜索/层/来源/文字筛选切换反复读缓存。
-    LaunchedEffect(Unit) {
-        if (query.isBlank() && layer.isBlank() && source.isBlank() && filter.isBlank()) {
-            val snapshot = try {
-                MemoryCloudCache.load(context)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (snapshot != null && items.isEmpty() && (snapshot.stats != null || snapshot.items.isNotEmpty())) {
-                val cachedItems = snapshot.items.distinctBy { it.id }
-                snapshot.stats?.let { stats = it }
-                items = cachedItems
-                total = snapshot.stats?.total ?: cachedItems.size
-                hasMore = cachedItems.isNotEmpty() && cachedItems.size < total
-                loading = false
-                // 缓存先展示时不允许触发分页，等首屏刷新结果回来再启用，避免和刷新请求并发
-                refreshing = true
-            }
-        }
-        cacheRestored = true
-    }
+    // 进入 / 重试 / 手动同步：先立即展示本地库全量数据，再后台同步一次刷新。
+    // 搜索、切层、来源/文字筛选与加载更多都只作用于本地 items，不会进入这里触发同步。
+    LaunchedEffect(reloadKey) {
+        error = null
+        syncError = null
 
-    // 统计：默认筛选由首屏请求一并刷新并写缓存；其它筛选/重试时单独取。
-    LaunchedEffect(reloadKey, cacheRestored) {
-        if (!cacheRestored) return@LaunchedEffect
-        val handledByList = query.isBlank() && layer.isBlank() && source.isBlank() && filter.isBlank()
-        if (handledByList) return@LaunchedEffect
-        try {
-            stats = MemoryCloudClient.stats()
+        val hadData = hasLocalData && items.isNotEmpty()
+        val local = try {
+            MemoryLocalStore.load(context)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // 统计失败不阻塞列表；标题退化为「记忆」
+            null
         }
-    }
-
-    val filterActive = filter.isNotBlank()
-
-    // 首屏/筛选列表：默认筛选按 30 条分页；“钉决/高亮/重要 4+/在淡”沿用 120 条一次性拉取（客户端筛选，分页会漏）。
-    // key 只放 filterActive 布尔值：具体筛选之间切换不请求云端，只在“全部 ↔ 某个筛选”时重拉。
-    LaunchedEffect(query, layer, source, reloadKey, filterActive, cacheRestored) {
-        if (!cacheRestored) return@LaunchedEffect
-        val requestKey = listOf(query, layer, source, filterActive.toString()).joinToString("\u0001")
-        val filtersChanged = lastRequestKey != null && lastRequestKey != requestKey
-        lastRequestKey = requestKey
-
-        // 取消可能进行中的加载更多，重置分页状态；不动已有 items（若这次只是重试/后台刷新）
-        loadMoreRequest = null
-        loadingMore = false
-        moreError = null
-        refreshing = true
-        error = null
-        refreshError = null
-        if (filtersChanged) {
-            items = emptyList()
-            total = 0
-            hasMore = false
-        }
-        if (items.isEmpty()) loading = true
-
-        val layerArg = layer.ifBlank { null }
-        val sourceArg = source.ifBlank { null }
-        try {
-            if (!filterActive) {
-                val isDefault = query.isBlank() && layer.isBlank() && source.isBlank()
-                coroutineScope {
-                    val pageDeferred = async {
-                        MemoryCloudClient.searchPage(
-                            q = query,
-                            layer = layerArg,
-                            source = sourceArg,
-                            k = PAGE_SIZE,
-                            offset = 0,
-                        )
-                    }
-                    // 首屏同时取统计；统计失败不影响列表，也不覆盖已有（缓存）统计
-                    val statsDeferred = if (isDefault) {
-                        async {
-                            try {
-                                MemoryCloudClient.stats()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                null
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                    val page: CloudSearchPage = pageDeferred.await()
-                    val deduped = page.items.distinctBy { it.id }
-                    items = deduped
-                    total = page.total
-                    hasMore = deduped.isNotEmpty() && deduped.size < page.total
-                    loading = false
-                    refreshing = false
-                    val freshStats = statsDeferred?.await()
-                    if (freshStats != null) stats = freshStats
-                    if (isDefault) {
-                        try {
-                            MemoryCloudCache.save(context, freshStats ?: stats, deduped.take(PAGE_SIZE))
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // 缓存写入失败不影响列表展示
-                        }
-                    }
-                }
-            } else {
-                val loaded: List<CloudMemory> = MemoryCloudClient.search(
-                    q = query,
-                    layer = layerArg,
-                    source = sourceArg,
-                    k = FILTER_PAGE_SIZE,
-                    offset = 0,
-                )
-                val deduped = loaded.distinctBy { it.id }
-                items = deduped
-                total = deduped.size
-                hasMore = false
-                loading = false
-                refreshing = false
+        if (local != null) {
+            items = local.items
+            stats = local.stats
+            syncedAt = local.syncedAt
+            // 空库快照不算「有数据」：同步失败时仍走整页错误与重试
+            hasLocalData = local.items.isNotEmpty()
+            loading = !hasLocalData
+        } else {
+            // 读库偶发失败且内存里已有旧数据：先留着，等同步结果决定
+            if (!hadData) {
+                items = emptyList()
+                stats = null
+                syncedAt = 0L
+                hasLocalData = false
+                loading = true
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        }
+
+        syncing = true
+        try {
+            val fresh = MemoryLocalStore.sync(context)
+            items = fresh.items
+            stats = fresh.stats
+            syncedAt = fresh.syncedAt
+            hasLocalData = true
             loading = false
-            refreshing = false
-            if (items.isEmpty()) {
-                error = e.message ?: "网络错误"
+            syncing = false
+            error = null
+            syncError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            syncing = false
+            loading = false
+            val message = e.message?.takeIf { it.isNotBlank() } ?: "同步失败"
+            if (hasLocalData) {
+                // 已有本地数据：保留旧数据，只在列表上方给轻量提示
+                syncError = message
             } else {
-                // 已有缓存/列表：不清空，不整页报错，只在内容上方提示
-                refreshError = e.message ?: "网络错误"
+                // 本地无数据：沿用整页错误 + 重试
+                error = message
             }
         }
     }
 
-    // 加载下一页：仅“全部”且分页模式启用；请求挂在独立 LaunchedEffect 上，筛选/查询/重试变化时由上面的 effect 置 null 取消。
-    LaunchedEffect(loadMoreRequest) {
-        val request = loadMoreRequest ?: return@LaunchedEffect
-        loadingMore = true
-        moreError = null
-        try {
-            val page: CloudSearchPage = MemoryCloudClient.searchPage(
-                q = request.query,
-                layer = request.layer,
-                source = request.source,
-                k = PAGE_SIZE,
-                offset = request.offset,
-            )
-            val knownIds = items.mapTo(HashSet()) { it.id }
-            val appended = page.items.distinctBy { it.id }.filter { it.id !in knownIds }
-            val merged = items + appended
-            items = merged
-            total = page.total
-            // 空结果、没有新增（全重复）或已覆盖 total 都停止
-            hasMore = page.items.isNotEmpty() && appended.isNotEmpty() && merged.size < page.total
-            loadingMore = false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            moreError = e.message ?: "网络错误"
-            loadingMore = false
+    // 以下全部由本地全量 items 派生：先本地搜索，再按层/来源/文字筛选，最后本地切片分页
+    val searchedItems = remember(items, query) {
+        if (query.isBlank()) items else items.filter { matchQuery(it, query) }
+    }
+    val scopedItems = remember(searchedItems, layer, source) {
+        searchedItems.filter { memory ->
+            (layer.isBlank() || memory.layer == layer) && matchSource(memory, source)
         }
     }
-
-    val loadMore: () -> Unit = {
-        if (!filterActive && !refreshing && hasMore && !loadingMore) {
-            val nextToken = loadMoreToken + 1
-            loadMoreToken = nextToken
-            loadMoreRequest = LoadMoreRequest(
-                token = nextToken,
-                query = query,
-                layer = layer.ifBlank { null },
-                source = source.ifBlank { null },
-                offset = items.size,
-            )
-        }
-    }
-
-    val filteredItems = remember(items, filter) {
+    val filteredItems = remember(scopedItems, filter) {
         when (filter) {
-            "pin" -> items.filter { it.protected }
-            "hl" -> items.filter { it.highlight }
-            "imp" -> items.filter { (it.importance ?: 0) >= 4 }
-            "fading" -> items.filter { (it.decay ?: 0.0) < 0.5 }
-            else -> items
+            "pin" -> scopedItems.filter { it.protected }
+            "hl" -> scopedItems.filter { it.highlight }
+            "imp" -> scopedItems.filter { (it.importance ?: 0) >= 4 }
+            "fading" -> scopedItems.filter { (it.decay ?: 0.0) < 0.5 }
+            else -> scopedItems
+        }
+    }
+    val visibleItems = remember(filteredItems, visibleCount) { filteredItems.take(visibleCount) }
+    val hasMore = visibleItems.size < filteredItems.size
+    val loadMore: () -> Unit = {
+        if (hasMore) {
+            visibleCount = minOf(visibleCount + PAGE_SIZE, filteredItems.size)
         }
     }
 
-    LaunchedEffect(levelLayer) {
-        if (levelLayer == "" && stats == null) {
-            try {
-                stats = MemoryCloudClient.stats()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // 分类页没有统计时数量按 0 展示
-            }
-        }
-    }
-
-    LaunchedEffect(levelLayer, levelReloadKey) {
+    // 层级页直接读本地全量 items，按 layer 过滤；Home 的分类数量来自本地 stats
+    val levelItems = remember(items, levelLayer) {
         val current = levelLayer
-        if (current.isNullOrEmpty()) {
-            levelItems = emptyList()
-            levelLoading = false
-            levelError = null
-            return@LaunchedEffect
-        }
-        levelLoading = true
-        levelError = null
-        try {
-            levelItems = MemoryCloudClient.search(q = "", layer = current, k = 200, offset = 0)
-            levelLoading = false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            levelError = e.message ?: "网络错误"
-            levelLoading = false
-        }
+        if (current.isNullOrEmpty()) emptyList() else items.filter { it.layer == current }
     }
 
     BackHandler(enabled = opened != null || levelLayer != null || continuityOpen) {
@@ -532,17 +405,19 @@ fun MemoryCloudPage() {
                         )
                         Spacer(Modifier.width(36.dp))
                     }
+                    val noLocalData = !hasLocalData
                     when {
+                        noLocalData && error != null -> ErrorNotice(
+                            detail = error,
+                            onRetry = { reloadKey += 1 },
+                        )
+
+                        noLocalData && loading -> LevelNotice(text = "读取中…", top = 20.dp)
+
                         level.isEmpty() -> LevelHome(
                             stats = stats,
                             onPick = { levelLayer = it },
                         )
-
-                        levelError != null -> LevelErrorNotice(
-                            onRetry = { levelReloadKey += 1 },
-                        )
-
-                        levelLoading -> LevelNotice(text = "读取中…", top = 20.dp)
 
                         levelItems.isEmpty() -> LevelNotice(text = "这一类还是空的", top = 24.dp)
 
@@ -598,6 +473,36 @@ fun MemoryCloudPage() {
                             }
                         },
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = when {
+                                syncing -> "本地库 · 同步中…"
+                                syncedAt > 0L -> "本地库 · 已同步 ${fmtSync(syncedAt)}"
+                                else -> "本地库 · 尚未同步"
+                            },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 11.5.sp,
+                            color = Dim70,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!syncing) {
+                            Text(
+                                text = "同步",
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { reloadKey += 1 }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                fontSize = 11.5.sp,
+                                color = AccentDeep,
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -728,16 +633,16 @@ fun MemoryCloudPage() {
                             .weight(1f)
                     ) {
                         when {
-                            error != null && items.isEmpty() -> ErrorNotice(
+                            error != null && !hasLocalData -> ErrorNotice(
                                 detail = error,
                                 onRetry = { reloadKey += 1 },
                             )
 
-                            loading && items.isEmpty() -> Notice(text = "读取中…")
+                            loading && !hasLocalData -> Notice(text = "读取中…")
 
                             else -> Column(modifier = Modifier.fillMaxSize()) {
-                                // 已有缓存/列表时刷新失败：保留内容，只给一条轻量提示
-                                if (refreshError != null && items.isNotEmpty()) {
+                                // 本地库已有数据时同步失败：保留旧数据，只给一条轻量提示
+                                if (syncError != null && hasLocalData) {
                                     RefreshFailedBar(onRetry = { reloadKey += 1 })
                                 }
                                 // 列表区用 weight 吃掉剩余高度，保证提示条与内容不重叠
@@ -756,35 +661,34 @@ fun MemoryCloudPage() {
                                         )
                                     } else {
                                         key(query, layer, source, filter, viewMode) {
-                                            val paginated = filter.isBlank() && !refreshing
                                             when (viewMode) {
                                                 "grid" -> MemoryGrid(
-                                                    items = filteredItems,
+                                                    items = visibleItems,
                                                     onOpen = { opened = it },
-                                                    paginated = paginated,
+                                                    paginated = true,
                                                     hasMore = hasMore,
-                                                    loadingMore = loadingMore,
-                                                    moreError = moreError,
+                                                    loadingMore = false,
+                                                    moreError = null,
                                                     onLoadMore = loadMore,
                                                 )
 
                                                 "timeline" -> MemoryTimeline(
-                                                    items = filteredItems,
+                                                    items = visibleItems,
                                                     onOpen = { opened = it },
-                                                    paginated = paginated,
+                                                    paginated = true,
                                                     hasMore = hasMore,
-                                                    loadingMore = loadingMore,
-                                                    moreError = moreError,
+                                                    loadingMore = false,
+                                                    moreError = null,
                                                     onLoadMore = loadMore,
                                                 )
 
                                                 else -> MemoryList(
-                                                    items = filteredItems,
+                                                    items = visibleItems,
                                                     onOpen = { opened = it },
-                                                    paginated = paginated,
+                                                    paginated = true,
                                                     hasMore = hasMore,
-                                                    loadingMore = loadingMore,
-                                                    moreError = moreError,
+                                                    loadingMore = false,
+                                                    moreError = null,
                                                     onLoadMore = loadMore,
                                                 )
                                             }
@@ -986,25 +890,6 @@ private fun LevelNotice(text: String, top: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun LevelErrorNotice(onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 20.dp),
-    ) {
-        Text(text = "读不到", color = Dim, fontSize = 13.sp)
-        Text(
-            text = "重试",
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .clickable(onClick = onRetry),
-            fontSize = 12.sp,
-            color = AccentDeep,
-        )
-    }
-}
-
-@Composable
 private fun ErrorNotice(detail: String?, onRetry: () -> Unit) {
     Column(
         modifier = Modifier
@@ -1013,7 +898,7 @@ private fun ErrorNotice(detail: String?, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = "读取失败，可能是口令过期，重新登录一下",
+            text = "同步失败，本地还没有记忆",
             color = Dim,
             fontSize = 13.sp,
             lineHeight = 24.7.sp,
@@ -1042,7 +927,7 @@ private fun ErrorNotice(detail: String?, onRetry: () -> Unit) {
     }
 }
 
-/** 已有缓存/列表时刷新失败的轻量提示：保留原内容，点此重试 */
+/** 本地库已有数据时同步失败的轻量提示：保留旧数据，点此重试 */
 @Composable
 private fun RefreshFailedBar(onRetry: () -> Unit) {
     Row(
@@ -1057,7 +942,7 @@ private fun RefreshFailedBar(onRetry: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "更新失败，显示的是上次内容 · 重试",
+            text = "同步失败，仍显示本地记忆 · 重试",
             fontSize = 11.5.sp,
             color = AccentDeep,
         )
