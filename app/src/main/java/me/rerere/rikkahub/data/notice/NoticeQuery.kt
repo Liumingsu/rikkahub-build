@@ -252,8 +252,8 @@ object NoticeQueryEngine {
     private fun toView(post: NoticedPost, clearedAt: Long?): NoticeView {
         val titleRedacted = NoticeSanitizer.redact(post.title)
         val bodyRedacted = NoticeSanitizer.redact(post.text)
-        val titleCapped = NoticeSanitizer.takeCodePoints(titleRedacted.value, NoticeLimits.TITLE_OUTPUT_MAX)
-        val bodyCapped = NoticeSanitizer.takeCodePoints(bodyRedacted.value, NoticeLimits.TEXT_OUTPUT_MAX)
+        val titleCapped = NoticeSanitizer.takeCodePoints(titleRedacted.text, NoticeLimits.TITLE_OUTPUT_MAX)
+        val bodyCapped = NoticeSanitizer.takeCodePoints(bodyRedacted.text, NoticeLimits.TEXT_OUTPUT_MAX)
         return NoticeView(
             packageName = post.packageName,
             appLabel = post.appLabel.ifBlank { post.packageName },
@@ -261,7 +261,7 @@ object NoticeQueryEngine {
             titleTruncated = post.titleTruncated || titleCapped.truncated,
             body = bodyCapped.value,
             truncated = post.truncated || bodyCapped.truncated,
-            textLength = NoticeSanitizer.codePointLength(bodyRedacted.value),
+            textLength = NoticeSanitizer.codePointLength(bodyRedacted.text),
             at = post.at,
             afterClear = clearedAt != null && post.at >= clearedAt,
             codeRedacted = post.codeRedacted || titleRedacted.changed || bodyRedacted.changed,
