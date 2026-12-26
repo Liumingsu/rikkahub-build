@@ -77,6 +77,7 @@ fun ColumnScope.ChatMessageActionButtons(
     onOpenActionSheet: () -> Unit,
     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
     onClearTranslation: (UIMessage) -> Unit = {},
+    onQuote: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
@@ -174,6 +175,14 @@ fun ColumnScope.ChatMessageActionButtons(
             contentColor = actionColor,
             onClick = onOpenActionSheet,
         )
+        if (onQuote != null) {
+            ChatMessageActionButton(
+                icon = HugeIcons.TextSelection,
+                contentDescription = "引用这条消息",
+                contentColor = actionColor,
+                onClick = onQuote,
+            )
+        }
 
         ChatMessageBranchSelector(
             node = node,
@@ -274,6 +283,7 @@ fun ChatMessageActionsSheet(
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onWebViewPreview: () -> Unit,
+    onQuote: (() -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     ModalBottomSheet(
@@ -285,6 +295,9 @@ fun ChatMessageActionsSheet(
             .any { it.text.isNotBlank() }
         val actions = buildList {
             add(MessageSheetAction(HugeIcons.TextSelection, stringResource(R.string.select_and_copy), onClick = onSelectAndCopy))
+            if (onQuote != null) {
+                add(MessageSheetAction(HugeIcons.TextSelection, "引用这条消息", onClick = onQuote))
+            }
             if (hasTextContent) {
                 add(MessageSheetAction(HugeIcons.WebDesign01, stringResource(R.string.render_with_webview), onClick = onWebViewPreview))
             }
