@@ -78,7 +78,7 @@ class AppLockUnlockActivity : FragmentActivity() {
                             val aiOnlyNow = AppLockStore.isLocked(this, target) &&
                                 !AppLockStore.requirePin(this, target)
                             if (aiOnlyNow) {
-                                AppLockLog.d(this, "[用户] 拒绝在解锁页用$by解锁 $target：该锁已是仅先生可解除模式，只能由模型解除")
+                                AppLockLog.d(this, "[用户] 拒绝在解锁页用${by}解锁 $target：该锁已是仅先生可解除模式，只能由模型解除")
                             } else {
                                 AppLockGuard.grantGrace(target)
                                 val label = runCatching {
@@ -86,7 +86,7 @@ class AppLockUnlockActivity : FragmentActivity() {
                                     packageManager.getApplicationLabel(info).toString()
                                 }.getOrDefault(target)
                                 // 与 AppLockGuard 的普通模式放行窗口一致：60 秒（锁保留，到期后重新拦截）。
-                                AppLockLog.d(this, "[用户] 在解锁页用$by解锁 $label（$target），放行 60 秒（锁保留）")
+                                AppLockLog.d(this, "[用户] 在解锁页用${by}解锁 $label（$target），放行 60 秒（锁保留）")
                                 launchTarget(target)
                             }
                         }
