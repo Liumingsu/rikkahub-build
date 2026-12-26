@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessageQuoteEntry
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.model.Conversation
@@ -105,8 +107,14 @@ fun ChatList(
     onJumpToMessage: (Int) -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    onQuoteMessage: ((MessageNode) -> Unit)? = null,
+    onQuoteMessages: ((List<MessageNode>) -> Unit)? = null,
+    onQuoteEntryClick: ((UIMessageQuoteEntry) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
     onConversationSystemPromptChange: ((String?) -> Unit)? = null,
+    onBatchCopy: ((List<MessageNode>) -> Unit)? = null,
+    onBatchFavorite: ((List<MessageNode>) -> Unit)? = null,
+    onBatchDelete: ((List<MessageNode>) -> Unit)? = null,
 ) {
     val previewProgress = rememberPreviewSwipeProgress(previewMode)
     val scope = rememberCoroutineScope()
@@ -169,8 +177,14 @@ fun ChatList(
                 onTranslateReasoning = onTranslateReasoning,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
+                onQuoteMessage = onQuoteMessage,
+                onQuoteMessages = onQuoteMessages,
+                onQuoteEntryClick = onQuoteEntryClick,
                 onToggleFavorite = onToggleFavorite,
                 onConversationSystemPromptChange = onConversationSystemPromptChange,
+                onBatchCopy = onBatchCopy,
+                onBatchFavorite = onBatchFavorite,
+                onBatchDelete = onBatchDelete,
                 selectionState = selectionState,
             )
         }
@@ -243,8 +257,14 @@ private fun ChatListNormal(
     onTranslateReasoning: ((UIMessage, java.util.Locale) -> Unit)? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    onQuoteMessage: ((MessageNode) -> Unit)? = null,
+    onQuoteMessages: ((List<MessageNode>) -> Unit)? = null,
+    onQuoteEntryClick: ((UIMessageQuoteEntry) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
     onConversationSystemPromptChange: ((String?) -> Unit)? = null,
+    onBatchCopy: ((List<MessageNode>) -> Unit)? = null,
+    onBatchFavorite: ((List<MessageNode>) -> Unit)? = null,
+    onBatchDelete: ((List<MessageNode>) -> Unit)? = null,
     selectionState: ChatSelectionState,
 ) {
     val scope = rememberCoroutineScope()
@@ -284,6 +304,7 @@ private fun ChatListNormal(
 
     // 聊天选择
     val selectedItems = selectionState.selectedItems
+    val orderedIds = conversation.messageNodes.map { it.id }
     var showExportSheet by remember { mutableStateOf(false) }
 
     // 自动跟随键盘滚动
@@ -370,16 +391,13 @@ private fun ChatListNormal(
                     ListSelectableItem(
                         key = node.id,
                         onSelectChange = {
-                            if (!selectedItems.contains(node.id)) {
-                                selectedItems.add(node.id)
-                            } else {
-                                selectedItems.remove(node.id)
-                            }
+                            selectionState.toggleRange(node.id, orderedIds)
                         },
                         selectedKeys = selectedItems,
                         enabled = selectionState.selecting,
                     ) {
-                        ChatMessage(
+                        Box {
+                            ChatMessage(
                             node = node,
                             model = node.currentMessage.modelId?.let(modelById::get)
                                 ?: node.currentMessage.snapshotModel(),
@@ -416,8 +434,21 @@ private fun ChatListNormal(
                             onTranslateReasoning = onTranslateReasoning,
                             onToolApproval = onToolApproval,
                             onToolAnswer = onToolAnswer,
+                            onQuote = onQuoteMessage?.let { callback -> { callback(node) } },
+                            onQuoteEntryClick = onQuoteEntryClick,
                             lastMessage = index == lastMessageIndex,
                         )
+                            // 多选态用透明遮罩接管整条气泡点击：点任意消息 = 选它或从锚点区间连选
+                            if (selectionState.selecting) {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .clickable {
+                                            selectionState.toggleRange(node.id, orderedIds)
+                                        }
+                                )
+                            }
+                        }
                     }
                     // 加载行放在最后一条消息的 item 里，置顶补的空白才会在它下面，而不是把它挤到输入框上面
                     if (loading && index == lastMessageIndex) {
@@ -472,13 +503,42 @@ private fun ChatListNormal(
             )
 
             // 完成选择
+            val collectSelectedNodes = {
+                conversation.messageNodes.filter { it.id in selectionState.orderedSelection(orderedIds) }
+            }
             ChatSelectionToolbar(
                 state = selectionState,
-                allIds = conversation.messageNodes.map { it.id },
+                allIds = orderedIds,
                 onConfirm = {
                     selectionState.selecting = false
                     if (conversation.messageNodes.any { it.id in selectedItems }) {
                         showExportSheet = true
+                    }
+                },
+                onQuote = onQuoteMessages?.let { callback ->
+                    {
+                        val nodes = conversation.messageNodes.filter {
+                            it.id in selectionState.orderedSelection(orderedIds)
+                        }
+                        if (nodes.isNotEmpty()) callback(nodes)
+                    }
+                },
+                onCopy = onBatchCopy?.let { callback ->
+                    {
+                        val nodes = collectSelectedNodes()
+                        if (nodes.isNotEmpty()) callback(nodes)
+                    }
+                },
+                onFavorite = onBatchFavorite?.let { callback ->
+                    {
+                        val nodes = collectSelectedNodes()
+                        if (nodes.isNotEmpty()) callback(nodes)
+                    }
+                },
+                onDelete = onBatchDelete?.let { callback ->
+                    {
+                        val nodes = collectSelectedNodes()
+                        if (nodes.isNotEmpty()) callback(nodes)
                     }
                 },
                 modifier = Modifier
