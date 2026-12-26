@@ -55,6 +55,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.UIMessageQuoteEntry
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
@@ -63,6 +64,7 @@ import me.rerere.rikkahub.data.datastore.getSelectedASRProvider
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.service.BackgroundShellStatus
 import me.rerere.rikkahub.service.ChatError
@@ -87,6 +89,7 @@ import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.navigateToChatPage
+import me.rerere.rikkahub.utils.writeClipboardText
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -289,6 +292,7 @@ private fun ChatPageContent(
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
+    val pageContext = LocalContext.current
     val workspaceRepository: WorkspaceRepository = koinInject()
     val sessionActivity by vm.sessionActivity.collectAsStateWithLifecycle()
     val requestContexts by vm.requestContexts.collectAsStateWithLifecycle()
@@ -296,6 +300,89 @@ private fun ChatPageContent(
 
     var previewMode by rememberSaveable { mutableStateOf(false) }
     val selectionState = rememberChatSelectionState()
+
+    // 引用：把选中的气泡（或多选区间）做成带快照的引用卡，放进输入区预览；发送时随消息写入消息体
+    fun applyQuote(nodes: List<MessageNode>) {
+        val quote = buildQuoteFromNodes(
+            conversation = conversation,
+            nodes = nodes,
+            userName = setting.displaySetting.userNickname,
+            assistantName = assistant.name,
+        )
+        if (quote == null) {
+            toaster.show("没有可引用的消息", type = ToastType.Warning)
+            return
+        }
+        inputState.editingMessage = null
+        inputState.quote = quote
+        selectionState.cancel()
+        toaster.show(
+            if (quote.entries.size == 1) "已引用 1 条消息，可继续输入后发送"
+            else "已引用 ${quote.entries.size} 条消息，可继续输入后发送"
+        )
+    }
+
+    // 引用卡跳转：精确定位回原会话原节点原消息；原会话/节点/消息变化时留在原地并提示快照仍可读
+    fun handleQuoteEntryClick(entry: UIMessageQuoteEntry) {
+        scope.launch {
+            when (val result = vm.resolveQuoteJump(entry)) {
+                is QuoteJumpResult.Jump -> {
+                    if (result.conversationId == conversation.id) {
+                        previewMode = false
+                        val index = conversation.messageNodes.indexOfFirst { it.id == result.nodeId }
+                        if (index >= 0) {
+                            chatListState.requestScrollToItem(index)
+                            toaster.show("已回到原消息")
+                        } else {
+                            toaster.show("原节点已删除，仅显示引用快照", type = ToastType.Warning)
+                        }
+                    } else {
+                        navigateToChatPage(
+                            navigator = navController,
+                            chatId = result.conversationId,
+                            nodeId = result.nodeId,
+                        )
+                    }
+                }
+                is QuoteJumpResult.Unavailable -> {
+                    toaster.show(result.reason, type = ToastType.Warning)
+                }
+            }
+        }
+    }
+
+    // 多选批量操作：复制、收藏、删除。选中集合始终按会话消息顺序传给 VM，和导出/引用保持一致。
+    var pendingBatchDelete by remember { mutableStateOf<List<MessageNode>>(emptyList()) }
+
+    fun copySelectedMessages(nodes: List<MessageNode>) {
+        val text = nodes.joinToString(separator = "\n\n") { it.currentMessage.toText() }
+        if (text.isBlank()) {
+            toaster.show("所选消息没有可复制的文本", type = ToastType.Warning)
+            return
+        }
+        pageContext.writeClipboardText(text)
+        toaster.show("已复制 ${nodes.size} 条消息")
+        selectionState.cancel()
+    }
+
+    fun favoriteSelectedMessages(nodes: List<MessageNode>) {
+        scope.launch {
+            val added = vm.favoriteMessages(nodes)
+            toaster.show(
+                if (added == 0) "所选消息均已收藏" else "已收藏 $added 条消息"
+            )
+            selectionState.cancel()
+        }
+    }
+
+    fun requestDeleteSelectedMessages(nodes: List<MessageNode>) {
+        if (loadingJob != null) {
+            vm.showDeleteBlockedWhileGeneratingError()
+            return
+        }
+        pendingBatchDelete = nodes
+    }
+
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val hazeState = rememberHazeState()
     // 整页共用一条流光动画，气泡只消费进度值，不再各自启动无限动画
@@ -598,7 +685,10 @@ private fun ChatPageContent(
                             )
                         } else {
                             chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
-                            vm.handleMessageSend(inputState.getContents())
+                            vm.handleMessageSend(
+                                content = inputState.getContents(),
+                                quote = inputState.quote,
+                            )
                         }
                         inputState.clearInput()
                     },
@@ -610,7 +700,11 @@ private fun ChatPageContent(
                             )
                         } else {
                             chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
-                            vm.handleMessageSend(content = inputState.getContents(), answer = false)
+                            vm.handleMessageSend(
+                                content = inputState.getContents(),
+                                answer = false,
+                                quote = inputState.quote,
+                            )
                         }
                         inputState.clearInput()
                     },
@@ -699,12 +793,18 @@ private fun ChatPageContent(
                 onToolAnswer = { toolCallId, answer ->
                     vm.handleToolAnswer(toolCallId, answer)
                 },
+                onQuoteMessage = { node -> applyQuote(listOf(node)) },
+                onQuoteMessages = { nodes -> applyQuote(nodes) },
+                onQuoteEntryClick = { entry -> handleQuoteEntryClick(entry) },
                 onToggleFavorite = { node ->
                     vm.toggleMessageFavorite(node)
                 },
                 onConversationSystemPromptChange = { newPrompt ->
                     vm.updateConversationSystemPrompt(newPrompt)
                 },
+                onBatchCopy = { nodes -> copySelectedMessages(nodes) },
+                onBatchFavorite = { nodes -> favoriteSelectedMessages(nodes) },
+                onBatchDelete = { nodes -> requestDeleteSelectedMessages(nodes) },
             )
             }
         }
@@ -830,6 +930,29 @@ private fun ChatPageContent(
             },
             onDismiss = { showDeleteConfirm = false },
             text = { Text(stringResource(R.string.chat_page_delete_conversation_confirm)) },
+        )
+
+        RikkaConfirmDialog(
+            show = pendingBatchDelete.isNotEmpty(),
+            title = "删除所选消息",
+            confirmText = stringResource(R.string.delete),
+            dismissText = stringResource(R.string.cancel),
+            onConfirm = {
+                if (loadingJob != null) {
+                    pendingBatchDelete = emptyList()
+                    vm.showDeleteBlockedWhileGeneratingError()
+                } else {
+                    val nodes = pendingBatchDelete
+                    pendingBatchDelete = emptyList()
+                    vm.deleteMessages(nodes)
+                    selectionState.cancel()
+                    toaster.show("已删除 ${nodes.size} 条消息")
+                }
+            },
+            onDismiss = { pendingBatchDelete = emptyList() },
+            text = {
+                Text("将删除选中的 ${pendingBatchDelete.size} 条消息（含各自的回答分支），删除后不可恢复。")
+            },
         )
 
         if (showFilesSheet) {
