@@ -7,12 +7,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.UIMessageQuote
 import kotlin.uuid.Uuid
 
 class ChatInputState {
     val textContent = TextFieldState()
     var messageContent by mutableStateOf(listOf<UIMessagePart>())
     var editingMessage by mutableStateOf<Uuid?>(null)
+
+    /** 待随下一条消息发送的引用快照；编辑旧消息时不生效，发送/清空输入后清掉。 */
+    var quote by mutableStateOf<UIMessageQuote?>(null)
 
     /** 编辑中的消息允许改思考内容时不为 null，见 [setContents] */
     var editingReasoning by mutableStateOf<TextFieldState?>(null)
@@ -27,6 +31,7 @@ class ChatInputState {
         editingReasoning = null
         editingParts = null
         editingAttachmentUrls = emptySet()
+        quote = null
     }
 
     fun isEditing() = editingMessage != null
@@ -59,6 +64,8 @@ class ChatInputState {
         messageContent = contents.filter { it !is UIMessagePart.Text && (reasoning == null || it !is UIMessagePart.Reasoning) }
         editingParts = contents
         editingAttachmentUrls = contents.mapNotNull { it.attachmentUrlOrNull() }.toSet()
+        // 编辑旧消息只改原文；引用仅随新消息发送
+        quote = null
     }
 
     fun getContents(): List<UIMessagePart> {
@@ -108,11 +115,19 @@ class ChatInputState {
             }
             return if (text.isBlank()) messageContent else listOf(UIMessagePart.Text(text)) + messageContent
         }
-        return if (text.isBlank()) messageContent else listOf(UIMessagePart.Text(text)) + messageContent
+        val activeQuote = if (isEditing()) null else quote
+        return when {
+            text.isNotBlank() -> listOf(UIMessagePart.Text(text)) + messageContent
+            // 只引用不写字也允许发送：给模型一个明确请求，避免空消息被 ChatService 丢掉
+            activeQuote != null && messageContent.isEmpty() ->
+                listOf(UIMessagePart.Text("请结合以上引用内容回答。"))
+            else -> messageContent
+        }
     }
 
     fun isEmpty(): Boolean {
-        return textContent.text.isBlank() && messageContent.isEmpty()
+        val activeQuote = if (isEditing()) null else quote
+        return textContent.text.isBlank() && messageContent.isEmpty() && activeQuote == null
     }
 
     fun addImages(uris: List<Uri>) {
