@@ -420,8 +420,10 @@ class ChatRequestFactory(
             workspaceCwd = turn.workspaceCwd,
             onLorebookDecisions = { decisions -> lorebookDecisions.addAll(decisions) },
         ).expandNotices()
+        // 引用快照只在请求副本里注入，不改写会话消息；放在变换器之后保证按最终用户文本拼接
+        val quotedMessages = transformedMessages.map { it.withQuotePrompt() }
         // 把紧贴最后一条真实 user 的当轮时间/状态/在听消息挪到末尾；历史里的旧注入保持原位
-        val (stableMessages, ambientSections) = extractLastTurnAmbient(transformedMessages)
+        val (stableMessages, ambientSections) = extractLastTurnAmbient(quotedMessages)
         val conversationMessages = if (turn.archiveHandoff.isEmpty()) {
             stableMessages
         } else {
