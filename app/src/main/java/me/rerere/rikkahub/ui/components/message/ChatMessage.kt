@@ -65,6 +65,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 import me.rerere.ai.ui.UIMessagePart
@@ -85,6 +86,8 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.replaceRegexes
+import me.rerere.rikkahub.data.usage.TurnModelRefs
+import me.rerere.rikkahub.ui.components.turnreceipt.TurnReceiptMessageSection
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.SelectableContent
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
@@ -106,6 +109,8 @@ import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalWorkspaceId
 import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.ResolvedMaterial
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.openUrl
@@ -116,6 +121,7 @@ import me.rerere.ui.webview.WebViewContentCache
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 
 /** 主聊天区「浅色浮层文字」：只作用于直接画在聊天背景上的文字与图标，卡片和弹层内部保持主题色 */
 internal val LocalChatOverlayText = compositionLocalOf { false }
@@ -150,6 +156,8 @@ fun ChatMessage(
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onQuote: (() -> Unit)? = null,
     onQuoteEntryClick: ((UIMessageQuoteEntry) -> Unit)? = null,
+    conversationId: String? = null,
+    turnReceiptModelsByConfigId: Map<Uuid, Pair<ProviderSetting, Model>> = emptyMap(),
 ) {
     val message = node.messages[node.selectIndex]
     if (message.isContextCheckpoint) {
@@ -289,6 +297,18 @@ fun ChatMessage(
                         ChatMessageNerdLine(message = message, model = model)
                     }
 
+                    if (message.role == MessageRole.ASSISTANT &&
+                        !message.isContextCheckpoint &&
+                        conversationId != null
+                    ) {
+                        TurnReceiptMessageSection(
+                            conversationId = conversationId,
+                            message = message,
+                            store = koinInject(),
+                            modelsByConfigId = turnReceiptModelsByConfigId,
+                        )
+                    }
+
                     val showActions = if (hasText) {
                         actionsExpanded && !(lastMessage && loading)
                     } else {
@@ -399,6 +419,7 @@ private fun MessagePartsBlock(
     val hapticFeedback = LocalHapticFeedback.current
     val settings = LocalSettings.current
     val displaySetting = settings.displaySetting
+    val material = rememberMaterialPolicy(displaySetting)
     val darkMode = LocalDarkMode.current
     val hasBackdrop = LocalChatBackdrop.current
     // 深色聊天表面：深色主题，或浅色主题下开启「浅色浮层文字」的底图聊天区（底图按暗图处理）。
@@ -528,6 +549,7 @@ private fun MessagePartsBlock(
                                     ChatMessageBubble(
                                         role = role,
                                         color = userBubbleColor.copy(alpha = userBubbleAlpha),
+                                        material = material,
                                         onClick = { onMessageClick?.invoke() },
                                         modifier = Modifier.animateContentSize(),
                                         preferredContentColor = userBubblePreferredTextColor,
@@ -566,6 +588,8 @@ private fun MessagePartsBlock(
                                                 ChatMessageBubble(
                                                     role = role,
                                                     color = assistantBubbleColor.copy(alpha = assistantBubbleAlpha),
+                                                    material = material,
+                                                    streaming = streamingText,
                                                     onClick = { onMessageClick?.invoke() },
                                                     modifier = Modifier.animateContentSize(),
                                                     preferredContentColor = assistantBubblePreferredTextColor,
@@ -759,18 +783,17 @@ private fun contrastRatio(first: Color, second: Color): Float {
 
 /**
  * 气泡正文颜色：按气泡实际底色的亮度决定文字色，不依赖主题对半透明副本推导出的 contentColor。
- * 半透明 tint 先合成到估算背景上；聊天背景有底图时 LiquidGlass 会把 tint alpha 收进
- * 0.30..0.75，这里按同样的范围估算；有底图且开启「浅色浮层文字」时背景按深色照片估算。
+ * [effectiveTint] 是 LiquidGlass 实际用来铺底的遮罩色（已完成纯色 / 实时模糊的不透明度收敛），
+ * 这里只负责把它合成到估算背景上；有底图且开启「浅色浮层文字」时背景按深色照片估算。
  * 默认气泡带入与底色配套的偏好文字色（深色玻璃为浅色文字），只有对比度不足 4.5:1 时才回退；
  * 自定义气泡不指定偏好，直接在近白与近黑之间选对比度更高的一种。
  */
 @Composable
-private fun rememberBubbleContentColor(bubbleColor: Color, preferredContentColor: Color?): Color {
+private fun rememberBubbleContentColor(effectiveTint: Color, preferredContentColor: Color?): Color {
     val hasBackdrop = LocalChatBackdrop.current
     val overlayText = LocalChatOverlayText.current
     val surfaceColor = MaterialTheme.colorScheme.surface
-    return remember(bubbleColor, hasBackdrop, overlayText, surfaceColor, preferredContentColor) {
-        val effectiveTint = bubbleFillColor(bubbleColor, hasBackdrop)
+    return remember(effectiveTint, hasBackdrop, overlayText, surfaceColor, preferredContentColor) {
         // 有底图且开启浅色浮层文字时，聊天背景按深色照片估算
         val backdropColor = if (hasBackdrop && overlayText) Color.Black else surfaceColor
         val baseColor = effectiveTint.compositeOver(backdropColor)
@@ -791,21 +814,43 @@ private fun rememberBubbleContentColor(bubbleColor: Color, preferredContentColor
 private fun ChatMessageBubble(
     role: MessageRole,
     color: Color,
+    material: ResolvedMaterial,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     preferredContentColor: Color? = null,
+    /** 正在流式生成的文字气泡暂不启用实时模糊，避免逐字刷新时整层重算；读完自动恢复。 */
+    streaming: Boolean = false,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressProgress by animatePressProgress(interactionSource)
     val corner = lerp(BubbleCorner, BubblePressedCorner, pressProgress)
     val shape = RoundedCornerShape(corner)
-    val contentColor = rememberBubbleContentColor(color, preferredContentColor)
+    val hasBackdrop = LocalChatBackdrop.current
+    // 流式生成的文字气泡、未开气泡实时模糊、被降档或没有底图来源时都不挂 Haze 层。
+    val bubbleBlurActive = !streaming &&
+        material.bubbleRealtime &&
+        hasBackdrop &&
+        LocalChatBubbleHaze.current != null
+    // 气泡文字色、底色透明度与背景模糊共用同一份实际状态，避免没真正挂 Haze 时也套用实时档的透明范围。
+    val effectiveFill = bubbleFillColor(
+        tint = color,
+        hasBackdrop = hasBackdrop,
+        solid = material.solidInterfaces,
+        realtimeBlur = bubbleBlurActive,
+    )
+    val contentColor = rememberBubbleContentColor(effectiveFill, preferredContentColor)
     // 浅色主题的深色玻璃气泡也使用深色系的细边与流光，避免亮边过重
-    val darkChatSurface = LocalDarkMode.current || (LocalChatBackdrop.current && LocalChatOverlayText.current)
+    val darkChatSurface = LocalDarkMode.current || (hasBackdrop && LocalChatOverlayText.current)
     Box(
         modifier = modifier
-            .liquidGlassBubble(bubbleShape = shape, tint = color, dark = darkChatSurface)
+            .liquidGlassBubble(
+                bubbleShape = shape,
+                tint = color,
+                dark = darkChatSurface,
+                material = material,
+                blurActive = bubbleBlurActive,
+            )
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interactionSource, indication = ripple(), onClick = onClick)
