@@ -470,12 +470,9 @@ class VoiceCallRuntime private constructor(private val context: Context) {
             transform = { it.copy(missedNotificationAttempted = true) },
         )
         if (notificationClaim != null) {
-            val posted: Boolean
-            val result: String
-            try {
+            val notificationOutcome: Pair<Boolean, String> = try {
                 if (!canPostMissedCallNotifications()) {
-                    posted = false
-                    result = "skipped_notifications_unavailable"
+                    false to "skipped_notifications_unavailable"
                 } else {
                     val manager = NotificationManagerCompat.from(context)
                     manager.notify(
@@ -483,18 +480,17 @@ class VoiceCallRuntime private constructor(private val context: Context) {
                         record.callId.hashCode(),
                         buildMissedCallNotification(record),
                     )
-                    posted = true
-                    result = "posted"
+                    true to "posted"
                 }
             } catch (e: SecurityException) {
                 Log.w(TAG, "未接来电通知被系统拒绝", e)
-                posted = false
-                result = "failed_permission:${e.javaClass.simpleName}"
+                false to "failed_permission:${e.javaClass.simpleName}"
             } catch (e: Exception) {
                 Log.w(TAG, "未接来电通知发送失败", e)
-                posted = false
-                result = "failed:${e.javaClass.simpleName}"
+                false to "failed:${e.javaClass.simpleName}"
             }
+            val posted = notificationOutcome.first
+            val result = notificationOutcome.second
             ledger.mutate(record.callId) {
                 it.copy(missedNotificationPosted = posted, missedNotificationResult = result)
             }
