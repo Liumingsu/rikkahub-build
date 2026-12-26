@@ -31,10 +31,6 @@ android {
         targetSdk = 37
         versionCode = buildVersionCode
         versionName = buildVersionName
-        buildConfigField("String", "CORNER_TOKEN", "\"" + (System.getenv("CORNER_TOKEN") ?: "") + "\"")
-        buildConfigField("String", "BILITUBE_MCP_TOKEN", "\"" + (System.getenv("BILITUBE_MCP_TOKEN") ?: "") + "\"")
-        buildConfigField("String", "MEMORY_CLOUD_URL", "\"" + (System.getenv("MEMORY_CLOUD_URL") ?: "") + "\"")
-        buildConfigField("String", "MEMORY_CLOUD_TOKEN", "\"" + (System.getenv("MEMORY_CLOUD_TOKEN") ?: "") + "\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -207,6 +203,8 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 
 dependencies {
     implementation(libs.quickjs)
+    // #209 往昔离线语义检索：本地 bge-small-zh ONNX 推理（模型为可选下载包，见 data/embedding/ArchiveEmbeddingPack.kt）
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.runtime.ktx)
