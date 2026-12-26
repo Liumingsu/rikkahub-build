@@ -59,7 +59,10 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
+import me.rerere.rikkahub.data.localmemory.LocalMemoryInjection
+import me.rerere.rikkahub.data.memory.MemoryInjectionRuntime
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.usage.TurnReceiptRecorder
 import me.rerere.rikkahub.data.voice.VoiceModeRuntime
 import java.security.MessageDigest
 import kotlin.time.Clock
@@ -92,6 +95,8 @@ class ChatTurnContext(
     val cloudMemoryBlock: String? = null,
     /** 新窗第一轮：从往昔带过来的最近几轮对话（内部消息，只进请求不进对话记录） */
     val archiveHandoff: List<UIMessage> = emptyList(),
+    /** 本轮本机长期记忆注入块；自动回忆开关关闭/非正常用户轮次/无命中时为 null */
+    val localMemoryBlock: String? = null,
 )
 
 /** 把会话变成发给模型的请求：系统提示词、上下文裁剪、输入输出转换都在这里 */
@@ -102,6 +107,7 @@ class ChatRequestFactory(
     private val chatToolFactory: ChatToolFactory,
     templateTransformer: TemplateTransformer,
     workspaceRepository: WorkspaceRepository,
+    private val turnReceiptRecorder: TurnReceiptRecorder? = null,
 ) {
     private val _requestContexts = MutableStateFlow<Map<Uuid, ChatRequestSnapshot>>(emptyMap())
 
@@ -149,8 +155,17 @@ class ChatRequestFactory(
             conversationId = conversation.id,
             workspaceCwd = conversation.workspaceCwd,
         )
-        val cloudActive = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
-        val cloudMemoryBlock: String? = if (cloudActive) {
+        // #217 × #220：当前会话若在「隐私室」标为私密，不自动向云端请求记忆（避免把私密会话的 query 发出去）；
+        // 与本地长期记忆的隐私门槛同口径（conversation.id.toString()）；主动工具 memory_search 不受影响。
+        val privateConversation = runCatching {
+            conversation.id.toString() in PrivacyStore.load(context).privateChatIds
+        }.getOrDefault(false)
+        val cloudActive = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured() && !privateConversation
+        /** 本轮云端记忆为何没走本地预算器（null = 正常拿到原文块，或本轮不适用 / 本来就没启用）。 */
+        var cloudMemoryFallbackReason: String? = null
+        // #220：云端召回仍走原路径（k/recent/candidates、10s 超时、失败静默回退），只把拿到的 block 交给本地预算器
+        // 做「固定类型顺序 + 分层预算 + 摘要优先 + 必带不截断」；超时/失败/空块仍返回原 CLOUD_MEMORY_FALLBACK 文案。
+        val rawCloudMemoryBlock: String? = if (cloudActive) {
             val query = if (autoRecallAllowed) autoRecallQuery(conversation) else null
             val lastNode = conversation.messageNodes.lastOrNull()
             val lastMessage = lastNode?.messages?.getOrNull(lastNode.selectIndex)
@@ -158,27 +173,90 @@ class ChatRequestFactory(
                 lastMessage?.role == MessageRole.USER && lastMessage.isNoticeOnly
             if (query == null && !noticeTurn) {
                 Log.i(TAG, "cloud memory skipped: no normal user turn")
+                runCatching {
+                    MemoryInjectionRuntime.recordSkipped(
+                        context,
+                        "本轮不是普通用户轮次（工具续轮 / 仅通知 / 重生成等），未请求云端记忆",
+                    )
+                }.onFailure { Log.w(TAG, "record memory skipped trace failed", it) }
                 null
             } else {
                 try {
-                    withTimeoutOrNull(10_000) {
+                    val fetched = withTimeoutOrNull(10_000) {
                         if (noticeTurn) {
                             // 独处/心跳这类没有用户输入的轮：给最近发生的 + 刚捞到的素材
                             MemoryCloudClient.context(q = "", k = 0, recent = 4, candidates = 6)
                         } else {
                             MemoryCloudClient.context(q = query.orEmpty(), k = 6, recent = 3, candidates = 3)
                         }
-                    }?.takeIf { it.isNotBlank() } ?: CLOUD_MEMORY_FALLBACK
+                    }
+                    when {
+                        fetched == null -> {
+                            cloudMemoryFallbackReason = "云端记忆请求超时（10 秒），沿用原回退文案；聊天照常发出"
+                            null
+                        }
+                        fetched.isBlank() -> {
+                            cloudMemoryFallbackReason = "云端返回空记忆块，沿用原回退文案；聊天照常发出"
+                            null
+                        }
+                        else -> fetched
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "cloud memory context failed", e)
-                    CLOUD_MEMORY_FALLBACK
+                    cloudMemoryFallbackReason = "云端记忆请求失败（${e.javaClass.simpleName}），沿用原回退文案；聊天照常发出"
+                    null
                 }
             }
         } else {
+            if (privateConversation) {
+                runCatching {
+                    MemoryInjectionRuntime.recordSkipped(
+                        context,
+                        "当前会话已标为私密（隐私室），默认不自动注入云端记忆；需要时可用 memory_search 按需取回",
+                    )
+                }.onFailure { Log.w(TAG, "record memory privacy skipped trace failed", it) }
+            } else if (!settings.cloudMemoryEnabled) {
+                runCatching { MemoryInjectionRuntime.recordDisabled(context, "设置里「聊天使用云端记忆」总开关已关闭") }
+                    .onFailure { Log.w(TAG, "record memory disabled trace failed", it) }
+            } else {
+                runCatching { MemoryInjectionRuntime.recordDisabled(context, "云端记忆地址或口令未配置（BuildConfig）") }
+                    .onFailure { Log.w(TAG, "record memory disabled trace failed", it) }
+            }
             null
         }
+        val cloudMemoryBlock: String? = when {
+            cloudMemoryFallbackReason != null -> {
+                val reason = cloudMemoryFallbackReason.orEmpty()
+                runCatching { MemoryInjectionRuntime.recordFallback(context, reason) }
+                    .onFailure { Log.w(TAG, "record memory fallback trace failed", it) }
+                CLOUD_MEMORY_FALLBACK
+            }
+            rawCloudMemoryBlock != null -> try {
+                // 本地预算器异常不影响聊天：退回云端原文透传（旧行为）
+                MemoryInjectionRuntime.planAndRecord(context, rawCloudMemoryBlock).block
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "cloud memory injection planner failed; pass raw cloud block", e)
+                rawCloudMemoryBlock
+            }
+            else -> null
+        }
+        val localMemoryBlock: String? = if (autoRecallAllowed) {
+            val localQuery = autoRecallQuery(conversation)
+            if (localQuery != null) {
+                withTimeoutOrNull(2_500) {
+                    LocalMemoryInjection.buildBlock(
+                        context = context,
+                        assistantId = assistant.id.toString(),
+                        conversationId = conversation.id.toString(),
+                        query = localQuery,
+                    )
+                }?.takeIf { it.isNotBlank() }
+            } else null
+        } else null
         // 新窗开头几轮：把往昔里最近一段对话的最后几轮原样带进请求，接上之前的语气和内容
         val ownMessageCount = conversation.currentMessages.count {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) && !it.isNoticeOnly
@@ -202,6 +280,7 @@ class ChatRequestFactory(
             tools = tools,
             cloudMemoryBlock = cloudMemoryBlock,
             archiveHandoff = archiveHandoff,
+            localMemoryBlock = localMemoryBlock,
         )
     }
 
@@ -246,6 +325,13 @@ class ChatRequestFactory(
                         .onGenerationFinish(outputTransformers, context, turn.model, turn.assistant, turn.settings)
                 }
                 recordRequestUsage(turn.conversationId, finished.lastUsage ?: finished.usage)
+                runCatching {
+                    turnReceiptRecorder?.onStepFinished(
+                        conversationId = turn.conversationId.toString(),
+                        message = finished,
+                        usedStreaming = turn.assistant.streamOutput,
+                    )
+                }
                 return finished
             }
 
@@ -370,6 +456,9 @@ class ChatRequestFactory(
                 if (block != CLOUD_MEMORY_FALLBACK) {
                     add(ChatContextSection("记忆使用说明", MEMORY_USAGE_HINT))
                 }
+            }
+            turn.localMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
+                add(ChatContextSection("本机历史资料", block))
             }
             VoiceModeRuntime.promptFor(turn.conversationId)?.takeIf { it.isNotBlank() }?.let { prompt ->
                 add(ChatContextSection("语音模式提示", prompt))
