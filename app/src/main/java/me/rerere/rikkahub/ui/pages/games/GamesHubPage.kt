@@ -121,7 +121,12 @@ import me.rerere.rikkahub.data.game.AntiAddictionStatus
 import me.rerere.rikkahub.data.game.GameAccountState
 import me.rerere.rikkahub.data.game.GameAccountStore
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.LocalMaterialPhotoBackdrop
+import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 
 /** 游戏网格里的一项。 */
 private data class GameEntry(
@@ -167,6 +172,7 @@ private fun resolveGamesDark(themeMode: String, systemDark: Boolean): Boolean = 
 fun GamesHubPage() {
     val nav = LocalNavController.current
     val context = LocalContext.current
+    val settings by rememberUserSettingsState()
     val scope = rememberCoroutineScope()
     // 页面自己的深浅偏好优先；选「跟随系统」时才看全局主题
     val systemDark = LocalDarkMode.current
@@ -304,6 +310,7 @@ fun GamesHubPage() {
     // 编辑时用草稿解析皮肤：切换选项后整页与预览立即变成所选深浅；取消 / 保存失败时 shown 回到 saved，皮肤随之还原
     val dark = resolveGamesDark(shown.themeMode, systemDark)
     val skin = remember(dark) { gamesHubSkin(dark) }
+    val customPhotoBackdrop = !shown.backgroundPath.isNullOrBlank()
 
     // 游戏页可单独切深/浅：状态栏、导航栏图标跟着当前皮肤走，退出本页时恢复进入前的样子（与首页同一做法）
     DisposableEffect(activity, view) {
@@ -324,7 +331,11 @@ fun GamesHubPage() {
         controller.isAppearanceLightNavigationBars = !dark
     }
 
-    CompositionLocalProvider(LocalGamesEdgeFlow provides edgeFlow) {
+    CompositionLocalProvider(
+        LocalGamesEdgeFlow provides edgeFlow,
+        LocalMaterialPhotoBackdrop provides customPhotoBackdrop,
+    ) {
+        MaterialPolicyProvider(settings.displaySetting) {
         Box(modifier = Modifier.fillMaxSize()) {
             GamesHubBackdrop(
                 prefs = shown,
@@ -435,6 +446,7 @@ fun GamesHubPage() {
                 }
             }
         }
+    }
     }
 
     if (dialogMessage.isNotBlank()) {
@@ -1244,6 +1256,7 @@ private fun GamesPreviewCard(
     skin: GamesHubSkin,
 ) {
     val previewHaze = rememberHazeState()
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
     val shape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
@@ -1255,7 +1268,7 @@ private fun GamesPreviewCard(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .hazeSource(previewHaze),
+                .then(if (material.pageRealtime) Modifier.hazeSource(previewHaze) else Modifier),
         ) {
             GamesBackdropArtwork(prefs = draft, skin = skin)
         }
