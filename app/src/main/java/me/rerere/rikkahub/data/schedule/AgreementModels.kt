@@ -139,17 +139,17 @@ object AgreementSchedule {
                 var c = date.atTime(time)
                 // 最多找两天；时区/夏令时极端情况多给几天余量。
                 var guard = 0
-                while ((c.toInstant(zone).toEpochMilli() <= afterMs || c.isBefore(start)) && guard < 8) {
+                while ((c.atZone(zone).toInstant().toEpochMilli() <= afterMs || c.isBefore(start)) && guard < 8) {
                     date = date.plusDays(1)
                     c = date.atTime(time)
                     guard++
                 }
-                c.toInstant(zone).toEpochMilli()
+                c.atZone(zone).toInstant().toEpochMilli()
             }
 
             AgreementRepeat.INTERVAL -> {
                 val interval = rule.intervalMinutes.coerceAtLeast(1).toLong() * 60_000L
-                val anchor = start.toInstant(zone).toEpochMilli()
+                val anchor = start.atZone(zone).toInstant().toEpochMilli()
                 if (anchor > afterMs) {
                     anchor
                 } else {
