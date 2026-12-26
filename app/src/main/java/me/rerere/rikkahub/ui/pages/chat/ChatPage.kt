@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,6 +29,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -43,6 +45,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.components.RikkaConfirmDialog
 import me.rerere.ui.toast.ToastType
@@ -66,6 +71,8 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.voice.VoiceCallOutcome
+import me.rerere.rikkahub.data.voice.VoiceCallRuntime
 import me.rerere.rikkahub.service.BackgroundShellStatus
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.SessionActivity
@@ -82,6 +89,9 @@ import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.rememberModelListState
 import me.rerere.rikkahub.ui.components.message.LocalChatBackdrop
 import me.rerere.rikkahub.ui.components.message.LocalChatBubbleEdgeFlow
+import me.rerere.rikkahub.ui.components.message.LocalChatBubbleHaze
+import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.screen.ScreenTogetherDialog
@@ -156,8 +166,28 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         }
     }
 
-    val startVoiceMode = rememberVoiceModeStarter(vm, setting) { line ->
-        vm.setVoiceLine(line)
+    // 主动语音来电（#128）：接听/取消接听后的语音启动结果回写给运行时，启动失败要如实记为 FAILED。
+    // 只认「本次接听」触发的启动尝试（记录 callId），避免其它语音启动尝试的失败误伤正在 CONNECTING 的来电。
+    val voiceCallRuntime = remember { VoiceCallRuntime.get(LocalContext.current.applicationContext) }
+    val answeredCallAttempt = remember { mutableStateOf<String?>(null) }
+    val startVoiceMode = rememberVoiceModeStarter(
+        vm = vm,
+        settings = setting,
+        onSentence = { line -> vm.setVoiceLine(line) },
+        onStartOutcome = { started, reasonCode ->
+            val attemptedCallId = answeredCallAttempt.value
+            answeredCallAttempt.value = null
+            val call = voiceCallRuntime.callState.value
+            if (!started && attemptedCallId != null && call != null &&
+                call.callId == attemptedCallId && call.outcome == VoiceCallOutcome.CONNECTING
+            ) {
+                scope.launch { voiceCallRuntime.failCall(call.callId, reasonCode ?: "voice_start_failed") }
+            }
+        },
+    )
+    val startVoiceFromAnswer: (String) -> Unit = { callId ->
+        answeredCallAttempt.value = callId
+        startVoiceMode()
     }
 
     val inputState = vm.inputState
@@ -219,6 +249,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
             ) {
                 ChatPageContent(
                     onStartVoiceMode = startVoiceMode,
+                    onStartVoiceFromAnswer = startVoiceFromAnswer,
                     inputState = inputState,
                     loadingJob = loadingJob,
                     processingStatus = processingStatus,
@@ -251,6 +282,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
             ) {
                 ChatPageContent(
                     onStartVoiceMode = startVoiceMode,
+                    onStartVoiceFromAnswer = startVoiceFromAnswer,
                     inputState = inputState,
                     loadingJob = loadingJob,
                     processingStatus = processingStatus,
@@ -276,6 +308,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
 @Composable
 private fun ChatPageContent(
     onStartVoiceMode: () -> Unit,
+    onStartVoiceFromAnswer: (String) -> Unit,
     inputState: ChatInputState,
     loadingJob: Job?,
     processingStatus: String? = null,
@@ -460,29 +493,90 @@ private fun ChatPageContent(
         }
     }
     val voiceLine by vm.voiceLine.collectAsStateWithLifecycle()
-    val incomingBus = koinInject<me.rerere.rikkahub.data.event.AppEventBus>()
-    var incomingCaller by remember { mutableStateOf<String?>(null) }
-    var incomingReason by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(incomingBus) {
-        incomingBus.events.collect { event ->
-            if (event is me.rerere.rikkahub.data.event.AppEvent.IncomingCall) {
-                incomingCaller = event.callerName.ifBlank { "先生" }
-                incomingReason = event.reason
-            }
-        }
-    }
-    var callOverlay by remember { mutableStateOf(false) }
     var callMuted by remember { mutableStateOf(false) }
     val callContext = androidx.compose.ui.platform.LocalContext.current
+    val callRuntime = remember(callContext) { VoiceCallRuntime.get(callContext.applicationContext) }
+    val voiceCall by callRuntime.callState.collectAsStateWithLifecycle()
+    // 运行时是进程级单例；只接管属于当前会话与当前助手的来电，避免在别的会话里误接、误挂或误显通话面板
+    val boundVoiceCall = voiceCall?.takeIf {
+        it.conversationId == conversation.id.toString() && it.assistantId == assistant.id.toString()
+    }
+    val pendingVoiceCall = boundVoiceCall?.takeIf { it.outcome == VoiceCallOutcome.RINGING }
+    val activeVoiceCall = boundVoiceCall?.takeIf {
+        it.outcome == VoiceCallOutcome.CONNECTING || it.outcome == VoiceCallOutcome.CONNECTED
+    }
+    // 来电会话或手动语音会话任一活跃都显示通话面板；助手挂断/超时/拒接后随运行时状态一起收起
+    val callOverlay = callVoiceState.isActive || activeVoiceCall != null
     androidx.compose.runtime.LaunchedEffect(callVoiceState.isActive) {
         if (callVoiceState.isActive) {
-            callOverlay = true
             callMuted = false
             // 唤醒服务一直在听，通话要抢麦克风，先让它让开
             me.rerere.rikkahub.service.VoiceWakeService.pause(callContext)
         } else {
             vm.setVoiceLine("")
             me.rerere.rikkahub.service.VoiceWakeService.resume(callContext)
+        }
+    }
+
+    // 来电运行时 ↔ 语音会话联动：语音真正连通才记 CONNECTED；语音链路报错则把来电记为 FAILED；
+    // 运行时主动结束（助手 end_voice_call 等）时停掉收音与播放并收起面板，唤醒麦克风由上方效果恢复。
+    var linkedCallId by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(activeVoiceCall?.callId, activeVoiceCall?.outcome, callVoiceState.phase) {
+        val call = activeVoiceCall
+        if (call == null) {
+            if (linkedCallId != null) {
+                linkedCallId = null
+                vm.voiceSession.stop()
+            }
+            return@LaunchedEffect
+        }
+        linkedCallId = call.callId
+        when {
+            call.outcome == VoiceCallOutcome.CONNECTED && callVoiceState.phase == VoicePhase.Error -> {
+                callRuntime.failCall(call.callId, "voice_error")
+            }
+            call.outcome == VoiceCallOutcome.CONNECTING &&
+                callVoiceState.phase != VoicePhase.Off &&
+                callVoiceState.phase != VoicePhase.Connecting &&
+                callVoiceState.phase != VoicePhase.Error -> {
+                callRuntime.markConnected(call.callId)
+            }
+            call.outcome == VoiceCallOutcome.CONNECTING && callVoiceState.phase == VoicePhase.Error -> {
+                callRuntime.failCall(call.callId, "voice_error")
+            }
+        }
+    }
+
+    // 通话页离开组合（导航切走）或宿主进入后台时收口仍处于 CONNECTING/CONNECTED 的来电：
+    // 语音会话会随 VoiceMode 的 ON_STOP/onDispose 停掉，这里同步结束话单，避免残留活动状态长期挡住后续来电。
+    // 仅振铃中的来电不在此收口：交给 max_ring_seconds 超时与未接来电通知处理。
+    val callLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(callLifecycleOwner, callRuntime, conversation.id, assistant.id) {
+        val abandonIfActive = {
+            val call = callRuntime.callState.value
+            if (call != null &&
+                (call.outcome == VoiceCallOutcome.CONNECTING || call.outcome == VoiceCallOutcome.CONNECTED) &&
+                call.conversationId == conversation.id.toString() &&
+                call.assistantId == assistant.id.toString()
+            ) {
+                callRuntime.abandonActiveCall(call.callId)
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) abandonIfActive()
+        }
+        callLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            callLifecycleOwner.lifecycle.removeObserver(observer)
+            abandonIfActive()
+        }
+    }
+
+    val hangUpVoiceCall: () -> Unit = {
+        val endingCall = activeVoiceCall
+        vm.voiceSession.stop()
+        if (endingCall != null) {
+            scope.launch { callRuntime.hangUpByUser(endingCall.callId) }
         }
     }
 
@@ -523,15 +617,32 @@ private fun ChatPageContent(
         }
     }
 
+    MaterialPolicyProvider(setting.displaySetting) {
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
     ) {
-        AssistantBackground(setting = setting, modifier = Modifier.hazeSource(hazeState))
+        val material = rememberMaterialPolicy(setting.displaySetting)
+        val chatHasBackdrop = assistant.useGradientBackground || assistant.background != null
+        // 气泡实时模糊单独一层来源：只在气泡实时模糊真正生效且聊天区有底图时登记来源层，
+        // 关掉开关或换到无底图对话后不再挂 hazeSource，Haze 层随重组释放。
+        val bubbleHazeState = rememberHazeState()
+        val bubbleHazeActive = material.bubbleRealtime && chatHasBackdrop
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (bubbleHazeActive) Modifier.hazeSource(bubbleHazeState) else Modifier),
+        ) {
+            AssistantBackground(
+                setting = setting,
+                // 页面级实时渲染关闭时不再把背景登记为 Haze 来源。
+                modifier = if (material.pageRealtime) Modifier.hazeSource(hazeState) else Modifier,
+            )
+        }
 
-        incomingCaller?.let { caller ->
+        pendingVoiceCall?.let { call ->
             androidx.compose.ui.window.Dialog(
-                onDismissRequest = { incomingCaller = null },
+                onDismissRequest = { scope.launch { callRuntime.reject(call.callId) } },
                 properties = androidx.compose.ui.window.DialogProperties(
                     usePlatformDefaultWidth = false,
                     dismissOnBackPress = true,
@@ -539,21 +650,26 @@ private fun ChatPageContent(
                 ),
             ) {
                 IncomingCallOverlay(
-                    callerName = caller,
-                    reason = incomingReason,
-                    avatar = assistant.avatar,
+                    callerName = call.assistantName.ifBlank { "先生" },
+                    reason = call.reason,
+                    avatar = setting.assistants.firstOrNull { it.id.toString() == call.assistantId }?.avatar
+                        ?: assistant.avatar,
                     onAnswer = {
-                        incomingCaller = null
-                        onStartVoiceMode()
+                        scope.launch {
+                            if (callRuntime.answer(call.callId)) {
+                                callMuted = false
+                                onStartVoiceFromAnswer(call.callId)
+                            }
+                        }
                     },
-                    onDecline = { incomingCaller = null },
+                    onDecline = { scope.launch { callRuntime.reject(call.callId) } },
                 )
             }
         }
 
         if (callOverlay) {
             androidx.compose.ui.window.Dialog(
-                onDismissRequest = { vm.voiceSession.stop() },
+                onDismissRequest = { hangUpVoiceCall() },
                 properties = androidx.compose.ui.window.DialogProperties(
                     usePlatformDefaultWidth = false,
                     dismissOnBackPress = true,
@@ -568,7 +684,8 @@ private fun ChatPageContent(
                     ?.trim()
                     .orEmpty()
                 VoiceCallOverlay(
-                    name = assistant.name.ifBlank { "先生" },
+                    name = activeVoiceCall?.assistantName?.ifBlank { "先生" }
+                        ?: assistant.name.ifBlank { "先生" },
                     state = callVoiceState,
                     subtitle = voiceLine.ifBlank { liveSubtitle },
                     muted = callMuted,
@@ -589,12 +706,13 @@ private fun ChatPageContent(
                             answer = true,
                         )
                     },
-                    onHangUp = {
-                        vm.voiceSession.stop()
-                        callOverlay = false
-                    },
+                    onHangUp = { hangUpVoiceCall() },
                     controls = VoiceCallUiControls(
                         conversationId = conversation.id.toString(),
+                        onInterruptSpeech = { vm.voiceSession.interruptSpeech() },
+                        onResumeAudio = { vm.voiceSession.resumeAudio() },
+                        onConfirmHandsFree = { vm.voiceSession.confirmHandsFreeOnThisDevice() },
+                        onRevokeHandsFree = { vm.voiceSession.revokeHandsFreeOnThisDevice() },
                         onTogglePrivate = { vm.voiceSession.togglePrivateMode() },
                         onToggleSleep = { vm.voiceSession.toggleSleepMode() },
                         onSleepAfterChange = { vm.voiceSession.setSleepAfterSeconds(it) },
@@ -725,6 +843,7 @@ private fun ChatPageContent(
             CompositionLocalProvider(
                 LocalChatBackdrop provides (assistant.useGradientBackground || assistant.background != null),
                 LocalChatBubbleEdgeFlow provides bubbleEdgeFlow,
+                LocalChatBubbleHaze provides if (bubbleHazeActive) bubbleHazeState else null,
             ) {
             ChatList(
                 innerPadding = innerPadding,
@@ -983,6 +1102,7 @@ private fun ChatPageContent(
                 onDismiss = { showScreenTogether = false },
             )
         }
+    }
     }
 }
 
