@@ -31,6 +31,10 @@ android {
         targetSdk = 37
         versionCode = buildVersionCode
         versionName = buildVersionName
+        buildConfigField("String", "CORNER_TOKEN", "\"" + (System.getenv("CORNER_TOKEN") ?: "") + "\"")
+        buildConfigField("String", "BILITUBE_MCP_TOKEN", "\"" + (System.getenv("BILITUBE_MCP_TOKEN") ?: "") + "\"")
+        buildConfigField("String", "MEMORY_CLOUD_URL", "\"" + (System.getenv("MEMORY_CLOUD_URL") ?: "") + "\"")
+        buildConfigField("String", "MEMORY_CLOUD_TOKEN", "\"" + (System.getenv("MEMORY_CLOUD_TOKEN") ?: "") + "\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
