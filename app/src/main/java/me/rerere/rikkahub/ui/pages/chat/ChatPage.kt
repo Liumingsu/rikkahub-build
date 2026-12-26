@@ -168,7 +168,8 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
 
     // 主动语音来电（#128）：接听/取消接听后的语音启动结果回写给运行时，启动失败要如实记为 FAILED。
     // 只认「本次接听」触发的启动尝试（记录 callId），避免其它语音启动尝试的失败误伤正在 CONNECTING 的来电。
-    val voiceCallRuntime = remember { VoiceCallRuntime.get(LocalContext.current.applicationContext) }
+    val voiceCallAppContext = LocalContext.current.applicationContext
+    val voiceCallRuntime = remember(voiceCallAppContext) { VoiceCallRuntime.get(voiceCallAppContext) }
     val answeredCallAttempt = remember { mutableStateOf<String?>(null) }
     val startVoiceMode = rememberVoiceModeStarter(
         vm = vm,
