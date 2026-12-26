@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import me.rerere.rikkahub.RouteActivity
+import me.rerere.rikkahub.data.wake.WakeVoicePlayer
 
 /**
  * 唤醒时浮在屏幕上的小卡片。
@@ -23,12 +24,25 @@ import me.rerere.rikkahub.RouteActivity
  * 所以这里自己盖一层悬浮窗，问你要不要进来。
  */
 object WakeWordOverlay {
+    private const val DEFAULT_TITLE = "在。"
     private var current: View? = null
+    private var currentTitle: TextView? = null
     private var windowManager: WindowManager? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var autoDismiss: Runnable? = null
 
     fun canDraw(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-    fun show(context: Context, phrase: String, onEnter: (() -> Unit)? = null) {
+    /**
+     * @param onEnter 点「进来说话」后的动作；不传时打开主界面
+     * @param subtitle 命中预合成回应时要把语音内容显示出来的字幕；null 表示普通「在。」提醒
+     */
+    fun show(
+        context: Context,
+        phrase: String,
+        onEnter: (() -> Unit)? = null,
+        subtitle: String? = null,
+    ) {
         if (!canDraw(context)) return
         dismiss()
 
@@ -49,7 +63,7 @@ object WakeWordOverlay {
         }
 
         val title = TextView(context).apply {
-            text = "在。"
+            text = subtitle?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE
             textSize = 20f
             setTextColor(Color.parseColor("#FF2B2B2B"))
         }
@@ -113,12 +127,42 @@ object WakeWordOverlay {
         runCatching {
             wm.addView(card, params)
             current = card
+            currentTitle = title
             // 12 秒没人理就自己收起来
-            Handler(Looper.getMainLooper()).postDelayed({ dismiss() }, 12_000)
+            val task = Runnable {
+                if (current === card) dismiss()
+            }
+            autoDismiss = task
+            handler.postDelayed(task, 12_000)
         }
     }
 
+    /**
+     * 更新字幕：传入回应短句表示「正在播这一句」，传 null 退回普通提醒文案。
+     * 悬浮窗没显示（没给悬浮窗权限）时什么都不做，语音照常播放。
+     */
+    fun updateSubtitle(text: String?) {
+        currentTitle?.text = text?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE
+    }
+
+    /**
+     * 回应语音开始播放后，把自动收起时间往后挪到「语音时长 + 8 秒」，
+     * 避免慢速 TTS 的长句还没播完就被 12 秒自动收起连带掐断。
+     */
+    fun postponeAutoDismiss(delayMs: Long) {
+        val task = autoDismiss ?: return
+        if (current == null) return
+        handler.removeCallbacks(task)
+        handler.postDelayed(task, delayMs.coerceIn(3_000L, 60_000L))
+    }
+
     fun dismiss() {
+        autoDismiss?.let { handler.removeCallbacks(it) }
+        autoDismiss = null
+        currentTitle = null
+        // 卡片收起（点了关掉/进来说话、到点自动收、被新一次命中顶掉）时，回应语音也一起停。
+        // 播放器自己有空时长兜底，这里不会误伤其他音频。
+        WakeVoicePlayer.stop(notifyFailure = false)
         val view = current ?: return
         current = null
         runCatching { windowManager?.removeView(view) }
