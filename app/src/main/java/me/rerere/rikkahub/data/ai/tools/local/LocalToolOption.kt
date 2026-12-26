@@ -45,6 +45,10 @@ sealed class LocalToolOption {
     data object ArchiveSearch : LocalToolOption()
 
     @Serializable
+    @SerialName("local_memory")
+    data object LocalMemory : LocalToolOption()
+
+    @Serializable
     @SerialName("phone_use")
     data object PhoneUse : LocalToolOption()
 
@@ -98,4 +102,18 @@ sealed class LocalToolOption {
     @Serializable
     @SerialName("remote_phone")
     data object RemotePhone : LocalToolOption()
+
+    @Serializable
+    @SerialName("notify_user")
+    data object NotifyUser : LocalToolOption()
+
+    // 读通知（get_notifications）：默认关闭；敏感读取，每次走审批
+    @Serializable
+    @SerialName("get_notifications")
+    data object GetNotifications : LocalToolOption()
+
+    /** 私密室（#217）：默认关闭；助手只能操作自己名下记录，写入/删除走审批，读取人类记录需受控授权。 */
+    @Serializable
+    @SerialName("private_room")
+    data object PrivateRoom : LocalToolOption()
 }
