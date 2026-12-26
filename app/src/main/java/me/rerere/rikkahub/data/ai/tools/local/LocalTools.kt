@@ -7,10 +7,12 @@ import me.rerere.ai.core.Tool
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.phoneuse.isFloatingChatWindowOn
 import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
 import me.rerere.tts.provider.TTSManager
+import kotlin.uuid.Uuid
 
 class LocalTools(
     private val context: Context,
@@ -30,10 +32,6 @@ class LocalTools(
 
     val healthTool by lazy {
         buildGadgetbridgeTool()
-    }
-
-    val callMeTool by lazy {
-        buildCallMeTool(eventBus, settingsStore)
     }
 
     val voiceMessageTool by lazy {
@@ -97,7 +95,15 @@ class LocalTools(
         )
     }
 
-    fun getTools(options: List<LocalToolOption>): List<Tool> {
+    /**
+     * [assistant]/[conversationId] 是 #128 来电工具的绑定信息：ChatToolFactory 每次生成时传入
+     * 当前助手与会话；工具自检页等只列举工具的场景可省略（此时 call_me 会以 call_binding_missing 失败）。
+     */
+    fun getTools(
+        options: List<LocalToolOption>,
+        assistant: Assistant? = null,
+        conversationId: Uuid? = null,
+    ): List<Tool> {
         val tools = mutableListOf<Tool>()
         if (options.contains(LocalToolOption.JavascriptEngine)) {
             tools.add(javascriptTool)
@@ -125,7 +131,13 @@ class LocalTools(
             tools.add(chartDisplayTool)
         }
         if (options.contains(LocalToolOption.ImageGen)) {
-            tools.add(generateImageTool)
+            tools.addAll(
+                buildMediaWorkshopTools(
+                    context = context,
+                    conversationId = conversationId?.toString(),
+                    assistantName = assistant?.name,
+                )
+            )
         }
         // 表情包：在助手的本地工具里打开「表情包」后才提供
         if (options.contains(LocalToolOption.Sticker)) {
@@ -133,6 +145,9 @@ class LocalTools(
         }
         if (options.contains(LocalToolOption.ArchiveSearch)) {
             tools.add(archiveSearchTool)
+        }
+        if (options.contains(LocalToolOption.LocalMemory)) {
+            tools.add(buildLocalMemoryTool(context, assistant?.id?.toString(), conversationId?.toString()))
         }
         // 应用锁工具始终可用：小机被明确要求时才锁
         tools.add(appLockTool)
@@ -142,8 +157,15 @@ class LocalTools(
         tools.addAll(pluginTools)
         // 语音条：它自己决定发不发
         tools.add(voiceMessageTool)
-        // 来电：它主动打电话过来
-        tools.add(callMeTool)
+        // 来电：它主动打电话过来；call_me 绑定发起时的当前助手与会话，end_voice_call 只结束自己的来电
+        tools.addAll(
+            buildVoiceCallTools(
+                context = context,
+                assistantId = assistant?.id?.toString().orEmpty(),
+                assistantName = assistant?.name.orEmpty(),
+                conversationId = conversationId?.toString().orEmpty(),
+            )
+        )
         // 健康：读手环数据
         tools.add(healthTool)
         // 时间感 + 哨兵：知道现在几点，也能自己约什么时候醒
@@ -151,6 +173,33 @@ class LocalTools(
         // 待办和提醒
         tools.addAll(buildTodoTools(context))
         tools.addAll(buildFutureInstructionTools(context))
+        // 主动通知（notify_user）：默认关闭，助手本地工具里开启后才注册；每次调用仍走原生 needsApproval 审批。
+        if (options.contains(LocalToolOption.NotifyUser)) {
+            tools.addAll(
+                buildNotifyUserTools(
+                    context = context,
+                    assistantId = assistant?.id?.toString().orEmpty(),
+                    conversationId = conversationId?.toString().orEmpty(),
+                )
+            )
+        }
+        // 读通知（get_notifications）：默认关闭；仅当通知页开启记录且未暂停、并已授予通知使用权时注册；每次读取仍需审批。
+        if (options.contains(LocalToolOption.GetNotifications) && noticeQueryToolAvailable(context)) {
+            tools.addAll(
+                buildGetNotificationsTools(
+                    context = context,
+                    assistantId = assistant?.id?.toString().orEmpty(),
+                    conversationId = conversationId?.toString().orEmpty(),
+                )
+            )
+        }
+        // 私密室（#217）：默认关闭；存在本地助手 id 时注册，可读写性由 PrivateRoomStore 的 allowedAssistantIds + 解锁状态把关。
+        if (options.contains(LocalToolOption.PrivateRoom)) {
+            val assistantId = assistant?.id?.toString().orEmpty()
+            if (assistantId.isNotBlank()) {
+                tools.addAll(buildPrivateRoomTools(context = context, assistantId = assistantId))
+            }
+        }
         // 围棋对弈：它真的跟你下
         tools.addAll(buildGoGameTools(context))
         // 五子棋：它真的能下
