@@ -14,17 +14,23 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.rikkahub.data.archive.ArchiveEntry
+import me.rerere.rikkahub.data.archive.ArchiveHybridRanker
 import me.rerere.rikkahub.data.archive.ArchiveRrf
+import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
 import me.rerere.rikkahub.data.archive.ArchiveStore
-import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
+import me.rerere.rikkahub.data.archive.ChineseLexicon
 import me.rerere.rikkahub.data.homestead.MemoryWindowStore
 
 /**
  * 往昔搜索：让柳行舟能回头查旧对话，而不是凭印象编。
  *
- * 混合召回：关键词一路本地 BM25，语义一路向量相似度，两路 RRF 融合。
- * 向量索引没载入、没配查询服务、或查询失败时，自动降级为纯关键词，不抛异常。
+ * 混合召回（P0 #209）：
+ *  - 词法一路：jieba 词典中文词法（人名/地名/专名、双字词、关键短语，未登录词 bigram 兜底）BM25；
+ *    词典不可用时无缝回退旧的空白/标点 BM25；
+ *  - 语义一路：本地离线 bge-small-zh-v1.5（int8 ONNX，需用户主动下载/校验）优先；未装/未就绪时兼容旧的远程
+ *    embedUrl + ELWV1 本地向量索引；两路都不行则纯词法，不抛异常；
+ *  - 排序：两路归一化 + RRF 统一排序；每条结果标注来源（词法/语义/两者）与分数类型，LLM 与界面不混用两种分数。
+ * 已归档与私密会话在候选阶段就排除，远程向量命中回填也只认候选集内的正文指纹。
  */
 internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
     name = "archive_search",
@@ -33,7 +39,7 @@ internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
         当诉诉提到「上次」「那天」「以前」「你还记不记得」，或者你需要确认某个具体时间、
         具体数字、具体原话时，先调用这个工具去查，不要凭记忆直接答。
         query 用她话里的关键词（人名、地点、事件名），不要写整句话。
-        每条结果会附带用户原话、原话发生的时间、语气和情绪坐标，引用时以原话为准。
+        每条结果会附带用户原话、原话发生的时间、语气和情绪坐标，以及命中的来源与分数；引用时以原话为准。
         已归档的记录不参与召回（用户可以在往昔的「已归档」里自己找回）。
         查不到就如实说查不到，不要编。
     """.trimIndent().replace("\n", " "),
@@ -68,50 +74,35 @@ internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
             val now = System.currentTimeMillis()
             val from = now - days.toLong() * 24L * 60L * 60L * 1000L
             val state = ArchiveStore.load(context)
-            // 已归档的不再参与召回；用户可在往昔「已归档」里找回
+            // 已归档的不再参与召回；用户可在往昔「已归档」里找回。私密会话也不参与。
             val privacy = PrivacyStore.load(context)
             val candidates = state.entries.filter {
                 it.at in from..now && !it.archived &&
                     !PrivacyStore.isPrivateChat(privacy, it.sessionId)
             }
 
-            // ① 关键词一路：本地 BM25。查询按空白/标点切词，任意一个词命中都计分
-            val keywordHits = ArchiveRrf.bm25(candidates, query, limit = limit * 4)
+            // ① 词法一路：确保词典已加载（首次约几百毫秒，IO 线程；失败只记原因并回退旧 BM25）
+            ChineseLexicon.ensureLoaded(context)
+            val phraseIndex = ChineseLexicon.phraseIndex(ChineseLexicon.phraseCandidates(query))
+            val lexical = ArchiveRrf.lexicalSearch(candidates, query, limit = limit * 4, phraseIndex = phraseIndex)
 
-            // ② 语义一路：有向量索引 + 配置了查询服务才算；取不到查询向量就静默降级
-            val queryVector = if (ArchiveVectorIndex.isReady && state.embedUrl.isNotBlank()) {
-                runCatching { ArchiveVectorIndex.embedQuery(state.embedUrl, state.embedToken, query) }.getOrNull()
-            } else {
-                null
-            }
-            val semanticHits = if (queryVector != null) {
-                runCatching {
-                    val scored = ArchiveVectorIndex.search(queryVector, limit = 80)
-                    if (scored.isEmpty()) {
-                        emptyList<ArchiveEntry>()
-                    } else {
-                        val byHash = HashMap<String, ArchiveEntry>()
-                        candidates.forEach { e -> byHash[ArchiveVectorIndex.hashOf(e.text)] = e }
-                        val out = ArrayList<ArchiveEntry>()
-                        val seen = HashSet<String>()
-                        scored.forEach { (hash, score) ->
-                            if (score < 0.45f) return@forEach
-                            val e = byHash[hash] ?: return@forEach
-                            if (seen.add(e.id)) out.add(e)
-                        }
-                        out
-                    }
-                }.getOrElse { emptyList<ArchiveEntry>() }
-            } else {
-                emptyList<ArchiveEntry>()
-            }
+            // ② 语义一路：本地离线优先，其次远程 ELWV1；都不可用则 outcome=null，纯词法兜底
+            val semanticAttempt = ArchiveSemanticSearch.search(
+                context = context,
+                entries = candidates,
+                query = query,
+                embedUrl = state.embedUrl,
+                embedToken = state.embedToken,
+            )
+            val semantic = semanticAttempt.outcome
 
-            // ③ RRF 融合；semanticHits 为空时融合结果就是关键词一路的排序
-            val hits = ArchiveRrf.fuse(keywordHits, semanticHits).take(limit)
+            // ③ 统一排序：语义参与 → 归一化 RRF；否则 → 归一化 BM25。每条带来源与分数类型
+            val hybrid = ArchiveHybridRanker.rank(lexical, semantic, limit = limit)
+            val hits = hybrid.hits
 
             // 让家园记忆窗亮一下：这几条刚被想起（只在内存里亮，不记账）
             if (hits.isNotEmpty()) {
-                MemoryWindowStore.litIds(hits.map { it.id })
+                MemoryWindowStore.litIds(hits.map { it.entry.id })
             }
 
             if (hits.isEmpty()) {
@@ -122,7 +113,8 @@ internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
                 )
             } else {
                 val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-                val body = hits.joinToString("\n") { e ->
+                val body = hits.joinToString("\n") { hit ->
+                    val e = hit.entry
                     val who = if (e.kind == "user") "她" else "先生"
                     val flat = e.text.replace("\n", " ").trim()
                     val text = if (flat.length > 200) flat.take(200) + "…" else flat
@@ -144,14 +136,28 @@ internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
                         details += "情绪 愉悦" + "%.2f".format(Locale.US, e.valence) +
                             " 唤醒" + "%.2f".format(Locale.US, e.arousal)
                     }
+                    // 召回口径：来源、两路原始分、最终排序分类型；命中词只在词法一路有
+                    details += "召回 ${hit.scoreLabel()}"
+                    if (hit.matchedTerms.isNotEmpty()) {
+                        details += "命中词 " + hit.matchedTerms.take(6).joinToString("、")
+                    }
                     val extra = if (details.isEmpty()) "" else "（${details.joinToString("；")}）"
                     "- ${fmt.format(Date(e.at))} [$who] $text$extra"
                 }
-                val modeNote = if (queryVector != null) {
-                    "关键词 + 语义（RRF 融合）"
+                val lexDesc = if (hybrid.lexical.lexiconUsed) "中文词典词法" else "空白/标点分词回退"
+                val semDesc = if (semantic == null) {
+                    val why = semanticAttempt.notes.firstOrNull() ?: "未配置或不可用"
+                    "语义未参与（$why），已降级为纯词法"
                 } else {
-                    "关键词（语义检索不可用，已降级）"
+                    val note = semantic.notes.firstOrNull()?.let { "（$it）" }.orEmpty()
+                    "语义 ${semantic.channel.label}$note"
                 }
+                val scoreDesc = if (semantic != null) {
+                    "RRF 归一化分（同分时按 0.65×语义归一 + 0.35×词法归一 排先后）"
+                } else {
+                    "BM25 归一化分"
+                }
+                val modeNote = "${hybrid.mode.label}；词法 $lexDesc；$semDesc；排序分 $scoreDesc"
                 listOf(
                     UIMessagePart.Text(
                         "往昔里找到 ${hits.size} 条（关键词「$query」，$modeNote，范围最近 $days 天）：\n$body"
