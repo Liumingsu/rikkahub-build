@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -45,9 +47,13 @@ import dev.chrisbanes.haze.glass.GlassOptics
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.RefractionProfile
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.random.Random
+import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.theme.ResolvedMaterial
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 
 /** 内置默认底图：用户提供的 Aru 美化包「一滴泪」resource-2 的夜色版，放在 assets/home/ 下。 */
 internal const val HOME_BACKDROP_ASSET = "home/yidilei_bg.jpg"
@@ -234,21 +240,29 @@ internal fun rememberHomeArtwork(dark: Boolean): ImageBitmap? {
  * 构造方式与 `LiquidGlass.kt` 的 `liquidGlassBubble` 保持一致（2.1.0 起样式按实例比较，需要 remember）。
  */
 @Composable
-internal fun rememberHeroGlassStyle(heroShape: RoundedCornerShape, skin: HomeSkin): GlassStyle =
-    remember(heroShape, skin) {
+internal fun rememberHeroGlassStyle(
+    heroShape: RoundedCornerShape,
+    skin: HomeSkin,
+    material: ResolvedMaterial,
+): GlassStyle = remember(heroShape, skin, material) {
+        val base = material.interfaceBlurRadius
+        // 跟随主题保留旧皮半径（暗 9 / 亮 7）；玻璃档由滑杆决定并略增一档；其余档位用统一半径
+        val glassBlur = material.capBlurRadius(
+            if (material.glassMode) base + 2.dp else base + if (skin.dark) (-3).dp else (-5).dp
+        )
         GlassStyle.clear.then {
             shape(heroShape)
             backgroundColor(Color.Transparent)
             tint(skin.heroTint.copy(alpha = skin.heroTint.alpha.coerceIn(0.16f, 0.42f)))
             optics(
                 GlassOptics.clear.copy(
-                    refractionStrength = 0.92f,
+                    refractionStrength = if (material.glassMode) 1.0f else 0.92f,
                     refractionHeightFraction = 0.34f,
                     refractionDisplacement = 20.dp,
                     refractionProfile = RefractionProfile.Edge(16.dp),
-                    depth = OpticalSizeValue.Fixed(0.86f),
+                    depth = OpticalSizeValue.Fixed(if (material.glassMode) 0.92f else 0.86f),
                     // 玻璃要清透：模糊只做薄薄一层，保留底图里的水纹与星点
-                    blurRadius = OpticalSizeValue.Fixed(if (skin.dark) 9.dp else 7.dp),
+                    blurRadius = OpticalSizeValue.Fixed(glassBlur),
                     refractionDetailIntensity = 0.90f,
                 )
             )
@@ -265,6 +279,52 @@ internal fun rememberHeroGlassStyle(heroShape: RoundedCornerShape, skin: HomeSki
             }
         }
     }
+
+/**
+ * 首页主卡的统一材质入口。
+ * - 玻璃档（含「跟随主题」启用实时渲染时的旧皮肤）：hazeGlass 折射 + 流光边。
+ * - 半透明/磨砂档：只做实时 hazeBlur，不做折射高光。
+ * - 纯色档、或用户关闭页面实时渲染/系统降级：不挂 Haze，回退到不透明合成底色 + 静态描边。
+ */
+@Composable
+internal fun Modifier.homeHeroGlass(
+    heroShape: RoundedCornerShape,
+    skin: HomeSkin,
+    hazeState: HazeState,
+): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val legacyGlass = material.mode == DisplayMaterialMode.FOLLOW_THEME && material.enabled
+    val glassLook = material.glassMode || legacyGlass
+    val frostedBlur = material.capBlurRadius(
+        if (material.glassMode) base + 2.dp else base + if (skin.dark) (-3).dp else (-5).dp
+    )
+    val staticFill = skin.heroTint.compositeOver(skin.bgMid)
+    return when {
+        material.pageRealtime && glassLook -> {
+            val style = rememberHeroGlassStyle(heroShape, skin, material)
+            this
+                .hazeGlass(
+                    input = HazeInput.Sources(hazeState),
+                    style = style,
+                )
+                .clip(heroShape)
+                .homeFlowingEdge(shape = heroShape, skin = skin, width = 1.4.dp)
+        }
+        material.pageRealtime -> this
+            .clip(heroShape)
+            .hazeBlur(
+                input = HazeInput.Sources(hazeState),
+                style = HazeBlurStyle.Material3 { blurRadius(frostedBlur) },
+            )
+            .background(skin.heroTint, heroShape)
+            .homeFlowingEdge(shape = heroShape, skin = skin, width = 1.4.dp)
+        else -> this
+            .clip(heroShape)
+            .background(staticFill, heroShape)
+            .border(1.dp, skin.heroBorder, heroShape)
+    }
+}
 
 /**
  * 液态玻璃的流动高光边：一圈细描边，底边常亮，另有一小段白/暖金流光沿边框慢慢旋转。
@@ -331,11 +391,33 @@ internal fun Modifier.homeFlowingEdge(
 /** 玻璃组件片的修饰符：真实模糊（Haze blur）+ 清透半透明渐变 + 顶部高光 + 流光细边。 */
 @Composable
 internal fun Modifier.homeGlassTile(shape: Shape, skin: HomeSkin, hazeState: HazeState): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val radius = material.capBlurRadius(
+        when {
+            // 玻璃档多给一点模糊；跟随主题沿用旧皮（暗 10 / 亮 9）
+            material.glassMode -> base + 2.dp
+            material.mode == DisplayMaterialMode.FOLLOW_THEME -> base + if (skin.dark) (-2).dp else (-3).dp
+            else -> base
+        }
+    )
+    if (!material.pageRealtime) {
+        // 纯色 / 关闭实时渲染 / 系统降级：不再挂 Haze，用不透明合成底色 + 静态描边保住可读性
+        return this
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(skin.tileFillTop.compositeOver(skin.bgMid), skin.tileFillBottom.compositeOver(skin.bgMid)),
+                ),
+                shape,
+            )
+            .border(1.dp, skin.tileBorder, shape)
+    }
     return this
         .clip(shape)
         .hazeBlur(
             input = HazeInput.Sources(hazeState),
-            style = HazeBlurStyle.Material3 { blurRadius(if (skin.dark) 10.dp else 9.dp) },
+            style = HazeBlurStyle.Material3 { blurRadius(radius) },
         )
         .background(Brush.verticalGradient(listOf(skin.tileFillTop, skin.tileFillBottom)), shape)
         .background(
@@ -359,12 +441,27 @@ internal fun Modifier.homeGlassPill(
     hazeState: HazeState,
     active: Boolean = false,
 ): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val radius = material.capBlurRadius(
+        when {
+            material.glassMode -> base + 2.dp
+            material.mode == DisplayMaterialMode.FOLLOW_THEME -> base - 2.dp
+            else -> base
+        }
+    )
     val fill = if (active) skin.pillFillActive else skin.pillFill
+    if (!material.pageRealtime) {
+        return this
+            .clip(shape)
+            .background(fill.compositeOver(skin.bgMid), shape)
+            .border(1.dp, skin.pillBorder, shape)
+    }
     return this
         .clip(shape)
         .hazeBlur(
             input = HazeInput.Sources(hazeState),
-            style = HazeBlurStyle.Material3 { blurRadius(10.dp) },
+            style = HazeBlurStyle.Material3 { blurRadius(radius) },
         )
         .background(fill, shape)
         .homeFlowingEdge(shape = shape, skin = skin, width = if (active) 1.25.dp else 1.0.dp)
@@ -373,11 +470,25 @@ internal fun Modifier.homeGlassPill(
 /** 编辑面板：深色半透明玻璃 + 真模糊，保证菜单文字可读。 */
 @Composable
 internal fun Modifier.homeGlassPanel(shape: Shape, skin: HomeSkin, hazeState: HazeState): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val radius = material.capBlurRadius(if (material.glassMode) base + 8.dp else base + 6.dp)
+    if (!material.pageRealtime) {
+        return this
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(skin.panelFillTop.compositeOver(skin.bgMid), skin.panelFillBottom.compositeOver(skin.bgMid)),
+                ),
+                shape,
+            )
+            .border(1.dp, skin.panelBorder, shape)
+    }
     return this
         .clip(shape)
         .hazeBlur(
             input = HazeInput.Sources(hazeState),
-            style = HazeBlurStyle.Material3 { blurRadius(18.dp) },
+            style = HazeBlurStyle.Material3 { blurRadius(radius) },
         )
         .background(Brush.verticalGradient(listOf(skin.panelFillTop, skin.panelFillBottom)), shape)
         .homeFlowingEdge(shape = shape, skin = skin, width = 1.1.dp)
