@@ -51,6 +51,8 @@ data class Assistant(
     val timeReminderIntervalMinutes: Int = 60, // 时间提醒间隔（分钟，至少 1 分钟）
     val allowConversationSystemPrompt: Boolean = false, // 允许对话单独重写 system prompt
     val deepSeekReasoningFilter: DeepSeekReasoningFilterConfig = DeepSeekReasoningFilterConfig(),
+    // 思考与行动折叠策略（展示用）；旧配置缺省走 DEFAULT，保持原有行为
+    val toolDisplayPolicy: AssistantToolDisplayPolicy = AssistantToolDisplayPolicy(),
 )
 
 @Serializable
