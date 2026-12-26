@@ -159,7 +159,7 @@ object AppLockStore {
             .putStringSet(KEY_AI_ONLY, aiOnly)
             .remove(untilKey(pkg))
         if (clearMessage) {
-            val messages = readMessages(p)
+            val messages = readMessages(p).toMutableMap()
             if (messages.remove(pkg) != null) {
                 editor.putString(KEY_MESSAGES, encodeMessages(messages))
             }
@@ -318,6 +318,6 @@ object AppLockStore {
 
     private fun encodeMessages(messages: Map<String, String>): String =
         buildJsonObject {
-            messages.forEach { (key, value) -> put(key, value) }
+            messages.forEach { (key, value) -> put(key, JsonPrimitive(value)) }
         }.toString()
 }
