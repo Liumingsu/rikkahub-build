@@ -67,6 +67,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import me.rerere.ui.toast.Toaster
 import me.rerere.ui.toast.rememberToasterState
+import me.rerere.ui.toast.ToastType
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -75,6 +76,7 @@ import me.rerere.rikkahub.data.db.DatabaseMigrationTracker
 import me.rerere.rikkahub.data.db.MigrationState
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.data.notify.NotifyUserHints
 import me.rerere.rikkahub.data.repository.MediaCreationRepository
 import me.rerere.rikkahub.service.MediaCreationForegroundService
 import me.rerere.rikkahub.ui.activity.SafeModeActivity
@@ -106,6 +108,7 @@ import me.rerere.rikkahub.ui.pages.extensions.PromptPage
 import me.rerere.rikkahub.ui.pages.extensions.QuickMessagesPage
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillDetailPage
 import me.rerere.rikkahub.ui.pages.memory.MemoryCloudPage
+import me.rerere.rikkahub.ui.pages.localmemory.LocalMemoryPage
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillsPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspacePage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceDetailPage
@@ -345,6 +348,14 @@ class RouteActivity : ComponentActivity() {
     @Composable
     fun AppRoutes() {
         val toastState = rememberToasterState()
+        LaunchedEffect(Unit) {
+            NotifyUserHints.hints.collect { hint ->
+                toastState.show(
+                    message = "轻提示：${hint.title} — ${hint.body}（${hint.reason}）",
+                    type = ToastType.Info,
+                )
+            }
+        }
         val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
         val tts = rememberCustomTtsState()
         val asr = rememberCustomAsrState()
@@ -484,6 +495,9 @@ class RouteActivity : ComponentActivity() {
                             entry<Screen.MemoryCloud> {
                                 MemoryCloudPage()
                             }
+                            entry<Screen.LocalMemory> {
+                                LocalMemoryPage()
+                            }
 
                             entry<Screen.AssistantRequest> { key ->
                                 AssistantRequestPage(key.id)
@@ -558,6 +572,9 @@ class RouteActivity : ComponentActivity() {
         }
         entry<Screen.Notice> {
             me.rerere.rikkahub.ui.pages.notice.NoticePage()
+        }
+        entry<Screen.NotifyUser> {
+            me.rerere.rikkahub.ui.pages.notify.NotifyUserPage()
         }
         entry<Screen.Gomoku> {
             GomokuPage()
@@ -981,6 +998,9 @@ sealed interface Screen : NavKey {
     data object Notice : Screen
 
     @Serializable
+    data object NotifyUser : Screen
+
+    @Serializable
     data object Gomoku : Screen
 
     @Serializable
@@ -1104,6 +1124,9 @@ sealed interface Screen : NavKey {
     /** 云端记忆库（只读，小手机记忆库样式） */
     @Serializable
     data object MemoryCloud : Screen
+
+    @Serializable
+    data object LocalMemory : Screen
 
     @Serializable
     data class AssistantRequest(val id: String) : Screen
