@@ -438,9 +438,9 @@ private suspend fun executeGenerateVideo(
             )
         }
     }
-    if (obj.has("count")) {
+    if (obj.containsKey("count")) {
         val count = obj.num("count")
-        if (count == null || count != 1) {
+        if (count == null || count != 1.0) {
             return text(errorJson("count_unsupported", "视频生成一次只输出 1 条，不支持 count=${obj.str("count") ?: "?"}；请去掉 count（或填 1）。需要多条请分多次申请。"))
         }
     }
