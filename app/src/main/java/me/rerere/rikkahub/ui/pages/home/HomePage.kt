@@ -579,7 +579,7 @@ private fun HomeHero(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 150.dp)
-            .homeHeroGlass(shape = shape, skin = skin, hazeState = hazeState)
+            .homeHeroGlass(heroShape = shape, skin = skin, hazeState = hazeState)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
