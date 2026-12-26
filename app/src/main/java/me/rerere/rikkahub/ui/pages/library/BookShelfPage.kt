@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.library.Book
+import me.rerere.rikkahub.data.library.BookEditOutcome
 import me.rerere.rikkahub.data.library.BookImport
 import me.rerere.rikkahub.data.library.BookStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -51,6 +54,9 @@ fun BookShelfPage() {
     var books by remember { mutableStateOf(BookStore.all(context)) }
     var message by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf<Book?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
+    var createBusy by remember { mutableStateOf(false) }
+    var createError by remember { mutableStateOf("") }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -76,6 +82,7 @@ fun BookShelfPage() {
     reading?.let { book ->
         BookReaderPage(
             book = book,
+            onBookChanged = { updated -> reading = updated },
             onClose = {
                 reading = null
                 books = BookStore.all(context)
@@ -137,6 +144,12 @@ fun BookShelfPage() {
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF5B4A34),
                 )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    createError = ""
+                    createBusy = false
+                    showCreate = true
+                }) { Text("新建书") }
             }
 
             LazyColumn(
@@ -209,13 +222,59 @@ fun BookShelfPage() {
                                         Text("${book.chapterCount} 章 · 读到 $percent% · ${book.bookmarks.size} 个书签")
                                     },
                                 )
-                            }
-                        }
-                    }
+        }
+    }
+}
                 }
             }
         }
     }
+    }
+
+    // 人类新建书：只在回复弹窗里收集书名和第一章正文，写盘由 BookStore.createBook 负责（仅本机）
+    if (showCreate) {
+        BookTextEditDialog(
+            title = "新建一本书",
+            nameLabel = "书名",
+            initialName = "",
+            namePlaceholder = "给这本书起个名字",
+            textLabel = "第一章正文",
+            textPlaceholder = "从这里开始写…",
+            hint = "书只存在这台手机里，不会上传云端。建好后还能改书名、编辑正文、追加章节；也可以让伙伴来共读。",
+            confirmLabel = "建好了",
+            busy = createBusy,
+            error = createError,
+            onDismiss = {
+                if (!createBusy) {
+                    showCreate = false
+                    createError = ""
+                }
+            },
+            onConfirm = { name, text ->
+                createBusy = true
+                createError = ""
+                scope.launch {
+                    when (val outcome = withContext(Dispatchers.IO) {
+                        BookStore.createBook(context, name, "第一章", text)
+                    }) {
+                        is BookEditOutcome.Ok -> {
+                            createBusy = false
+                            showCreate = false
+                            books = BookStore.all(context)
+                            message = "写好了一本新书：《${outcome.book.title}》"
+                        }
+                        is BookEditOutcome.Conflict -> {
+                            createBusy = false
+                            createError = "保存时撞上了别的写入，请再点一次「建好了」。"
+                        }
+                        is BookEditOutcome.Failed -> {
+                            createBusy = false
+                            createError = outcome.message
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
