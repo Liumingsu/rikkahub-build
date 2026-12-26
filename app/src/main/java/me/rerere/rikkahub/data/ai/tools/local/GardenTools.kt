@@ -106,6 +106,8 @@ private fun gardenReadTool(context: Context): Tool = Tool(
         Read what is in the shared garden: recent diary entries, anchors, letters and wishes.
         Call it before writing a new entry so you do not repeat yourself, and when she refers
         to something written there earlier.
+        Entries she marked as "not for recall" (不参与回忆) are hidden from this tool and do not
+        participate in automatic recall or summaries; do not try to guess their contents.
     """.trimIndent().replace("\n", " "),
     parameters = {
         InputSchema.Obj(
@@ -134,6 +136,8 @@ private fun gardenReadTool(context: Context): Tool = Tool(
             else -> null
         }
         val entries = PrivacyStore.withoutPrivateGarden(context, GardenStore.all(context)) { it.id }
+            // 「不参与回忆」：不进入任何自动召回 / 摘要（含本工具读给模型的内容）。
+            .filter { !it.recallExcluded }
             .filter { kind == null || it.kind == kind }
             .sortedByDescending { it.createdAt }
             .take(limit)
@@ -155,6 +159,12 @@ private fun gardenReadTool(context: Context): Tool = Tool(
                             put("body", if (locked) "" else entry.body)
                             put("locked", locked)
                             if (entry.unlockAt > 0L) put("unlock_at", entry.unlockAt)
+                            // 整理稿带目标日与批次；手写稿保持旧字段，不额外出现。
+                            if (entry.generation != null) {
+                                put("generated", true)
+                                put("diary_date", entry.dayKey())
+                                put("batch_id", entry.generation?.batchId.orEmpty())
+                            }
                             put("comment_count", if (locked) 0 else entry.comments.size)
                             if (!locked) {
                                 put("comments", buildJsonArray {
@@ -184,7 +194,8 @@ private fun gardenCommentTool(context: Context, assistantName: () -> String): To
     description = """
         Leave a comment under an existing entry in the shared garden (diary, anchor, letter or wish).
         Use it when she wrote something and you want to reply beneath it, or when continuing a comment thread.
-        Call garden_read first to get the entry_id. You cannot comment on a time-locked entry before it opens.
+        Call garden_read first to get the entry_id. You cannot comment on a time-locked entry before it opens,
+        or on an entry she marked as "not for recall" (it is hidden from garden_read).
     """.trimIndent().replace("\n", " "),
     parameters = {
         InputSchema.Obj(
@@ -212,6 +223,7 @@ private fun gardenCommentTool(context: Context, assistantName: () -> String): To
         val now = System.currentTimeMillis()
         val failed = when {
             entryId.isBlank() || entry == null -> "not_found"
+            entry.recallExcluded -> "recall_excluded"
             entry.isLocked(now) -> "locked"
             content.isBlank() -> "empty_content"
             else -> null
