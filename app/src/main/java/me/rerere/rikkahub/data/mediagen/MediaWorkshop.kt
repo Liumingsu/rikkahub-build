@@ -575,7 +575,7 @@ class MediaWorkshop private constructor(context: Context) {
             while (true) {
                 val next = ledger.tasks.value
                     .filter { it.state in DRAIN_STATES }
-                    .minByOrNull { it.createdAt to it.id }
+                    .minWithOrNull(compareBy<WorkshopTask> { it.createdAt }.thenBy { it.id })
                     ?: break
                 try {
                     runner.run(next.id, next.attempts)
@@ -643,7 +643,7 @@ class MediaWorkshop private constructor(context: Context) {
         ledger.update(task.id, now()) { current -> current.copy(delivered = true, updatedAt = current.updatedAt) }
     }
 
-    private fun markDelivered(taskId: String, note: String) {
+    private suspend fun markDelivered(taskId: String, note: String) {
         ledger.update(taskId, now()) { current ->
             if (current.delivered) current
             else current.copy(delivered = true, note = appendNote(current.note, note))
@@ -666,7 +666,7 @@ class MediaWorkshop private constructor(context: Context) {
         return buildList {
             add(UIMessagePart.Text(header))
             for ((output, file) in files) {
-                val url = file.toUri().toString()
+                val url = Uri.fromFile(file).toString()
                 if (output.isVideo) add(UIMessagePart.Video(url = url)) else add(UIMessagePart.Image(url = url))
             }
         }
