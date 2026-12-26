@@ -41,6 +41,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,11 +66,15 @@ import me.rerere.hugeicons.stroke.Search01
 import me.rerere.rikkahub.data.archive.ArchiveEntry
 import me.rerere.rikkahub.data.archive.ArchiveImporter
 import me.rerere.rikkahub.data.archive.ArchiveManualImport
+import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
 import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.archive.ArchiveVersion
 import me.rerere.rikkahub.data.archive.ArchiveVersionStore
 import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
 import me.rerere.rikkahub.data.archive.EmotionTagger
+import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingSpec
+import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
+import me.rerere.rikkahub.data.embedding.EmbeddingPackState
 import me.rerere.rikkahub.data.game.GamePrefs
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -142,6 +147,23 @@ fun ArchivePage() {
         }
     }
     val pickVectorLauncher = vectorLauncher
+    // 离线语义（可选模型包）：状态都从独立运行时读，不阻塞首屏；未安装时这里什么网络也不发
+    var showOfflineDialog by remember { mutableStateOf(false) }
+    val offlinePack by ArchiveEmbeddingRuntime.packState.collectAsState()
+    val offlineRuntime by ArchiveEmbeddingRuntime.state.collectAsState()
+    val offlineIndex by ArchiveSemanticSearch.localIndexState.collectAsState()
+    val modelImportLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            // 逐个导入 model_quantized.onnx / vocab.txt；按 SHA-256 自动认文件，不信任文件名
+            ArchiveEmbeddingRuntime.startImport(context, uri)
+        }
+    }
+    LaunchedEffect(Unit) {
+        // 只检查本地文件并后台加载；模型不存在时停在 NotInstalled，不联网
+        ArchiveEmbeddingRuntime.ensureStarted(context)
+    }
     var importMsg by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
@@ -324,6 +346,40 @@ fun ArchivePage() {
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                 )
+            }
+
+            item {
+                val pack = offlinePack
+                val runtime = offlineRuntime
+                val index = offlineIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showOfflineDialog = true }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "离线语义检索",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            offlineStatusLine(pack, runtime, index),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        "设置",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             item {
@@ -1018,6 +1074,151 @@ fun ArchivePage() {
         )
     }
 
+    if (showOfflineDialog) {
+        val pack = offlinePack
+        val runtime = offlineRuntime
+        val index = offlineIndex
+        var offlineNotice by remember { mutableStateOf<String?>(null) }
+        var confirmDeleteOffline by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showOfflineDialog = false },
+            title = { Text("离线语义检索（可选）") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "下载一次模型包，本机就能离线理解「意思相近」的话，和中文关键词一起找往昔。" +
+                            "不下载也不影响搜索；模型不可用时自动只用关键词，不会卡住页面；没装模型时不会联网。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "模型：bge-small-zh-v1.5（int8 量化 ONNX，512 维；查询加检索前缀，[CLS] 池化 + L2 归一化，CPU 单线程）。" +
+                            "文件：model_quantized.onnx 约 ${offlineMb(ArchiveEmbeddingSpec.MODEL_BYTES)} MB、vocab.txt 约 ${"%.0f".format(Locale.US, ArchiveEmbeddingSpec.VOCAB_BYTES / 1024.0)} KB；下载源 Hugging Face / hf-mirror，逐个做 SHA-256 校验；只在本机编码，不上传内容。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "模型包：" + offlinePackLine(pack),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (pack is EmbeddingPackState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        offlineRuntimeLine(runtime),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (runtime is ArchiveEmbeddingRuntime.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "本地语义索引：" + when {
+                            index.running -> "正在建 ${index.indexed}/${index.total} 条…"
+                            index.message.isNotBlank() -> index.message
+                            else -> "还没建。索引只存在内存里，重启 App 后要重建（模型文件不用重新下载）；没建到的条目只走关键词。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    offlineNotice?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+
+                    if (pack is EmbeddingPackState.Absent || pack is EmbeddingPackState.Partial || pack is EmbeddingPackState.Failed) {
+                        TextButton(
+                            onClick = {
+                                offlineNotice = null
+                                confirmDeleteOffline = false
+                                ArchiveEmbeddingRuntime.startDownload(context)
+                            },
+                        ) { Text("下载模型（约 ${offlineMb(ArchiveEmbeddingSpec.SPEC.totalBytes)} MB）") }
+                        TextButton(onClick = { modelImportLauncher.launch(arrayOf("*/*")) }) {
+                            Text("从本地文件导入（model_quantized.onnx 或 vocab.txt）")
+                        }
+                        if (pack is EmbeddingPackState.Partial) {
+                            Text(
+                                "还缺：" + pack.missing.joinToString("、") + "。可以重新下载，或把缺的文件逐个导入。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    if (runtime is ArchiveEmbeddingRuntime.State.Ready) {
+                        Text(
+                            "建索引是 CPU 单线程，可以关掉这里、退出页面让它慢慢跑；中途关掉 App 的话，下次要重建（索引不落盘）。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            enabled = !index.running,
+                            onClick = {
+                                offlineNotice = null
+                                scope.launch {
+                                    val all = withContext(Dispatchers.IO) {
+                                        ArchiveStore.load(context).entries.filter { !it.archived }.sortedByDescending { it.at }
+                                    }
+                                    val from = System.currentTimeMillis() - 120L * 24L * 60L * 60L * 1000L
+                                    val recent = all.filter { it.at >= from }
+                                    val targets = if (recent.isNotEmpty()) recent else all
+                                    if (!ArchiveSemanticSearch.startLocalIndexing(context, targets)) {
+                                        offlineNotice = "已有一个索引任务在跑，等它结束再看。"
+                                    }
+                                }
+                            },
+                        ) { Text("建本地语义索引 · 最近 120 天（较快）") }
+                        TextButton(
+                            enabled = !index.running,
+                            onClick = {
+                                offlineNotice = null
+                                scope.launch {
+                                    val all = withContext(Dispatchers.IO) {
+                                        ArchiveStore.load(context).entries.filter { !it.archived }.sortedByDescending { it.at }
+                                    }
+                                    if (!ArchiveSemanticSearch.startLocalIndexing(context, all)) {
+                                        offlineNotice = "已有一个索引任务在跑，等它结束再看。"
+                                    }
+                                }
+                            },
+                        ) { Text("建全部索引（条数多时较慢）") }
+                    } else if (pack is EmbeddingPackState.Ready) {
+                        Text(
+                            "模型文件已校验，正在后台加载；加载完成后这里会出现「建本地语义索引」。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (pack !is EmbeddingPackState.Absent && pack !is EmbeddingPackState.Downloading) {
+                        if (!confirmDeleteOffline) {
+                            TextButton(onClick = {
+                                offlineNotice = null
+                                confirmDeleteOffline = true
+                            }) { Text("删除已下载的模型文件…") }
+                        } else {
+                            Text(
+                                "删除会清掉模型文件和本地语义索引，离线语义退回只用关键词；之后想用要重新下载或导入。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    confirmDeleteOffline = false
+                                    ArchiveSemanticSearch.clearLocalIndex()
+                                    ArchiveEmbeddingRuntime.startDelete(context)
+                                    offlineNotice = "正在删除模型文件…"
+                                }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
+                                TextButton(onClick = { confirmDeleteOffline = false }) { Text("取消") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOfflineDialog = false }) { Text("关闭") }
+            },
+        )
+    }
+
     // 修改一条：改文字/原话前自动留一版旧内容（见 ArchiveStore.updateEntry）
     val editEntry = editing
     if (editEntry != null) {
@@ -1189,4 +1390,41 @@ fun ArchivePage() {
         )
     }
 
+}
+
+private fun offlineMb(bytes: Long): String = "%.1f".format(Locale.US, bytes / 1048576.0)
+
+private fun offlinePackLine(pack: EmbeddingPackState): String = when (pack) {
+    EmbeddingPackState.Absent -> "未下载（可选；不下载就只用词法）"
+    is EmbeddingPackState.Downloading -> {
+        val pct = if (pack.totalBytes > 0) (pack.receivedBytes * 100 / pack.totalBytes).coerceIn(0, 100) else 0
+        "正在下载 ${pack.fileLabel}：${offlineMb(pack.receivedBytes)} / ${offlineMb(pack.totalBytes)} MB（$pct%，${pack.mirrorLabel}）"
+    }
+    is EmbeddingPackState.Verifying -> "正在做 SHA-256 校验：${pack.label}…"
+    is EmbeddingPackState.Partial -> "不完整（已有 ${pack.present.joinToString("、")}；缺 ${pack.missing.joinToString("、")}）"
+    EmbeddingPackState.Ready -> "已下载并通过 SHA-256 校验"
+    is EmbeddingPackState.Failed -> "出错：${pack.message}"
+}
+
+private fun offlineRuntimeLine(runtime: ArchiveEmbeddingRuntime.State): String = when (runtime) {
+    ArchiveEmbeddingRuntime.State.NotInstalled -> "离线模型：未安装（只用词法）"
+    is ArchiveEmbeddingRuntime.State.Loading -> "离线模型：" + ArchiveEmbeddingRuntime.stateReason(runtime)
+    is ArchiveEmbeddingRuntime.State.Ready ->
+        "离线模型已就绪：${runtime.dim} 维，加载耗时 ${runtime.loadMs} ms（查询前缀 + [CLS] 池化 + L2 归一化，CPU 单线程）"
+    is ArchiveEmbeddingRuntime.State.Failed -> "离线模型不可用：" + ArchiveEmbeddingRuntime.stateReason(runtime)
+}
+
+private fun offlineStatusLine(
+    pack: EmbeddingPackState,
+    runtime: ArchiveEmbeddingRuntime.State,
+    index: ArchiveSemanticSearch.LocalIndexState,
+): String = when {
+    pack is EmbeddingPackState.Downloading || pack is EmbeddingPackState.Verifying -> "离线语义检索 · " + offlinePackLine(pack)
+    runtime is ArchiveEmbeddingRuntime.State.Ready -> when {
+        index.running -> "离线语义检索 · 本地索引 ${index.indexed}/${index.total} 条（建完自动加入）"
+        index.indexed > 0 -> "离线语义检索 · 本地索引 ${index.indexed} 条已就绪"
+        else -> "离线语义检索 · 模型已就绪，索引未建（点这里建）"
+    }
+    pack is EmbeddingPackState.Failed -> "离线语义检索 · 模型包出错（点这里查看）"
+    else -> "离线语义检索 · 未启用（可选；点这里下载或导入模型）"
 }
