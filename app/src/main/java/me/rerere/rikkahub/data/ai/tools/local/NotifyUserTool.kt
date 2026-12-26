@@ -133,12 +133,11 @@ private fun notifyUserTool(
         }
         val inApp = result.code == NotifyUserCodes.IN_APP
         val text = payload(
-            success = result.ok,
-            code = result.code,
-            message = result.message,
-            notificationId = result.notificationId.takeIf {
-                inApp || result.code == NotifyUserCodes.SENT || result.code == NotifyUserCodes.SCHEDULED
-            },
+            result = result.copy(
+                notificationId = result.notificationId.takeIf {
+                    inApp || result.code == NotifyUserCodes.SENT || result.code == NotifyUserCodes.SCHEDULED
+                },
+            ),
             delaySeconds = request.delaySeconds.takeIf { result.code == NotifyUserCodes.SCHEDULED } ?: 0,
             inApp = inApp,
         )
