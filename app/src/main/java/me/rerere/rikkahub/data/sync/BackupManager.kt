@@ -252,7 +252,8 @@ class BackupManager(
          * - `jinianri` 纪念日（`data/jinianri/JinianriStore.kt` 的 `jinianri/state.json`）
          * - 以及 2026-12 批次新增的存档：archive_versions、book_skills、bluetears、chengyu、dream、
          *   ershidian、future_instruction、game、gogame、letters、listen_together、memory、memory_lifecycle、
-         *   music、now_card、presence、privateroom、privacy、stickers、tarot、voice、voice_archive、
+         *   music、now_card、presence、privacy、stickers、tarot、voice、voice_archive、
+         *   （privateroom 私密室加密仓绝不进普通备份/导出）
          *   voice_favorites、wake、active（music_account 含 Cookie，不备份）
          *   voice_favorites、wake、active、moments、astro、ears、anydoor、rolephone（music_account 含 Cookie，不备份）
          * 目录名以字面量对齐：各 Store 的常量都是 private，也不能为了备份去改别人的文件。
@@ -262,7 +263,7 @@ class BackupManager(
                 "archive", "garden", "homestead", "todo", "pet", "soup", "heartbeat", "memory_extras", "jinianri",
                 "archive_versions", "book_skills", "bluetears", "chengyu", "dream", "ershidian",
                 "future_instruction", "game", "gogame", "letters", "listen_together", "music", "memory",
-                "memory_lifecycle", "now_card", "presence", "privateroom", "privacy", "stickers", "tarot",
+                "memory_lifecycle", "now_card", "presence", "privacy", "stickers", "tarot",
                 "voice", "voice_archive", "voice_favorites", "wake", "active",
                 "gomoku", "jingziqi", "cipher", "notice", "moments", "astro", "ears", "anydoor", "rolephone",
                 "screen",
