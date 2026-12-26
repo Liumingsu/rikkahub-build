@@ -85,6 +85,11 @@ import me.rerere.hugeicons.stroke.Refresh
 import me.rerere.rikkahub.data.calendar.CalendarEvent
 import me.rerere.rikkahub.data.calendar.CalendarResult
 import me.rerere.rikkahub.data.calendar.CalendarSync
+import me.rerere.rikkahub.data.schedule.AgreementExpiry
+import me.rerere.rikkahub.data.schedule.AgreementOriginResolver
+import me.rerere.rikkahub.data.schedule.AgreementRepeat
+import me.rerere.rikkahub.data.schedule.AgreementRule
+import me.rerere.rikkahub.data.schedule.AgreementSchedule
 import me.rerere.rikkahub.data.schedule.FutureInstruction
 import me.rerere.rikkahub.data.schedule.FutureInstructionStatus
 import me.rerere.rikkahub.data.schedule.FutureInstructionStore
@@ -104,6 +109,12 @@ private enum class EventPick {
     START_TIME,
     END_DATE,
     END_TIME,
+}
+
+private enum class DraftToolMode(val label: String) {
+    ALL("全部工具"),
+    NONE("禁用全部"),
+    LIST("仅白名单"),
 }
 
 /**
@@ -135,29 +146,223 @@ fun FutureInstructionPage() {
     var pickingInstructionDate by remember { mutableStateOf(false) }
     var pickingInstructionTime by remember { mutableStateOf(false) }
 
+    // 约定草稿（#074）：一次 / 每天 / 间隔共用上面的内容、标题、日期、时间。
+    // editingId != null 表示正在编辑一条已有约定（不会编辑一次性指令，一次性维持续旧行为）。
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var draftMode by remember { mutableStateOf("once") } // once / daily / interval
+    var draftIntervalHours by remember { mutableStateOf("2") }
+    var draftEndDate by remember { mutableStateOf("") }
+    var draftMaxExecutions by remember { mutableStateOf("") }
+    var draftQuietStart by remember { mutableStateOf("") }
+    var draftQuietEnd by remember { mutableStateOf("") }
+    var draftExpiry by remember { mutableStateOf(AgreementExpiry.PAUSE) }
+    var draftToolMode by remember { mutableStateOf(DraftToolMode.ALL) }
+    var draftAllowedTools by remember { mutableStateOf("") }
+
     val pending = remember(instructions) {
         instructions
-            .filter { it.status == FutureInstructionStatus.PENDING }
-            .sortedBy { it.triggerAt }
+            .filter { it.status == FutureInstructionStatus.PENDING || it.status == FutureInstructionStatus.PAUSED }
+            .sortedWith(
+                compareBy(
+                    { it.status == FutureInstructionStatus.PAUSED },
+                    { it.nextTriggerAt ?: it.triggerAt },
+                )
+            )
     }
     val history = remember(instructions) {
         instructions
-            .filter { it.status != FutureInstructionStatus.PENDING }
-            .sortedByDescending { it.firedAt ?: it.createdAt }
+            .filter { it.status == FutureInstructionStatus.FIRED || it.status == FutureInstructionStatus.CANCELLED }
+            .sortedByDescending { it.lastRunAt ?: it.firedAt ?: it.cancelledAt ?: it.createdAt }
     }
 
     fun openAddInstruction() {
         val now = LocalDateTime.now()
         val defaultTime = LocalTime.of(9, 0)
         val defaultDate = if (now.toLocalTime().isBefore(defaultTime)) now.toLocalDate() else now.toLocalDate().plusDays(1)
+        editingId = null
+        draftMode = "once"
         draftInstruction = ""
         draftTitle = ""
         draftDate = defaultDate
         draftTime = defaultTime
+        draftIntervalHours = "2"
+        draftEndDate = ""
+        draftMaxExecutions = ""
+        draftQuietStart = ""
+        draftQuietEnd = ""
+        draftExpiry = AgreementExpiry.PAUSE
+        draftToolMode = DraftToolMode.ALL
+        draftAllowedTools = ""
         draftError = ""
         pickingInstructionDate = false
         pickingInstructionTime = false
         addingInstruction = true
+    }
+
+    fun openEditAgreement(item: FutureInstruction) {
+        val rule = item.agreement ?: return
+        editingId = item.id
+        draftMode = if (rule.repeat == AgreementRepeat.DAILY) "daily" else "interval"
+        draftInstruction = item.instruction
+        draftTitle = item.title
+        draftDate = AgreementSchedule.parseDate(rule.startDate) ?: LocalDate.now()
+        val minute = rule.timeOfDayMinutes.coerceIn(0, 23 * 60 + 59)
+        draftTime = LocalTime.of(minute / 60, minute % 60)
+        draftIntervalHours = FutureInstructionStore.minutesToHoursText(rule.intervalMinutes)
+        draftEndDate = rule.endDate.orEmpty()
+        draftMaxExecutions = rule.maxExecutions?.toString().orEmpty()
+        draftQuietStart = rule.quietStart
+        draftQuietEnd = rule.quietEnd
+        draftExpiry = rule.expiryAction
+        draftToolMode = when {
+            rule.allowedTools == null -> DraftToolMode.ALL
+            rule.allowedTools.isEmpty() -> DraftToolMode.NONE
+            else -> DraftToolMode.LIST
+        }
+        draftAllowedTools = rule.allowedTools?.joinToString(", ").orEmpty()
+        draftError = ""
+        pickingInstructionDate = false
+        pickingInstructionTime = false
+        addingInstruction = true
+    }
+
+    fun submitDraft() {
+        val instruction = draftInstruction.trim()
+        val title = draftTitle.trim()
+        if (draftMode == "once") {
+            val triggerAt = LocalDateTime.of(draftDate, draftTime)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+            val problem = FutureInstructionStore.validate(instruction, triggerAt)
+            if (problem != null) {
+                draftError = problem
+            } else {
+                val item = FutureInstructionStore.create(
+                    context = context,
+                    instruction = instruction,
+                    triggerAt = triggerAt,
+                    title = title,
+                )
+                if (item == null) {
+                    draftError = "没能记下这条指令，请再试一次。"
+                } else {
+                    addingInstruction = false
+                    instructions = FutureInstructionStore.all(context)
+                    toaster.show(
+                        "定好了：${FutureInstructionStore.formatTrigger(triggerAt)}",
+                        type = ToastType.Success,
+                    )
+                }
+            }
+            return
+        }
+
+        val editing = editingId?.let { id -> instructions.firstOrNull { it.id == id } }
+        if (editingId != null && (editing == null || editing.agreement == null)) {
+            draftError = "这条约定已经找不到了，请关掉重开。"
+            return
+        }
+        val repeat = if (draftMode == "daily") AgreementRepeat.DAILY else AgreementRepeat.INTERVAL
+        val intervalMinutes = if (repeat == AgreementRepeat.DAILY) {
+            AgreementSchedule.DAY_MINUTES
+        } else {
+            FutureInstructionStore.hoursToMinutes(draftIntervalHours) ?: run {
+                draftError = "间隔请填小时数（如 2 或 0.5），范围 1 分钟到 7 天。"
+                return
+            }
+        }
+        val maxRaw = draftMaxExecutions.trim()
+        val maxExecutions = if (maxRaw.isEmpty()) null else (maxRaw.toIntOrNull() ?: run {
+            draftError = "最多执行次数要填整数（或者留空表示不限）。"
+            return
+        })
+        val endDate = draftEndDate.trim()
+        if (endDate.isNotEmpty() && AgreementSchedule.parseDate(endDate) == null) {
+            draftError = "结束日期格式不对，请用 yyyy-MM-dd（例如 2027-01-31），或者留空。"
+            return
+        }
+        val allowedTools: List<String>? = when (draftToolMode) {
+            DraftToolMode.ALL -> null
+            DraftToolMode.NONE -> emptyList()
+            DraftToolMode.LIST -> {
+                val names = draftAllowedTools.split(',', '，', ';', '；', '\n', ' ')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                if (names.isEmpty()) {
+                    draftError = "「仅白名单」至少要填一个工具名；想一个工具都不给，请选「禁用全部」。"
+                    return
+                }
+                names
+            }
+        }
+        val rule = AgreementRule(
+            repeat = repeat,
+            startDate = draftDate.toString(),
+            timeOfDayMinutes = draftTime.hour * 60 + draftTime.minute,
+            intervalMinutes = intervalMinutes,
+            endDate = endDate.ifEmpty { null },
+            maxExecutions = maxExecutions,
+            quietStart = draftQuietStart.trim(),
+            quietEnd = draftQuietEnd.trim(),
+            expiryAction = draftExpiry,
+            allowedTools = allowedTools,
+        )
+        val problem = FutureInstructionStore.validateAgreement(
+            instruction = instruction,
+            title = title,
+            rule = rule,
+            executions = editing?.executions ?: 0,
+        )
+        if (problem != null) {
+            draftError = problem
+            return
+        }
+        if (editing != null) {
+            val updated = FutureInstructionStore.updateAgreement(
+                context = context,
+                id = editing.id,
+                instruction = instruction,
+                title = title,
+                rule = rule,
+            )
+            if (updated == null) {
+                draftError = "没能保存这条约定，请检查后重试。"
+            } else {
+                addingInstruction = false
+                instructions = FutureInstructionStore.all(context)
+                toaster.show("约定已更新", type = ToastType.Success)
+            }
+            return
+        }
+        // 新约定必须绑定当前会话与原助手：解析放在 IO 里，找不到就明确报错，不乱绑别的会话。
+        scope.launch {
+            val origin = runCatching { AgreementOriginResolver.resolve(context) }.getOrNull()
+            if (origin == null) {
+                draftError = "现在找不到当前会话，没法把约定绑到原会话和原助手。先去和一个助手聊一句，再回来定约定。"
+                return@launch
+            }
+            val item = withContext(Dispatchers.IO) {
+                FutureInstructionStore.createAgreement(
+                    context = context,
+                    instruction = instruction,
+                    title = title,
+                    rule = rule,
+                    origin = origin,
+                )
+            }
+            if (item == null) {
+                draftError = "没能记下这条约定，请再试一次。"
+            } else {
+                addingInstruction = false
+                instructions = FutureInstructionStore.all(context)
+                toaster.show(
+                    "约定定好了：${FutureInstructionStore.formatTrigger(item.nextTriggerAt ?: item.triggerAt)} 开始",
+                    type = ToastType.Success,
+                )
+            }
+        }
     }
 
     // ---- 系统日历 ----
@@ -242,6 +447,15 @@ fun FutureInstructionPage() {
         }
     }
 
+    // 约定/指令由后台 Worker 结算，页面停在这一栏时每几秒从本地状态重读一次，让下次触发和次数跟上。
+    LaunchedEffect(tab) {
+        if (tab != ScheduleTab.Instructions) return@LaunchedEffect
+        while (true) {
+            delay(4000)
+            instructions = withContext(Dispatchers.IO) { FutureInstructionStore.all(context) }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -313,12 +527,36 @@ fun FutureInstructionPage() {
                         }
                     },
                     onTryNow = { id ->
-                        FutureInstructionWorker.triggerNow(context, id)
-                        toaster.show("已经立刻试一次，稍后看对话或通知。", type = ToastType.Info)
-                        scope.launch {
-                            delay(1500)
-                            instructions = FutureInstructionStore.all(context)
+                        if (FutureInstructionWorker.triggerNow(context, id)) {
+                            toaster.show("已经立刻试一次，稍后看对话或通知。", type = ToastType.Info)
+                            scope.launch {
+                                delay(1500)
+                                instructions = withContext(Dispatchers.IO) { FutureInstructionStore.all(context) }
+                            }
+                        } else {
+                            toaster.show("这条现在不能立即执行：已暂停的约定请先恢复，一次性指令触发过就不能再试。", type = ToastType.Info)
                         }
+                    },
+                    onPause = { id ->
+                        if (FutureInstructionStore.pause(context, id)) {
+                            instructions = FutureInstructionStore.all(context)
+                            toaster.show("已暂停，不再自动触发；恢复时会从当时重新算下一次。", type = ToastType.Info)
+                        }
+                    },
+                    onResume = { id ->
+                        val resumed = FutureInstructionStore.resume(context, id)
+                        instructions = FutureInstructionStore.all(context)
+                        if (resumed != null) {
+                            toaster.show(
+                                "已恢复：下次 ${FutureInstructionStore.formatTrigger(resumed.nextTriggerAt ?: resumed.triggerAt)}",
+                                type = ToastType.Success,
+                            )
+                        } else {
+                            toaster.show("已经到期或用完次数，不能直接恢复；点「编辑」改结束日期或次数，或者取消。", type = ToastType.Info)
+                        }
+                    },
+                    onEdit = { id ->
+                        instructions.firstOrNull { it.id == id }?.let { openEditAgreement(it) }
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -342,16 +580,38 @@ fun FutureInstructionPage() {
         }
     }
 
-    // ---------- 定一条给未来的指令：弹窗 ----------
+    // ---------- 定一条给未来的指令 / 约定：弹窗（新建或编辑） ----------
     if (addingInstruction) {
+        val draftModes = listOf("once" to "一次", "daily" to "每天", "interval" to "间隔")
         AlertDialog(
             onDismissRequest = { addingInstruction = false },
-            title = { Text("定一条给未来的指令") },
+            title = {
+                Text(
+                    when {
+                        editingId != null -> "编辑约定"
+                        draftMode == "once" -> "定一条给未来的指令"
+                        else -> "定一条约定"
+                    }
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        draftModes.forEachIndexed { index, pair ->
+                            SegmentedButton(
+                                selected = draftMode == pair.first,
+                                onClick = {
+                                    if (editingId == null || pair.first != "once") draftMode = pair.first
+                                    draftError = ""
+                                },
+                                enabled = editingId == null || pair.first != "once",
+                                shape = SegmentedButtonDefaults.itemShape(index, draftModes.size),
+                            ) { Text(pair.second) }
+                        }
+                    }
                     OutlinedTextField(
                         value = draftInstruction,
                         onValueChange = { draftInstruction = it.take(FutureInstructionStore.MAX_INSTRUCTION_LENGTH) },
@@ -373,16 +633,127 @@ fun FutureInstructionPage() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PickerField(
-                            label = "日期",
+                            label = if (draftMode == "once") "日期" else "开始日期",
                             value = formatDay(draftDate),
                             onClick = { pickingInstructionDate = true },
                             modifier = Modifier.weight(1f),
                         )
                         PickerField(
-                            label = "触发时间",
+                            label = if (draftMode == "once") "触发时间" else "触发时刻",
                             value = draftTime.format(DateTimeFormatter.ofPattern("HH:mm")),
                             onClick = { pickingInstructionTime = true },
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (draftMode != "once") {
+                        Text(
+                            "约定到点会回到你创建它时的那个会话，由原助手来说；时间都按手机本地时区。",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (draftMode == "interval") {
+                            OutlinedTextField(
+                                value = draftIntervalHours,
+                                onValueChange = { input ->
+                                    draftIntervalHours = input.filter { it.isDigit() || it == '.' }.take(6)
+                                },
+                                label = { Text("每隔多少小时（可填小数，如 0.5）") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                "每 N 小时从「开始日期 + 触发时刻」起算；整个周期最长 7 天（168 小时）。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = draftEndDate,
+                            onValueChange = { draftEndDate = it.take(10) },
+                            label = { Text("结束日期（可选，含当天，yyyy-MM-dd）") },
+                            placeholder = { Text("比如 2027-01-31；不填就一直重复") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = draftMaxExecutions,
+                            onValueChange = { input -> draftMaxExecutions = input.filter { it.isDigit() }.take(5) },
+                            label = { Text("最多执行次数（可选）") },
+                            placeholder = { Text("不填 = 不限；跳过不计次，成功或失败计一次") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = draftQuietStart,
+                                onValueChange = { input -> draftQuietStart = input.filter { it.isDigit() || it == ':' }.take(5) },
+                                label = { Text("静默开始 HH:mm") },
+                                placeholder = { Text("如 23:00") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = draftQuietEnd,
+                                onValueChange = { input -> draftQuietEnd = input.filter { it.isDigit() || it == ':' }.take(5) },
+                                label = { Text("静默结束 HH:mm") },
+                                placeholder = { Text("如 07:00") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            "这条约定额外的静默时段（跨午夜也可以，如 23:00 到 07:00）；留空只跟全局设置走。静默期间触发的那次记为跳过、不消耗次数，也不会补发。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text("到期（到结束日期或次数用完）后", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = draftExpiry == AgreementExpiry.PAUSE,
+                                onClick = { draftExpiry = AgreementExpiry.PAUSE },
+                                label = { Text("停用（保留，可恢复）") },
+                            )
+                            FilterChip(
+                                selected = draftExpiry == AgreementExpiry.CANCEL,
+                                onClick = { draftExpiry = AgreementExpiry.CANCEL },
+                                label = { Text("直接取消") },
+                            )
+                        }
+                        Text("触发时允许使用的工具", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DraftToolMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = draftToolMode == mode,
+                                    onClick = { draftToolMode = mode },
+                                    label = { Text(mode.label) },
+                                )
+                            }
+                        }
+                        if (draftToolMode == DraftToolMode.LIST) {
+                            OutlinedTextField(
+                                value = draftAllowedTools,
+                                onValueChange = { draftAllowedTools = it.take(500) },
+                                label = { Text("工具名（逗号或空格分隔）") },
+                                placeholder = { Text("如 future_instruction_list, calendar_query, todo_list") },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Text(
+                            "白名单在装配请求时过滤：没列出来的工具不会进入这次请求；写操作原有的审批照旧要你点同意。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (draftError.isNotBlank()) {
@@ -395,33 +766,7 @@ fun FutureInstructionPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val triggerAt = LocalDateTime.of(draftDate, draftTime)
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .toEpochMilli()
-                    val problem = FutureInstructionStore.validate(draftInstruction, triggerAt)
-                    if (problem != null) {
-                        draftError = problem
-                    } else {
-                        val item = FutureInstructionStore.create(
-                            context = context,
-                            instruction = draftInstruction,
-                            triggerAt = triggerAt,
-                            title = draftTitle,
-                        )
-                        if (item == null) {
-                            draftError = "没能记下这条指令，请再试一次。"
-                        } else {
-                            addingInstruction = false
-                            instructions = FutureInstructionStore.all(context)
-                            toaster.show(
-                                "定好了：${FutureInstructionStore.formatTrigger(triggerAt)}",
-                                type = ToastType.Success,
-                            )
-                        }
-                    }
-                }) { Text("定下") }
+                TextButton(onClick = { submitDraft() }) { Text(if (editingId != null) "保存" else "定下") }
             },
             dismissButton = { TextButton(onClick = { addingInstruction = false }) { Text("算了") } },
         )
@@ -736,6 +1081,9 @@ private fun InstructionsTabContent(
     history: List<FutureInstruction>,
     onCancel: (String) -> Unit,
     onTryNow: (String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onEdit: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (pending.isEmpty() && history.isEmpty()) {
@@ -746,7 +1094,7 @@ private fun InstructionsTabContent(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "还没有定下给未来的指令。\n点右下角的「定一条」，告诉未来的自己一句话。",
+                text = "还没有定下给未来的指令或约定。\n点右下角的「定一条」，可以告诉未来的自己一句话，也可以定一条每天 / 每隔几小时的约定。",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -766,6 +1114,9 @@ private fun InstructionsTabContent(
                     item = item,
                     onCancel = { onCancel(item.id) },
                     onTryNow = { onTryNow(item.id) },
+                    onPause = { onPause(item.id) },
+                    onResume = { onResume(item.id) },
+                    onEdit = { onEdit(item.id) },
                 )
             }
         }
@@ -789,12 +1140,20 @@ private fun SectionTitle(text: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendingInstructionCard(
     item: FutureInstruction,
     onCancel: () -> Unit,
     onTryNow: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onEdit: () -> Unit,
 ) {
+    val agreement = item.agreement
+    val paused = item.status == FutureInstructionStatus.PAUSED
+    val canResume = agreement != null && paused &&
+        AgreementSchedule.canResume(agreement, item.executions, System.currentTimeMillis())
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -819,26 +1178,101 @@ private fun PendingInstructionCard(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    item.title.ifBlank { "给未来的指令" },
+                    FutureInstructionStore.titleOf(item),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
+                if (paused) {
+                    Text(
+                        if (item.isPausedByUser) "已暂停" else "已停用",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Text(item.instruction, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                formatInstructionTime(item.triggerAt),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Row(
+            if (agreement != null) {
+                Text(
+                    FutureInstructionStore.ruleSummary(agreement),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (paused) {
+                    if (canResume) {
+                        Text(
+                            "已暂停，不会自动触发；恢复时会从当时重新算下一次（不补发）。",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Text(
+                        "下次触发：${formatInstructionTime(item.nextTriggerAt ?: item.triggerAt)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    buildString {
+                        append("已执行 ${item.executions} 次（成功 ${item.successCount} · 跳过 ${item.skippedCount} · 失败 ${item.failureCount}）")
+                        agreement.maxExecutions?.let { append(" · 最多 $it 次") }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "工具：" + when (val tools = agreement.allowedTools) {
+                        null -> "全部可用"
+                        else -> if (tools.isEmpty()) "全部禁用" else tools.joinToString("、")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                item.lastRunStatus?.let { status ->
+                    Text(
+                        buildString {
+                            append("上次：${FutureInstructionStore.runStatusLabel(status)}")
+                            item.lastRunAt?.let { append(" · ${formatInstructionTime(it)}") }
+                            item.lastRunReason?.takeIf { it.isNotBlank() }?.let { append("（$it）") }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (paused && !canResume) {
+                    Text(
+                        "已到期或用完次数：点「编辑」改结束日期或次数后可以恢复，也可以直接取消。",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                Text(
+                    formatInstructionTime(item.triggerAt),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TextButton(onClick = onTryNow) { Text("现在试一下") }
+                if (!paused) {
+                    TextButton(onClick = onTryNow) { Text(if (agreement != null) "立即执行" else "现在试一下") }
+                }
+                if (agreement != null) {
+                    if (paused) {
+                        TextButton(onClick = onResume, enabled = canResume) { Text("恢复") }
+                    } else {
+                        TextButton(onClick = onPause) { Text("暂停") }
+                    }
+                    TextButton(onClick = onEdit) { Text("编辑") }
+                }
                 TextButton(onClick = onCancel) {
                     Icon(HugeIcons.Delete01, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("取消", modifier = Modifier.padding(start = 4.dp))
+                    Text(if (agreement != null) "取消约定" else "取消", modifier = Modifier.padding(start = 4.dp))
                 }
             }
         }
@@ -848,6 +1282,7 @@ private fun PendingInstructionCard(
 @Composable
 private fun HistoryInstructionCard(item: FutureInstruction) {
     val cancelled = item.status == FutureInstructionStatus.CANCELLED
+    val agreement = item.agreement
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -866,13 +1301,13 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    item.title.ifBlank { "给未来的指令" },
+                    FutureInstructionStore.titleOf(item),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    FutureInstructionStore.statusLabel(item.status),
+                    FutureInstructionStore.statusLabel(item),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -882,16 +1317,47 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                text = if (cancelled) {
-                    "原定 ${FutureInstructionStore.formatTrigger(item.triggerAt)}"
-                } else {
-                    "触发于 ${FutureInstructionStore.formatTrigger(item.firedAt ?: item.triggerAt)} · " +
-                        FutureInstructionStore.deliveryLabel(item.delivery)
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (agreement != null) {
+                Text(
+                    FutureInstructionStore.ruleSummary(agreement),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "已执行 ${item.executions} 次（成功 ${item.successCount} · 跳过 ${item.skippedCount} · 失败 ${item.failureCount}）",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                item.lastRunStatus?.let { status ->
+                    Text(
+                        buildString {
+                            append("上次：${FutureInstructionStore.runStatusLabel(status)}")
+                            item.lastRunAt?.let { append(" · ${formatInstructionTime(it)}") }
+                            item.lastRunReason?.takeIf { it.isNotBlank() }?.let { append("（$it）") }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (cancelled) {
+                    Text(
+                        "取消于 ${FutureInstructionStore.formatTrigger(item.cancelledAt ?: item.createdAt)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Text(
+                    text = if (cancelled) {
+                        "原定 ${FutureInstructionStore.formatTrigger(item.triggerAt)}"
+                    } else {
+                        "触发于 ${FutureInstructionStore.formatTrigger(item.firedAt ?: item.triggerAt)} · " +
+                            FutureInstructionStore.deliveryLabel(item.delivery)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
