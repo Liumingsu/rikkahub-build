@@ -123,6 +123,7 @@ import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import me.rerere.rikkahub.ui.pages.chat.VoicePhase
 import me.rerere.rikkahub.ui.pages.chat.VoiceSessionState
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import kotlin.uuid.Uuid
 
 @Composable
@@ -159,6 +160,7 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val material = rememberMaterialPolicy(settings.displaySetting)
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -264,13 +266,14 @@ fun ChatInput(
                     .chatInputHaze(
                         hazeState = hazeState,
                         displaySetting = settings.displaySetting,
+                        material = material,
                         containerColor = containerColor,
                         shape = containerShape,
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                color = if (settings.displaySetting.enableBlurEffect) Color.Transparent else containerColor,
+                color = if (material.pageRealtime) Color.Transparent else containerColor,
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
