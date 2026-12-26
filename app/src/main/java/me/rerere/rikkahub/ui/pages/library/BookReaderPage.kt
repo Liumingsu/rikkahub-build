@@ -62,6 +62,7 @@ import kotlin.uuid.Uuid
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.game.GamePrefs
 import me.rerere.rikkahub.data.library.Book
+import me.rerere.rikkahub.data.library.BookEditOutcome
 import me.rerere.rikkahub.data.library.BookStore
 import me.rerere.rikkahub.data.library.Chapter
 import me.rerere.rikkahub.data.library.ReadGateStore
@@ -69,6 +70,7 @@ import me.rerere.rikkahub.data.library.ReadingAnnotation
 import me.rerere.rikkahub.data.library.ReadingBagItem
 import me.rerere.rikkahub.data.library.ReadingBagStore
 import me.rerere.rikkahub.data.library.anchorLabel
+import me.rerere.rikkahub.data.library.companionName
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.writeClipboardText
@@ -79,9 +81,13 @@ import org.koin.compose.koinInject
 internal fun BookReaderPage(
     book: Book,
     onClose: () -> Unit,
+    onBookChanged: (Book) -> Unit = {},
 ) {
     val context = LocalContext.current
     val chatService: ChatService = koinInject()
+    // 本页自己的最新书快照：人类改书名/章节后立刻反映到标题栏；父级若持有书架列表也同步刷新。
+    var liveBook by remember(book.id) { mutableStateOf(book) }
+    val companion = remember { companionName() }
     var chapters by remember { mutableStateOf<List<Chapter>>(emptyList()) }
     var index by remember { mutableStateOf(book.progressChapter.coerceAtLeast(0)) }
     var showNote by remember { mutableStateOf(false) }
@@ -118,6 +124,14 @@ internal fun BookReaderPage(
     var quoteText by remember { mutableStateOf("") }
     var quoteAnchor by remember { mutableStateOf<Int?>(null) }
     var selectedSentence by remember { mutableStateOf<SelectedSentence?>(null) }
+    // 人类编辑：菜单、正在填的弹窗、正在保存/报错；AI 不能走这些入口
+    var showEditMenu by remember { mutableStateOf(false) }
+    var editDialog by remember { mutableStateOf("") }
+    var editBusy by remember { mutableStateOf(false) }
+    var editError by remember { mutableStateOf("") }
+    var editChapterIndex by remember { mutableStateOf(0) }
+    var editInitialTitle by remember { mutableStateOf("") }
+    var editInitialText by remember { mutableStateOf("") }
     // 排版结果和它对应的正文绑在一起；onTextLayout 只在重新排版时回调，不能主动清空后指望它再填回来
     val bodyLayout = remember { mutableStateOf<Pair<String, TextLayoutResult>?>(null) }
     val scheme = MaterialTheme.colorScheme
@@ -157,7 +171,7 @@ internal fun BookReaderPage(
             key = "readgate:$key",
             notice = UIMessagePart.Notice(
                 title = "共读批注",
-                text = "她在《${book.title}》$anchor 写了一条批注：「$text」。先调 book_annotations（pending_only=true）看上下文，再用 book_reply 回一句；只看她翻到的部分，别剧透。",
+                text = "她在《${liveBook.title}》$anchor 写了一条批注：「$text」。先调 book_annotations（pending_only=true）看上下文，再用 book_reply 回一句；只看她翻到的部分，别剧透。",
             ),
         )
     }
@@ -213,7 +227,7 @@ internal fun BookReaderPage(
         }
         val item = ReadingBagItem(
             bookId = book.id,
-            bookTitle = book.title,
+            bookTitle = liveBook.title,
             chapter = bagChapter,
             offset = bagOffset.coerceAtLeast(0),
             page = anchorLabel(bagChapter, bagOffset.coerceAtLeast(0)),
@@ -237,8 +251,125 @@ internal fun BookReaderPage(
         }
     }
 
+    // ---------- 人类编辑：写回 BookStore，版本号由 BookStore 自己 +1 ----------
+    val bookId = book.id
+
+    fun refreshAfterBookChange(updated: Book, jumpToLast: Boolean = false, removedIndex: Int = -1) {
+        liveBook = updated
+        bookmarks = updated.bookmarks
+        selectedSentence = null
+        quoteText = ""
+        quoteAnchor = null
+        onBookChanged(updated)
+        scope.launch {
+            val latestChapters = withContext(Dispatchers.IO) {
+                BookStore.chapters(context, updated.id)
+            }
+            chapters = latestChapters
+            val shifted = if (removedIndex >= 0 && index > removedIndex) index - 1 else index
+            index = when {
+                latestChapters.isEmpty() -> 0
+                jumpToLast -> latestChapters.lastIndex
+                else -> shifted.coerceIn(0, latestChapters.lastIndex)
+            }
+            annotations = withContext(Dispatchers.IO) {
+                ReadGateStore.annotations(context, updated.id)
+            }
+        }
+    }
+
+    fun handleEditConflict(current: Book, what: String, closeDialog: Boolean) {
+        editBusy = false
+        liveBook = current
+        bookmarks = current.bookmarks
+        onBookChanged(current)
+        if (closeDialog) {
+            editDialog = ""
+            editError = ""
+            toast = "这本书刚被改过（现在 r${current.libraryRevision}），已重新载入最新内容，请看过章节再操作。"
+        } else {
+            editError = "手慢了：这本书刚被改过（现在 r${current.libraryRevision}）。已重新载入最新内容；" +
+                "你的草稿还在，核对和最新内容不冲突后，再点一次「$what」就会按最新版本保存。"
+            toast = "书刚被改过，已重新载入最新内容"
+        }
+        scope.launch {
+            val latest = withContext(Dispatchers.IO) {
+                val fresh = BookStore.all(context).firstOrNull { it.id == current.id } ?: current
+                fresh to BookStore.chapters(context, current.id)
+            }
+            liveBook = latest.first
+            bookmarks = latest.first.bookmarks
+            chapters = latest.second
+            index = if (latest.second.isEmpty()) 0 else index.coerceIn(0, latest.second.lastIndex)
+            annotations = withContext(Dispatchers.IO) {
+                ReadGateStore.annotations(context, current.id)
+            }
+        }
+    }
+
+    fun submitEdit(
+        what: String,
+        closeOnConflict: Boolean,
+        jumpToLast: Boolean = false,
+        removedIndex: Int = -1,
+        call: () -> BookEditOutcome,
+        okToast: (Book) -> String,
+    ) {
+        editBusy = true
+        editError = ""
+        scope.launch {
+            when (val outcome = withContext(Dispatchers.IO) { call() }) {
+                is BookEditOutcome.Ok -> {
+                    editBusy = false
+                    editDialog = ""
+                    editError = ""
+                    toast = okToast(outcome.book)
+                    refreshAfterBookChange(outcome.book, jumpToLast = jumpToLast, removedIndex = removedIndex)
+                }
+                is BookEditOutcome.Conflict -> handleEditConflict(outcome.current, what, closeOnConflict)
+                is BookEditOutcome.Failed -> {
+                    editBusy = false
+                    editError = outcome.message
+                }
+            }
+        }
+    }
+
+    fun openEditDialog(kind: String) {
+        if (chapters.isEmpty() && liveBook.chapterCount > 0) {
+            toast = "还在载入这本书，稍等一下再编辑"
+            return
+        }
+        when (kind) {
+            "chapter", "delete" -> {
+                val current = chapters.getOrNull(index)
+                if (current == null) {
+                    toast = "这一章还没载入，稍等一下再试"
+                    return
+                }
+                editChapterIndex = index
+                editInitialTitle = if (kind == "chapter") current.title else ""
+                editInitialText = if (kind == "chapter") current.text else ""
+            }
+            "rename" -> {
+                editChapterIndex = index
+                editInitialTitle = liveBook.title
+                editInitialText = ""
+            }
+            "append" -> {
+                editChapterIndex = chapters.size
+                editInitialTitle = "第${chapters.size + 1}章"
+                editInitialText = ""
+            }
+        }
+        editBusy = false
+        editError = ""
+        showEditMenu = false
+        editDialog = kind
+    }
+
     if (showSkill) {
-        BookSkillPage(book = book, initialChapter = index, onClose = { showSkill = false })
+        BookSkillPage(book = liveBook, initialChapter = index, onClose = { showSkill = false })
         return
     }
 
@@ -247,7 +378,7 @@ internal fun BookReaderPage(
             TopAppBar(
                 title = {
                     Column {
-                        Text(book.title, style = MaterialTheme.typography.titleMedium)
+                        Text(liveBook.title, style = MaterialTheme.typography.titleMedium)
                         if (chapter != null) {
                             Text(
                                 chapter.title,
@@ -259,6 +390,7 @@ internal fun BookReaderPage(
                 },
                 navigationIcon = { TextButton(onClick = onClose) { Text("返回") } },
                 actions = {
+                    TextButton(onClick = { showEditMenu = true }) { Text("编辑") }
                     TextButton(onClick = { showSkill = true }) { Text("技能卡") }
                     TextButton(onClick = {
                         if (fontSize > 13f) {
@@ -640,7 +772,7 @@ internal fun BookReaderPage(
                             "all" to "全部 ${annotations.size}",
                             "pending" to "待回 ${annotations.count { it.pending }}",
                             "mine" to "我的 ${annotations.count { it.who == "user" }}",
-                            "teacher" to "先生 ${annotations.count { it.who != "user" }}",
+                            "teacher" to "$companion ${annotations.count { it.who != "user" }}",
                         ).forEach { (key, label) ->
                             FilterChip(
                                 selected = annotationFilter == key,
@@ -668,6 +800,14 @@ internal fun BookReaderPage(
                                 val container = if (isUser) scheme.tertiaryContainer else scheme.primaryContainer
                                 val contentColor = if (isUser) scheme.onTertiaryContainer else scheme.onPrimaryContainer
                                 val borderColor = if (isUser) scheme.tertiary else scheme.primary
+                                // 来源一眼分清：我手写的批注 / AI 经宿主确认后写的批注（署名固定为伙伴名）/ 停留发现
+                                val authorLabel = when {
+                                    annotation.isAiAnnotation ->
+                                        "AI 批注 · 署名 ${annotation.author.ifBlank { companion }}"
+                                    annotation.origin == "discovery" -> "$companion 的发现"
+                                    annotation.who == "user" -> "我 · 人类手写"
+                                    else -> companion
+                                }
                                 Surface(
                                     onClick = {
                                         replyTo = annotation
@@ -691,11 +831,7 @@ internal fun BookReaderPage(
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                     ) {
                                         Text(
-                                            when {
-                                                annotation.who == "assistant" && annotation.kind == "discovery" -> "先生的发现"
-                                                annotation.who == "assistant" -> "先生"
-                                                else -> "我"
-                                            },
+                                            authorLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = borderColor,
                                         )
@@ -742,7 +878,7 @@ internal fun BookReaderPage(
                                                     },
                                                 ) {
                                                     Text(
-                                                        "${if (replyIsUser) "我" else "先生"}：${reply.text}",
+                                                        "${if (replyIsUser) "我" else companion}：${reply.text}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         modifier = Modifier.padding(
                                                             horizontal = 10.dp,
@@ -1178,6 +1314,161 @@ internal fun BookReaderPage(
                     showBagAdd = false
                     bagMessage = ""
                 }) { Text("算了") }
+            },
+        )
+    }
+
+    // ---------- 人类编辑入口：改书名 / 改本章 / 追加章节 / 删章节 ----------
+
+    if (showEditMenu) {
+        BookEditMenuDialog(
+            book = liveBook,
+            chapterIndex = index,
+            chapterCount = chapters.size,
+            chapterTitle = chapter?.title.orEmpty(),
+            onDismiss = { showEditMenu = false },
+            onEditChapter = { openEditDialog("chapter") },
+            onRenameBook = { openEditDialog("rename") },
+            onAppendChapter = { openEditDialog("append") },
+            onDeleteChapter = { openEditDialog("delete") },
+        )
+    }
+
+    if (editDialog == "chapter") {
+        BookTextEditDialog(
+            title = "改第 ${editChapterIndex + 1} 章",
+            nameLabel = "章节名",
+            initialName = editInitialTitle,
+            textLabel = "这一章的正文",
+            initialText = editInitialText,
+            hint = "保存后会写回这台手机里的书，书库版本号加 1；AI 拿旧版本号提交的批注会被拒绝，需要重读。",
+            confirmLabel = "保存这一章",
+            busy = editBusy,
+            error = editError,
+            onDismiss = {
+                if (!editBusy) {
+                    editDialog = ""
+                    editError = ""
+                }
+            },
+            onConfirm = { name, text ->
+                val target = editChapterIndex
+                val expected = liveBook.libraryRevision
+                if (name.isBlank()) {
+                    editError = "章节名不能为空"
+                } else if (text.isBlank()) {
+                    editError = "这一章的正文不能为空"
+                } else {
+                    submitEdit(
+                        what = "保存这一章",
+                        closeOnConflict = false,
+                        call = { BookStore.saveChapter(context, bookId, target, expected, name, text) },
+                        okToast = { "第 ${target + 1} 章已保存 · 书库版本 r${it.libraryRevision}" },
+                    )
+                }
+            },
+        )
+    }
+
+    if (editDialog == "rename") {
+        BookTextEditDialog(
+            title = "改书名",
+            nameLabel = "书名",
+            initialName = editInitialTitle,
+            hint = "只改书名，正文和章节不动；书库版本号会加 1。",
+            confirmLabel = "保存书名",
+            busy = editBusy,
+            error = editError,
+            onDismiss = {
+                if (!editBusy) {
+                    editDialog = ""
+                    editError = ""
+                }
+            },
+            onConfirm = { name, _ ->
+                val expected = liveBook.libraryRevision
+                if (name.isBlank()) {
+                    editError = "书名不能为空"
+                } else {
+                    submitEdit(
+                        what = "改书名",
+                        closeOnConflict = false,
+                        call = { BookStore.renameBook(context, bookId, expected, name) },
+                        okToast = { "书名改成《${it.title}》了 · 书库版本 r${it.libraryRevision}" },
+                    )
+                }
+            },
+        )
+    }
+
+    if (editDialog == "append") {
+        val fallbackTitle = editInitialTitle.ifBlank { "第${chapters.size + 1}章" }
+        BookTextEditDialog(
+            title = "往后追加一章",
+            nameLabel = "新章节名",
+            initialName = editInitialTitle,
+            namePlaceholder = "不填就叫「第${chapters.size + 1}章」",
+            textLabel = "新章节正文",
+            textPlaceholder = "写下新一章的正文…",
+            hint = "接在最后一章后面；原来的章节、书签、阅读进度都不动。保存后书库版本号加 1。",
+            confirmLabel = "加进这本书",
+            busy = editBusy,
+            error = editError,
+            onDismiss = {
+                if (!editBusy) {
+                    editDialog = ""
+                    editError = ""
+                }
+            },
+            onConfirm = { name, text ->
+                val expected = liveBook.libraryRevision
+                if (text.isBlank()) {
+                    editError = "新章节的正文不能为空"
+                } else {
+                    submitEdit(
+                        what = "追加一章",
+                        closeOnConflict = false,
+                        jumpToLast = true,
+                        call = {
+                            BookStore.appendChapter(
+                                context = context,
+                                id = bookId,
+                                expectedRevision = expected,
+                                title = name.ifBlank { fallbackTitle },
+                                text = text,
+                            )
+                        },
+                        okToast = { "已追加第 ${it.chapterCount} 章 · 书库版本 r${it.libraryRevision}" },
+                    )
+                }
+            },
+        )
+    }
+
+    if (editDialog == "delete") {
+        BookDeleteChapterDialog(
+            bookTitle = liveBook.title,
+            chapterIndex = editChapterIndex,
+            chapterTitle = chapters.getOrNull(editChapterIndex)?.title.orEmpty(),
+            chapterCount = chapters.size,
+            busy = editBusy,
+            error = editError,
+            onDismiss = {
+                if (!editBusy) {
+                    editDialog = ""
+                    editError = ""
+                }
+            },
+            onConfirm = {
+                val target = editChapterIndex
+                val expected = liveBook.libraryRevision
+                submitEdit(
+                    what = "删掉这一章",
+                    closeOnConflict = true,
+                    removedIndex = target,
+                    call = { BookStore.deleteChapter(context, bookId, target, expected) },
+                    okToast = { "删掉了第 ${target + 1} 章 · 书库版本 r${it.libraryRevision}" },
+                )
             },
         )
     }
