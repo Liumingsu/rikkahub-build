@@ -113,7 +113,7 @@ private fun futureInstructionCreateTool(context: Context): Tool = Tool(
             required = listOf("instruction", "time"),
         )
     },
-    execute = { args ->
+    execute = execute@{ args ->
         val params = args.jsonObject
         val instruction = params.str("instruction").orEmpty().trim()
         val timeRaw = params.str("time").orEmpty().trim()
