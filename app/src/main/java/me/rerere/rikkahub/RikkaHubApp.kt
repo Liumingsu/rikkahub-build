@@ -32,6 +32,7 @@ import me.rerere.rikkahub.data.dream.DreamWorker
 import me.rerere.rikkahub.data.heartbeat.HeartbeatWorker
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.mediagen.MediaWorkshop
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
 import me.rerere.rikkahub.data.repository.MemorySyncWorker
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
@@ -41,6 +42,7 @@ import me.rerere.rikkahub.data.sync.RestoreFailedException
 import me.rerere.rikkahub.di.appModule
 import me.rerere.rikkahub.di.dataSourceModule
 import me.rerere.rikkahub.di.repositoryModule
+import me.rerere.rikkahub.di.turnReceiptModule
 import me.rerere.rikkahub.di.viewModelModule
 import me.rerere.rikkahub.service.MediaCreationService
 import me.rerere.rikkahub.service.RemotePhoneService
@@ -85,7 +87,7 @@ class RikkaHubApp : Application() {
             androidLogger()
             androidContext(this@RikkaHubApp)
             workManagerFactory()
-            modules(appModule, viewModelModule, dataSourceModule, repositoryModule)
+            modules(appModule, viewModelModule, dataSourceModule, repositoryModule, turnReceiptModule)
         }
         this.createNotificationChannel()
 
@@ -164,6 +166,11 @@ class RikkaHubApp : Application() {
                 get<MediaCreationService>().resumePending()
             }.onFailure {
                 Log.e(TAG, "resumeMediaCreations failed", it)
+            }
+            runCatching {
+                MediaWorkshop.get(this@RikkaHubApp).recover()
+            }.onFailure {
+                Log.e(TAG, "resumeMediaCreations(workshop) failed", it)
             }
         }
     }
