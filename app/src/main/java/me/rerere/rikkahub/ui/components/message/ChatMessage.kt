@@ -68,6 +68,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.UIMessageQuoteEntry
 import me.rerere.ai.ui.isEmptyUIMessage
 import me.rerere.hugeicons.stroke.Idea01
 import me.rerere.hugeicons.stroke.ArrowUp01
@@ -147,6 +148,8 @@ fun ChatMessage(
     onTranslateReasoning: ((UIMessage, Locale) -> Unit)? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    onQuote: (() -> Unit)? = null,
+    onQuoteEntryClick: ((UIMessageQuoteEntry) -> Unit)? = null,
 ) {
     val message = node.messages[node.selectIndex]
     if (message.isContextCheckpoint) {
@@ -244,6 +247,12 @@ fun ChatMessage(
                         LocalWorkspaceId provides assistant?.workspaceId?.toString(),
                         LocalChatOverlayText provides settings.lightOverlayText,
                     ) {
+                        message.quote?.takeIf { it.entries.isNotEmpty() }?.let { quote ->
+                            ChatMessageQuoteCard(
+                                quote = quote,
+                                onEntryClick = onQuoteEntryClick,
+                            )
+                        }
                         MessagePartsBlock(
                             assistant = assistant,
                             role = message.role,
@@ -307,6 +316,8 @@ fun ChatMessage(
                                 },
                                 onTranslate = onTranslate,
                                 onClearTranslation = onClearTranslation
+                                ,
+                                onQuote = onQuote,
                             )
                         }
                     }
@@ -350,6 +361,7 @@ fun ChatMessage(
                     navController.navigate(Screen.WebView(contentId = contentId))
                 }
             },
+            onQuote = onQuote,
             onDismissRequest = {
                 showActionsSheet = false
             }
@@ -367,7 +379,6 @@ fun ChatMessage(
 }
 
 // 思考链折叠时默认保留的尾部步骤数
-private const val COLLAPSED_VISIBLE_STEPS = 2
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -478,31 +489,15 @@ private fun MessagePartsBlock(
         when (block) {
             is MessagePartBlock.ThinkingBlock -> {
                 if (block.steps.isNotEmpty()) {
-                    val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
-                    // 等待审批的工具不能折叠起来，否则用户看不到审批按钮，这一轮会一直卡在等待审批
-                    val firstPendingIndex = block.steps.indexOfFirst { it is ThinkingStep.ToolStep && it.tool.isPending }
-                    if (firstPendingIndex != -1) {
-                        ChatMessageThinkingChain(
-                            steps = block.steps,
-                            model = model,
-                            assistant = assistant,
-                            loading = loading,
-                            onToolApproval = onToolApproval,
-                            onToolAnswer = onToolAnswer,
-                            collapsedVisibleCount = maxOf(COLLAPSED_VISIBLE_STEPS, block.steps.size - firstPendingIndex),
-                            collapsedAdaptiveWidth = isReasoningOnlyBlock,
-                        )
-                    } else {
-                        ChatMessageThinkingSummary(
-                            steps = block.steps,
-                            model = model,
-                            assistant = assistant,
-                            loading = loading,
-                            onToolApproval = onToolApproval,
-                            onToolAnswer = onToolAnswer,
-                            onTranslateReasoning = onTranslateReasoning,
-                        )
-                    }
+                    ChatMessageThinkingBlock(
+                        steps = block.steps,
+                        model = model,
+                        assistant = assistant,
+                        loading = loading,
+                        onToolApproval = onToolApproval,
+                        onToolAnswer = onToolAnswer,
+                        onTranslateReasoning = onTranslateReasoning,
+                    )
                 }
             }
 
