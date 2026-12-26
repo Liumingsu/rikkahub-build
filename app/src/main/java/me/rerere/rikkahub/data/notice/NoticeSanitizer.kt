@@ -83,8 +83,8 @@ object NoticeSanitizer {
         val titleRedacted = redact(titleSingleLine)
         val textRedacted = redact(textBody)
 
-        val titleCapped = takeCodePoints(titleRedacted.value, NoticeLimits.TITLE_STORE_MAX)
-        val textCapped = takeCodePoints(textRedacted.value, NoticeLimits.TEXT_STORE_MAX)
+        val titleCapped = takeCodePoints(titleRedacted.text, NoticeLimits.TITLE_STORE_MAX)
+        val textCapped = takeCodePoints(textRedacted.text, NoticeLimits.TEXT_STORE_MAX)
 
         return PreparedNotice(
             title = titleCapped.value,
