@@ -64,11 +64,13 @@ import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.withConversation
+import me.rerere.rikkahub.data.usage.TurnModelRefs
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.ui.components.message.ChatMessage
 import me.rerere.rikkahub.ui.components.ui.ErrorCardsDisplay
 import me.rerere.rikkahub.ui.hooks.ImeLazyListAutoScroller
 import me.rerere.rikkahub.ui.theme.ChatFontProvider
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.utils.plus
 import me.rerere.ui.components.ListSelectableItem
 
@@ -365,6 +367,8 @@ private fun ChatListNormal(
             }
         }
 
+        // 页面级实时渲染关闭（总开关 / 纯色档 / 降档）时不再向 Haze 登记可模糊来源层。
+        val material = rememberMaterialPolicy(settings.displaySetting)
         ChatFontProvider(displaySetting = settings.displaySetting) {
             LazyColumn(
                 state = state,
@@ -378,7 +382,7 @@ private fun ChatListNormal(
                 modifier = Modifier
                     .fillMaxSize()
                     .topFadingEdge(innerPadding.calculateTopPadding() + 24.dp)
-                    .hazeSource(state = hazeState),
+                    .then(if (material.pageRealtime) Modifier.hazeSource(state = hazeState) else Modifier),
             ) {
             itemsIndexed(
                 items = conversation.messageNodes,
@@ -437,6 +441,10 @@ private fun ChatListNormal(
                             onQuote = onQuoteMessage?.let { callback -> { callback(node) } },
                             onQuoteEntryClick = onQuoteEntryClick,
                             lastMessage = index == lastMessageIndex,
+                            conversationId = conversation.id.toString(),
+                            turnReceiptModelsByConfigId = remember(settings.providers) {
+                                TurnModelRefs.indexModels(settings.providers)
+                            },
                         )
                             // 多选态用透明遮罩接管整条气泡点击：点任意消息 = 选它或从锚点区间连选
                             if (selectionState.selecting) {
