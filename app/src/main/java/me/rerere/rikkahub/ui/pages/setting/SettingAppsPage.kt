@@ -110,10 +110,14 @@ fun SettingAppsPage() {
                     AppItem("待办", HugeIcons.CheckList) { navController.navigate(Screen.Todo) }
                     AppItem("他的一天", HugeIcons.Calendar03) { navController.navigate(Screen.Day) }
                     AppItem("通知", HugeIcons.Notification01) { navController.navigate(Screen.Notice) }
+                    AppItem("主动通知", HugeIcons.Notification01) { navController.navigate(Screen.NotifyUser) }
                     AppItem("健康数据", HugeIcons.Pulse01) { navController.navigate(Screen.Health) }
         AppItem("哨兵", HugeIcons.Clock01) { navController.navigate(Screen.Heartbeat) }
                     AppItem("记忆库", HugeIcons.Book03) {
                         navController.navigate(Screen.MemoryCloud)
+                    }
+                    AppItem("本机记忆", HugeIcons.Book04) {
+                        navController.navigate(Screen.LocalMemory)
                     }
                     AppItem("念头池", HugeIcons.Moon02) { navController.navigate(Screen.Dream) }
                     AppItem("地球", HugeIcons.Earth) { navController.navigate(Screen.Globe) }
