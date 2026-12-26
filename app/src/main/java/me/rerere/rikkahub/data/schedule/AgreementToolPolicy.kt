@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.schedule
 
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -51,7 +52,7 @@ object AgreementToolPolicy {
                 put("agreementId", agreementId)
                 put("triggerKey", triggerKey)
                 if (allowedTools != null) {
-                    putJsonArray("allowedTools") { allowedTools.forEach { add(it) } }
+                    putJsonArray("allowedTools") { allowedTools.forEach { add(JsonPrimitive(it)) } }
                 }
             })
         }
