@@ -39,6 +39,8 @@ data class UIMessage(
     // 请求期间生成的内部消息；该标记仅在内存中使用
     @Transient
     val isSynthetic: Boolean = false,
+    // 用户引用消息的快照；旧消息缺省为 null，随消息持久化，请求时由 ChatRequestFactory 注入模型输入
+    val quote: UIMessageQuote? = null,
 ) {
     fun summaryAsText(maxLength: Int = Int.MAX_VALUE): String {
         val text = "[${role.name}]: " + parts.joinToString(separator = "\n") { part ->
