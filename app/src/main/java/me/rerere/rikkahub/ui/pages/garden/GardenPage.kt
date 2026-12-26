@@ -70,6 +70,11 @@ fun GardenPage() {
     var editing by remember { mutableStateOf<GardenEntry?>(null) }
     var composing by remember { mutableStateOf(false) }
     var lockedNotice by remember { mutableStateOf<GardenEntry?>(null) }
+    // 「整理今天 / 管理这一天」只作用于日记领域；整理结果一律新增，不覆盖旧稿。
+    var organizingDay by remember { mutableStateOf<LocalDate?>(null) }
+    var organizerFocus by remember { mutableStateOf<GardenEntry?>(null) }
+    var managingDay by remember { mutableStateOf<LocalDate?>(null) }
+    var manageAfterEdit by remember { mutableStateOf<LocalDate?>(null) }
     // 顶部 tab：后花园 / 小角落。rememberSaveable 让转屏后仍停在原来的 tab。
     var tab by rememberSaveable { mutableStateOf(GARDEN_TAB_GARDEN) }
     // 列表滚动位置提升到页面级：切到小角落再切回来时，LazyColumn 重新组合也能回到原位置。
@@ -97,6 +102,67 @@ fun GardenPage() {
                 composing = false
                 editing = null
                 reload()
+                val backToManage = manageAfterEdit
+                manageAfterEdit = null
+                if (backToManage != null) managingDay = backToManage
+            },
+            onReorganize = { entry ->
+                // 从阅读页直接重新整理：关掉阅读页进入整理页；整理结果另存新篇，不改这一篇。
+                val entryDay = entry.toLocalDate()
+                composing = false
+                editing = null
+                manageAfterEdit = null
+                managingDay = null
+                organizerFocus = entry
+                organizingDay = entryDay
+            },
+        )
+        return
+    }
+
+    val organizingDate = organizingDay
+    if (organizingDate != null) {
+        DiaryOrganizerScreen(
+            date = organizingDate,
+            focusEntry = organizerFocus,
+            onDismiss = {
+                organizingDay = null
+                organizerFocus = null
+                reload()
+            },
+            onSaved = { _ ->
+                organizingDay = null
+                organizerFocus = null
+                kind = GardenKind.DIARY
+                selected = organizingDate
+                showAll = false
+                reload()
+            },
+        )
+        return
+    }
+
+    val managingDate = managingDay
+    if (managingDate != null) {
+        DiaryDayManagerScreen(
+            date = managingDate,
+            onBack = {
+                managingDay = null
+                reload()
+            },
+            onEdit = { entry ->
+                // 时间锁稿在管理页只显示占位；不从这里打开阅读，避免绕过解锁时间。
+                if (!entry.isLocked()) {
+                    kind = GardenKind.DIARY
+                    manageAfterEdit = managingDate
+                    managingDay = null
+                    editing = entry
+                }
+            },
+            onOrganize = { focus ->
+                organizerFocus = focus
+                organizingDay = managingDate
+                managingDay = null
             },
         )
         return
@@ -214,6 +280,24 @@ fun GardenPage() {
                             }
                         }
 
+                        if (kind == GardenKind.DIARY && !showAll) {
+                            item {
+                                DayDiaryActionCard(
+                                    date = selected,
+                                    entries = dayEntries,
+                                    onOrganize = {
+                                        organizerFocus = null
+                                        organizingDay = selected
+                                    },
+                                    onReorganize = { entry ->
+                                        organizerFocus = entry
+                                        organizingDay = selected
+                                    },
+                                    onManage = { managingDay = selected },
+                                )
+                            }
+                        }
+
                         if (showAll) {
                             if (allEntries.isEmpty()) {
                                 item { EmptyHint(kind) }
@@ -302,7 +386,7 @@ fun GardenPage() {
 }
 
 @Composable
-private fun GlassCard(
+internal fun GlassCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -315,6 +399,123 @@ private fun GlassCard(
             .border(1.dp, GlassStroke, RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
+    )
+}
+
+/** 当天的日记操作卡：整理（新增）、管理这一天、对上次整理稿重新整理。 */
+@Composable
+private fun DayDiaryActionCard(
+    date: LocalDate,
+    entries: List<GardenEntry>,
+    onOrganize: () -> Unit,
+    onReorganize: (GardenEntry) -> Unit,
+    onManage: () -> Unit,
+) {
+    val context = LocalContext.current
+    val restorable = remember(entries, date) {
+        GardenStore.restorableTrash(context.applicationContext, date.toString()).size
+    }
+    val lastGenerated = remember(entries) {
+        entries.filter { it.generation != null && !it.isLocked() }.maxByOrNull { it.createdAt }
+    }
+    val today = date == LocalDate.now()
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${gardenDateLabel(date)} · ${gardenWeekdayCn(date)}",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GardenInk,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        entries.isEmpty() -> "这一天还没有日记"
+                        entries.size == 1 -> "这一天有 1 篇日记"
+                        else -> "这一天有 ${entries.size} 篇日记"
+                    },
+                    fontSize = 12.sp,
+                    color = GardenMuted,
+                )
+            }
+            if (entries.isNotEmpty()) {
+                OrganizerPillButton(
+                    text = "管理这一天",
+                    onClick = onManage,
+                    primary = false,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (entries.isEmpty()) {
+                "从这一天的聊天里整理一篇：先看草稿，确认后才会存成新日记；手写稿和旧整理稿都不会被改动。"
+            } else {
+                "可以再整理一篇（新增，不覆盖旧稿），也可以在「管理这一天」里逐篇编辑、重新整理、标记「不参与回忆」或删掉。"
+            },
+            fontSize = 11.sp,
+            lineHeight = 17.sp,
+            color = GardenMuted,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OrganizerPillButton(
+                text = if (entries.isEmpty()) {
+                    if (today) "整理今天" else "整理这一天"
+                } else {
+                    "再整理一篇"
+                },
+                onClick = onOrganize,
+                modifier = Modifier.weight(1f),
+                primary = true,
+            )
+            if (lastGenerated != null) {
+                Text(
+                    text = "重新整理上次稿",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MoonPurpleDeep,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MoonPurpleSoft.copy(alpha = 0.6f))
+                        .clickable { onReorganize(lastGenerated) }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+            }
+        }
+        if (restorable > 0) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = "今天移走了 $restorable 篇，当天内还能恢复：",
+                fontSize = 11.sp,
+                color = GardenMuted,
+            )
+            Spacer(Modifier.height(5.dp))
+            OrganizerPillButton(
+                text = "去管理这一天恢复",
+                onClick = onManage,
+                modifier = Modifier.fillMaxWidth(),
+                primary = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntryTag(text: String, tint: Color) {
+    Text(
+        text = text,
+        fontSize = 9.sp,
+        color = tint,
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(tint.copy(alpha = 0.10f))
+            .padding(horizontal = 5.dp, vertical = 2.dp),
     )
 }
 
@@ -430,6 +631,23 @@ private fun EntryRow(entry: GardenEntry, onClick: () -> Unit) {
                         color = if (mine) GardenMuted else MoonPurpleDeep,
                     )
                 }
+                if (!locked && (entry.generation != null || entry.recallExcluded)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val generation = entry.generation
+                        if (generation != null) {
+                            EntryTag(
+                                text = if (generation.partial) "未完成草稿" else "整理稿",
+                                tint = if (generation.partial) Color(0xFFB07A3A) else MoonPurpleDeep,
+                            )
+                        }
+                        if (entry.recallExcluded) {
+                            EntryTag(text = "不参与回忆", tint = MoonPurpleDeep)
+                        }
+                    }
+                }
                 if (!locked && entry.comments.isNotEmpty()) {
                     val last = entry.comments.last()
                     Text(
@@ -459,5 +677,11 @@ private fun EmptyHint(kind: GardenKind) {
     }
 }
 
+/**
+ * 条目归属的一天：整理稿按 [GardenEntry.diaryDate]（补写旧日期时 createdAt 是整理时间，不能拿来归档）；
+ * 手写稿或旧数据没写 diaryDate 时仍按 createdAt 的本地日期。
+ */
 private fun GardenEntry.toLocalDate(): LocalDate =
-    Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    runCatching { LocalDate.parse(dayKey()) }.getOrElse {
+        Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
