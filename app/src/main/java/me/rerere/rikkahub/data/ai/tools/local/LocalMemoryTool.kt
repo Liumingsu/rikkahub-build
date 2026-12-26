@@ -390,7 +390,7 @@ private fun handleHistory(context: Context, scope: String, obj: JsonObject): Str
     }.toString()
 }
 
-private fun handleSearch(context: Context, scope: String, obj: JsonObject): String {
+private suspend fun handleSearch(context: Context, scope: String, obj: JsonObject): String {
     val rawQuery = obj.stringOrNull("query") ?: ""
     val query = LocalMemoryText.normalizeQuery(rawQuery)
     val limit = clampInt(obj.intOrNull("limit"), LocalMemoryLimits.SEARCH_LIMIT_DEFAULT, 1, LocalMemoryLimits.SEARCH_LIMIT_MAX)
