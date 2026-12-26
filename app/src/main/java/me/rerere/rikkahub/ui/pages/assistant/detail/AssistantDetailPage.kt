@@ -189,6 +189,13 @@ fun AssistantDetailPage(id: String) {
                     )
                 }
             }
+
+            item {
+                AssistantToolDisplayPolicyCard(
+                    assistant = assistant,
+                    onUpdate = { vm.update(it) },
+                )
+            }
         }
     }
 }
