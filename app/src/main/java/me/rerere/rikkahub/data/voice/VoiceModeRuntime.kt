@@ -45,6 +45,9 @@ object VoiceModeRuntime {
 
     fun isActive(conversationId: Uuid): Boolean = activeConversations.containsKey(conversationId)
 
+    /** 是否有任意会话正处于语音通话/语音模式中；用于主动来电的「已有通话」守卫。 */
+    fun hasActiveVoiceCall(): Boolean = activeConversations.isNotEmpty()
+
     fun setTone(conversationId: Uuid, tone: VoiceTone?) {
         if (tone == null) tones.remove(conversationId) else tones[conversationId] = tone
     }
