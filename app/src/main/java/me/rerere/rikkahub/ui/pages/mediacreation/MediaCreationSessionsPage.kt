@@ -26,15 +26,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,17 +45,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.ImageToVideo
+import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.PencilEdit01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.mediagen.MediaWorkshop
+import me.rerere.rikkahub.data.mediagen.WorkshopTaskState
 import me.rerere.rikkahub.data.model.MediaCreationSession
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ItemAction
 import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.heroContainer
+import me.rerere.rikkahub.ui.pages.imggen.MediaWorkshopPage
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import me.rerere.rikkahub.utils.toMessageTimeString
@@ -75,6 +83,22 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
     val listState = rememberLazyListState()
     // 列表滚动后把按钮收成只剩图标，少挡一点内容
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+
+    // 图像创作工坊：全屏内容叠加在会话列表之上（不新增导航路由、不改共享 NavHost）
+    val context = LocalContext.current
+    var showWorkshop by rememberSaveable { mutableStateOf(false) }
+    val workshop = remember { MediaWorkshop.get(context.applicationContext) }
+    val workshopTasks by workshop.tasks.collectAsStateWithLifecycle()
+    val workshopPending = remember(workshopTasks) {
+        workshopTasks.count { it.state == WorkshopTaskState.AWAITING_CONFIRMATION }
+    }
+    LaunchedEffect(Unit) {
+        runCatching { workshop.ensureLoaded() }
+    }
+    if (showWorkshop) {
+        MediaWorkshopPage(onClose = { showWorkshop = false })
+        return
+    }
 
     val open: (Uuid) -> Unit = { id ->
         navController.navigate(Screen.MediaCreation(id.toString())) { launchSingleTop = true }
@@ -108,6 +132,43 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
             // 会话之间互不相关，各自一张卡片，不做成分组
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "media-workshop-entry") {
+                ListItem(
+                    onClick = { showWorkshop = true },
+                    shapes = ListItemDefaults.shapes(shape = RoundedCornerShape(24.dp)),
+                    colors = CustomColors.listItemColors,
+                    modifier = Modifier.animateItem(),
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(MaterialTheme.shapes.large)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.PaintBoard,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    },
+                    headlineContent = { Text("图像创作工坊") },
+                    supportingContent = {
+                        Text(
+                            if (workshopPending > 0) {
+                                "待确认 $workshopPending 个 · 参考图与改图 · 确认后才会提交扣费"
+                            } else {
+                                "参考图与改图 · 异步任务队列 · 确认后再扣费"
+                            },
+                        )
+                    },
+                    trailingContent = {
+                        Icon(HugeIcons.ArrowRight01, contentDescription = "进入图像创作工坊")
+                    },
+                )
+            }
+
             if (sessions?.isEmpty() == true) {
                 item {
                     EmptySessionsState(modifier = Modifier.fillParentMaxHeight(0.7f))
