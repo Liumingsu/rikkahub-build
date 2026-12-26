@@ -191,6 +191,10 @@ fun AssistantDetailPage(id: String) {
             }
 
             item {
+                DeferredToolsSettingCard(assistantId = assistant.id)
+            }
+
+            item {
                 AssistantToolDisplayPolicyCard(
                     assistant = assistant,
                     onUpdate = { vm.update(it) },
