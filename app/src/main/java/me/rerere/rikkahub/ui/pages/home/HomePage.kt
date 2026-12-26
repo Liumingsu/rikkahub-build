@@ -69,10 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -100,9 +98,13 @@ import me.rerere.rikkahub.data.home.removeHomeItem
 import me.rerere.rikkahub.data.home.sanitizeDesktopLayout
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
 import me.rerere.rikkahub.ui.pages.chat.ChatDrawerContentForHome
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.LocalMaterialPhotoBackdrop
+import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.utils.navigateToChatPage
 import java.io.File
 import java.time.LocalDate
@@ -141,6 +143,7 @@ fun HomePage() {
     }
     val skin = remember(dark) { homeSkin(dark) }
     val hazeState = rememberHazeState()
+    val customPhotoBackdrop = layout.backgroundMode == BACKGROUND_IMAGE && !layout.backgroundPath.isNullOrBlank()
     val artwork = rememberHomeArtwork(dark)
     val scope = rememberCoroutineScope()
     val activity = LocalActivity.current
@@ -263,7 +266,11 @@ fun HomePage() {
         onOpenChat = openChat,
     )
 
-    CompositionLocalProvider(LocalHomeEdgeFlow provides edgeFlow) {
+    CompositionLocalProvider(
+        LocalHomeEdgeFlow provides edgeFlow,
+        LocalMaterialPhotoBackdrop provides customPhotoBackdrop,
+    ) {
+        MaterialPolicyProvider(settings.displaySetting) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = true,
@@ -391,6 +398,7 @@ fun HomePage() {
 
             }
         }
+    }
     }
 }
 
@@ -567,17 +575,11 @@ private fun HomeHero(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
-    val heroStyle = rememberHeroGlassStyle(shape, skin)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 150.dp)
-            .hazeGlass(
-                input = HazeInput.Sources(hazeState),
-                style = heroStyle,
-            )
-            .clip(shape)
-            .homeFlowingEdge(shape = shape, skin = skin, width = 1.4.dp)
+            .homeHeroGlass(shape = shape, skin = skin, hazeState = hazeState)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -661,8 +663,10 @@ private fun HomeBackdrop(
     artwork: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
-    // hazeSource 必须包住所有会被模糊的内容；玻璃片本身在网格里叠在它上面
-    Box(modifier = modifier.hazeSource(hazeState)) {
+    // 页面级实时渲染关闭（总开关 / 纯色档 / 降档 / 省电等）时不再登记 Haze 来源层；
+    // 开启时 hazeSource 必须包住所有会被模糊的内容，玻璃片本身在网格里叠在它上面。
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    Box(modifier = modifier.then(if (material.pageRealtime) Modifier.hazeSource(hazeState) else Modifier)) {
         val imagePath = layout.backgroundPath
         when (layout.backgroundMode) {
             BACKGROUND_IMAGE -> {
