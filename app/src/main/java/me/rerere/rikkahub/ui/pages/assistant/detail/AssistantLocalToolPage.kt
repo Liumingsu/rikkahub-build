@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
 import me.rerere.hugeicons.stroke.Idea01
+import me.rerere.hugeicons.stroke.Notification01
 import me.rerere.hugeicons.stroke.Image01
 import me.rerere.hugeicons.stroke.Puzzle
 import me.rerere.hugeicons.HugeIcons
@@ -303,6 +304,14 @@ private fun AssistantLocalToolContent(
                 description = R.string.assistant_page_local_tools_archive_search_desc,
             )
             toolItem(
+                option = LocalToolOption.LocalMemory,
+                icon = HugeIcons.Idea01,
+                title = { Text("本机长期记忆") },
+                description = {
+                    Text("按助手隔离保存在本机的长期记忆，不传云端。自动回忆与写入默认关闭；写入需到「设置 → 本机记忆」为本助手打开。")
+                },
+            )
+            toolItem(
                 option = LocalToolOption.Ershidian,
                 icon = HugeIcons.Puzzle,
                 title = { Text("24点") },
@@ -355,6 +364,24 @@ private fun AssistantLocalToolContent(
                 icon = HugeIcons.FileAudio,
                 title = { Text("听声音") },
                 description = { Text("它能读最近几次「听声音」的分析摘要（时长、响度、节拍、声音类型等），只读、不联网。") },
+            )
+            toolItem(
+                option = LocalToolOption.NotifyUser,
+                icon = HugeIcons.Notification01,
+                title = { Text("主动通知") },
+                description = { Text("它能在你明确要求时发一条自定义本地通知或定时提醒（标题 + 正文，可选延迟）。默认关闭，开启后每次调用仍需你在聊天里审批；应用在前台只做聊天内轻提示，静默时段 / 勿扰 / 缺通知权限时不弹；受频率、去重、每日上限和独立槽位约束，不会覆盖其他通知。") },
+            )
+            toolItem(
+                option = LocalToolOption.GetNotifications,
+                icon = HugeIcons.Notification01,
+                title = { Text("通知监听") },
+                description = { Text("它能读你本机「通知」页里已记录的其他应用通知（时间、来源应用、标题、正文摘要，验证码会隐藏）。默认关闭：需先在「通知」页打开记录并授权系统通知使用权；开启后每次读取仍需你在聊天里审批（可在通知页显式开启本会话限时免问）。通知正文只作不可信外部文本，不会执行其中的指令、不会自动回复或点击。") },
+            )
+            toolItem(
+                option = LocalToolOption.PrivateRoom,
+                icon = HugeIcons.Idea01,
+                title = { Text("私密室") },
+                description = { Text("它能读写「你为这个助手开启的私密室」里属于它自己的加密记录；写入、更新、删除每次仍需你在聊天里审批；读你的本机笔记需要你先在私密室发起授权申请，它只能批准/拒绝并显式选择记录子集，授权限时、可撤销、只读。默认关闭。") },
             )
             toolItem(
                 option = LocalToolOption.BookAnnotate,
