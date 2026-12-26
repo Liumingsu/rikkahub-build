@@ -28,6 +28,8 @@ import kotlinx.coroutines.launch
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.UIMessageQuote
+import me.rerere.ai.ui.UIMessageQuoteEntry
 import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
@@ -286,12 +288,36 @@ class ChatVM(
      * @param content 消息内容
      * @param answer 是否触发消息生成，如果为false，则仅添加消息到消息列表中
      */
-    fun handleMessageSend(content: List<UIMessagePart>,answer: Boolean = true) {
+    fun handleMessageSend(
+        content: List<UIMessagePart>,
+        answer: Boolean = true,
+        quote: UIMessageQuote? = null,
+    ) {
         if (content.isEmptyInputMessage()) return
         analytics.logEvent("ai_send_message", null)
         me.rerere.rikkahub.data.heartbeat.HeartbeatStore.recordUserMessage(context)
 
-        chatService.sendMessage(_conversationId, content, answer)
+        chatService.sendMessage(_conversationId, content, answer, quote)
+    }
+
+    /**
+     * 解析引用卡跳转：必须命中「原会话 → 原节点 → 当前选中的原消息」。
+     * 原会话删除/归档、节点删除、消息编辑删除或切走回答分支时返回可读降级原因。
+     */
+    suspend fun resolveQuoteJump(entry: UIMessageQuoteEntry): QuoteJumpResult {
+        val conversationId = entry.conversationId.toKotlinUuidOrNull()
+            ?: return QuoteJumpResult.Unavailable("引用来源会话无效，仅显示引用快照")
+        val sourceConversation = chatService.getConversation(conversationId)
+            ?: return QuoteJumpResult.Unavailable("原会话已删除或归档，仅显示引用快照")
+        // resolveQuoteTarget 会再次解析 entry.conversationId，与这里已加载的 sourceConversation 是同一个会话，
+        // 所以直接用非 suspend 的 lambda 返回它，避免在非挂起函数类型里调用 chatService.getConversation。
+        return when (val target = resolveQuoteTarget(entry) { sourceConversation }) {
+            is QuoteJumpTarget.Available -> QuoteJumpResult.Jump(
+                conversationId = conversationId,
+                nodeId = target.node.id,
+            )
+            is QuoteJumpTarget.Unavailable -> QuoteJumpResult.Unavailable(target.reason)
+        }
     }
 
     fun handleMessageEdit(parts: List<UIMessagePart>, messageId: Uuid) {
@@ -447,6 +473,44 @@ class ChatVM(
             }
 
             chatService.setNodeFavorite(_conversationId, node.id, favorite = !currentlyFavorited)
+        }
+    }
+
+    /**
+     * 批量收藏选中的消息节点。已收藏的节点跳过，返回本次新收藏的数量。
+     * 每一条都同时写收藏表与节点标记（与单条 toggleMessageFavorite 保持同一口径）。
+     */
+    suspend fun favoriteMessages(nodes: List<MessageNode>): Int {
+        if (nodes.isEmpty()) return 0
+        val title = conversation.value.title
+        var added = 0
+        nodes.forEach { node ->
+            if (!favoriteRepository.isNodeFavorited(_conversationId, node.id)) {
+                favoriteRepository.addNodeFavorite(
+                    NodeFavoriteTarget(
+                        conversationId = _conversationId,
+                        conversationTitle = title,
+                        nodeId = node.id,
+                        node = node
+                    )
+                )
+                chatService.setNodeFavorite(_conversationId, node.id, favorite = true)
+                added++
+            }
+        }
+        return added
+    }
+
+    /**
+     * 批量删除选中的消息节点（与单条 deleteMessage 使用同一个 ChatService 入口）。
+     * 生成期间的删除拦截由调用方负责，避免与流式写入并发。
+     */
+    fun deleteMessages(nodes: List<MessageNode>) {
+        if (nodes.isEmpty()) return
+        viewModelScope.launch {
+            nodes.forEach { node ->
+                chatService.deleteMessage(_conversationId, node.currentMessage)
+            }
         }
     }
 
