@@ -9,7 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import me.rerere.rikkahub.RouteActivity
 
-/** 被锁应用被打开时，发一条高优先级通知，点了才进解锁页。 */
+/** 被锁应用被打开时，发一条高优先级通知；点通知回到对话主界面（并非解锁页，解除仍由模型或用户自行决定）。 */
 object AppLockNotifier {
     private const val CHANNEL = "app_lock"
 
@@ -53,6 +53,6 @@ object AppLockNotifier {
             .build()
 
         runCatching { mgr.notify(pkg.hashCode(), notification) }
-        AppLockLog.d(app, "解锁通知已发出：" + pkg)
+        AppLockLog.d(app, "被锁通知已发出：" + pkg)
     }
 }
