@@ -71,6 +71,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.utils.plus
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -147,6 +148,8 @@ internal fun ChatListPreview(
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val query = searchQuery.trim()
+    // 与 ChatList 一致：页面级实时渲染未生效时不再登记 Haze 来源层。
+    val material = rememberMaterialPolicy(settings.displaySetting)
 
     // 长对话里逐条做正则清洗很慢，放到后台算；没算完时为 null。
     // 生成中节点每个 chunk 都在变，conflate 掉中间状态，只算最新的
@@ -197,7 +200,7 @@ internal fun ChatListPreview(
             modifier = Modifier
                 .fillMaxSize()
                 .topFadingEdge(listTop)
-                .hazeSource(state = hazeState),
+                .then(if (material.pageRealtime) Modifier.hazeSource(state = hazeState) else Modifier),
         ) {
             if (loaded && filtered.isEmpty()) {
                 item(key = PreviewEmptyKey) {
