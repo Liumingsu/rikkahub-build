@@ -87,7 +87,7 @@ internal fun DeferredToolsSettingCard(assistantId: Uuid) {
                 EstimateLines(current)
             }
         }
-        formItem(
+        item(
             headlineContent = { Text("发现、调用与审批边界") },
             supportingContent = {
                 Text(
