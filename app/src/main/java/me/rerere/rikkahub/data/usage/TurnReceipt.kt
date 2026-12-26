@@ -119,7 +119,7 @@ enum class TurnPriceStatus {
 object TurnCurrency {
     const val USD: String = "USD"
     const val CNY: String = "CNY"
-    const val DISPLAY_CURRENCIES: List<String> = listOf(USD, CNY)
+    val DISPLAY_CURRENCIES: List<String> = listOf(USD, CNY)
 
     /** 渲染给用户看的中文名称。 */
     fun displayName(code: String): String = when (normalize(code)) {
