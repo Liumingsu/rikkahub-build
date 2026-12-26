@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.games
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -36,6 +38,9 @@ import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import kotlin.random.Random
+import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 
 /**
  * 游戏页液态玻璃皮肤。
@@ -229,22 +234,46 @@ internal fun Modifier.gamesGlassTile(
     skin: GamesHubSkin,
     hazeState: HazeState,
     blurRadius: Dp = 10.dp,
-): Modifier = this
-    .clip(shape)
-    .hazeBlur(
-        input = HazeInput.Sources(hazeState),
-        style = HazeBlurStyle.Material3 { blurRadius(if (skin.dark) blurRadius else blurRadius - 1.dp) },
+): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val radius = material.capBlurRadius(
+        when {
+            material.mode == DisplayMaterialMode.FOLLOW_THEME -> if (skin.dark) blurRadius else blurRadius - 1.dp
+            // 其它档位由统一滑杆决定；预览小卡传更小的 blurRadius，按相对偏移跟着缩
+            material.glassMode -> base + 2.dp + (blurRadius - 10.dp)
+            else -> base + (blurRadius - 10.dp)
+        }
     )
-    .background(Brush.verticalGradient(listOf(skin.tileFillTop, skin.tileFillBottom)), shape)
-    .background(
-        Brush.verticalGradient(
-            0f to skin.tileHighlight,
-            0.42f to Color.Transparent,
-            1f to Color.Transparent,
-        ),
-        shape,
-    )
-    .gamesFlowingEdge(shape = shape, skin = skin, width = 1.15.dp)
+    if (!material.pageRealtime) {
+        // 纯色 / 实时渲染关闭 / 系统降级：不挂 Haze，改为不透明合成底色 + 静态描边
+        return this
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(skin.tileFillTop.compositeOver(skin.bgMid), skin.tileFillBottom.compositeOver(skin.bgMid)),
+                ),
+                shape,
+            )
+            .border(1.dp, skin.edgeBase, shape)
+    }
+    return this
+        .clip(shape)
+        .hazeBlur(
+            input = HazeInput.Sources(hazeState),
+            style = HazeBlurStyle.Material3 { blurRadius(radius) },
+        )
+        .background(Brush.verticalGradient(listOf(skin.tileFillTop, skin.tileFillBottom)), shape)
+        .background(
+            Brush.verticalGradient(
+                0f to skin.tileHighlight,
+                0.42f to Color.Transparent,
+                1f to Color.Transparent,
+            ),
+            shape,
+        )
+        .gamesFlowingEdge(shape = shape, skin = skin, width = 1.15.dp)
+}
 
 /** 玻璃胶囊按钮 / 选项（取消、完成、标签、相册选择等）。active 时底色和描边更亮。 */
 @Composable
@@ -254,12 +283,27 @@ internal fun Modifier.gamesGlassPill(
     hazeState: HazeState,
     active: Boolean = false,
 ): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val radius = material.capBlurRadius(
+        when {
+            material.mode == DisplayMaterialMode.FOLLOW_THEME -> if (skin.dark) 10.dp else 9.dp
+            material.glassMode -> base + 2.dp
+            else -> base
+        }
+    )
     val fill = if (active) skin.pillFillActive else skin.pillFill
+    if (!material.pageRealtime) {
+        return this
+            .clip(shape)
+            .background(fill.compositeOver(skin.bgMid), shape)
+            .border(1.dp, skin.edgeBase, shape)
+    }
     return this
         .clip(shape)
         .hazeBlur(
             input = HazeInput.Sources(hazeState),
-            style = HazeBlurStyle.Material3 { blurRadius(if (skin.dark) 10.dp else 9.dp) },
+            style = HazeBlurStyle.Material3 { blurRadius(radius) },
         )
         .background(fill, shape)
         .gamesFlowingEdge(shape = shape, skin = skin, width = if (active) 1.25.dp else 1.dp)
@@ -272,14 +316,36 @@ internal fun Modifier.gamesGlassPanel(
     skin: GamesHubSkin,
     hazeState: HazeState,
     blurRadius: Dp = 18.dp,
-): Modifier = this
-    .clip(shape)
-    .hazeBlur(
-        input = HazeInput.Sources(hazeState),
-        style = HazeBlurStyle.Material3 { blurRadius(blurRadius) },
+): Modifier {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    val base = material.interfaceBlurRadius
+    val radius = material.capBlurRadius(
+        when {
+            material.mode == DisplayMaterialMode.FOLLOW_THEME -> blurRadius
+            material.glassMode -> base + 8.dp
+            else -> base + 6.dp
+        }
     )
-    .background(Brush.verticalGradient(listOf(skin.panelFillTop, skin.panelFillBottom)), shape)
-    .gamesFlowingEdge(shape = shape, skin = skin, width = 1.1.dp)
+    if (!material.pageRealtime) {
+        return this
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(skin.panelFillTop.compositeOver(skin.bgMid), skin.panelFillBottom.compositeOver(skin.bgMid)),
+                ),
+                shape,
+            )
+            .border(1.dp, skin.edgeBase, shape)
+    }
+    return this
+        .clip(shape)
+        .hazeBlur(
+            input = HazeInput.Sources(hazeState),
+            style = HazeBlurStyle.Material3 { blurRadius(radius) },
+        )
+        .background(Brush.verticalGradient(listOf(skin.panelFillTop, skin.panelFillBottom)), shape)
+        .gamesFlowingEdge(shape = shape, skin = skin, width = 1.1.dp)
+}
 
 /**
  * 整页背景层：默认玻璃渐变 + 光晕 + 星尘；选了相册图时原图铺满，再叠可读性蒙层。
@@ -292,10 +358,11 @@ internal fun GamesHubBackdrop(
     hazeState: HazeState,
     modifier: Modifier = Modifier,
 ) {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .hazeSource(hazeState),
+            .then(if (material.pageRealtime) Modifier.hazeSource(hazeState) else Modifier),
     ) {
         GamesBackdropArtwork(prefs = prefs, skin = skin)
     }
