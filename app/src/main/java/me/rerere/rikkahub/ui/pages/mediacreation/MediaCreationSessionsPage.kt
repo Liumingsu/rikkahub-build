@@ -153,7 +153,6 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
                             )
                         }
                     },
-                    headlineContent = { Text("图像创作工坊") },
                     supportingContent = {
                         Text(
                             if (workshopPending > 0) {
@@ -166,7 +165,10 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
                     trailingContent = {
                         Icon(HugeIcons.ArrowRight01, contentDescription = "进入图像创作工坊")
                     },
-                )
+                ) {
+                    // 1.5 的 Expressive ListItem 用末尾 content lambda 作为标题，没有 headlineContent 参数
+                    Text("图像创作工坊")
+                }
             }
 
             if (sessions?.isEmpty() == true) {
