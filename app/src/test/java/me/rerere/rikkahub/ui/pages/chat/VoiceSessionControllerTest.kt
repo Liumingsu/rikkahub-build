@@ -48,13 +48,17 @@ class VoiceSessionControllerTest {
         val playback = CompletableDeferred<Unit>()
         var stopCount = 0
         var failPlayback = false
-        val voice = VoiceSessionController(scope, getString = { it.toString() }) { text ->
-            assertTrue(asrs.last().disposed)
-            CompletableDeferred<String?>().also {
-                replies.add(it)
-                queue.enqueue(listOf(UIMessagePart.Text(text)), reply = it)
-            }
-        }
+        val voice = VoiceSessionController(
+            scope = scope,
+            getString = { it.toString() },
+            enqueueMessage = { text ->
+                assertTrue(asrs.last().disposed)
+                CompletableDeferred<String?>().also {
+                    replies.add(it)
+                    queue.enqueue(listOf(UIMessagePart.Text(text)), reply = it)
+                }
+            },
+        )
         fun start(listenWhileReplying: Boolean = true) = voice.start(
             { FakeAsr().also { asrs.add(it) } },
             {
