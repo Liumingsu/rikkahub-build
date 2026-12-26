@@ -51,12 +51,12 @@ class WorkshopLedger(
     }
 
     /** 新建任务；同 id 已存在时返回 null（幂等）。 */
-    suspend fun create(task: WorkshopTask): WorkshopTask? = mutex.withLock {
+    suspend fun create(task: WorkshopTask): WorkshopTask? = mutex.withLock<WorkshopTask?> {
         ensureLoadedLocked()
         if (_tasks.value.any { it.id == task.id }) return@withLock null
         val next = (listOf(task) + _tasks.value).let(::pruneLocked)
         persistLocked(next)
-        next
+        _tasks.value.firstOrNull { it.id == task.id }
     }
 
     /**
