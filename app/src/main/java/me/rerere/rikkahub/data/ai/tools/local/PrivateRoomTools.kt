@@ -179,7 +179,7 @@ private fun privateRoomDeleteTool(context: Context, assistantId: String): Tool =
                 put("record_id", recordId)
                 put("deleted", true)
                 put("irreversible", true)
-                put("revoked_request_ids", buildJsonArray { revoked.forEach { add(it) } })
+                put("revoked_request_ids", buildJsonArray { revoked.forEach { add(JsonPrimitive(it)) } })
                 put("note", "记录已永久删除且不可恢复；相关阅读许可已同步撤销，撤销记录与审计不含正文。")
             }.toString()
         }
@@ -330,7 +330,7 @@ private fun requestJson(req: PrivateRoomRequestInfo, now: Long): JsonObject {
         put("requested_at", req.requestedAt)
         put("pending_deadline_at", pendingDeadline)
         put("remaining_seconds", ((pendingDeadline - now).coerceAtLeast(0L) + 999L) / 1000L)
-        put("requested_record_ids", buildJsonArray { req.recordIds.forEach { add(it) } })
+        put("requested_record_ids", buildJsonArray { req.recordIds.forEach { add(JsonPrimitive(it)) } })
     }
 }
 
