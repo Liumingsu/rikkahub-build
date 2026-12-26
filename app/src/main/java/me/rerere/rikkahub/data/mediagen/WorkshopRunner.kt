@@ -214,7 +214,8 @@ class WorkshopRunner<T>(
                 state = WorkshopTaskState.RUNNING,
                 remoteTaskId = created.id,
                 submittedAt = current.submittedAt ?: now(),
-                progress = created.progress?.coerceIn(0, 99) ?: 0,
+                // 真实后端任务只有状态、没有百分比进度；按状态给一个粗粒度进度（10=排队，50=生成中）。
+                progress = if (created.status == MediaGenerationStatus.RUNNING) 50 else 10,
                 error = null,
                 errorCode = null,
                 retryable = false,
@@ -244,7 +245,13 @@ class WorkshopRunner<T>(
                 var afterUpdate: WorkshopTask? = null
                 ledger.update(current.id, now()) { t ->
                     if (t.state == WorkshopTaskState.RUNNING) {
-                        t.copy(progress = remote.progress?.coerceIn(0, 99) ?: t.progress)
+                        t.copy(
+                            progress = when (remote.status) {
+                                MediaGenerationStatus.QUEUED -> 10
+                                MediaGenerationStatus.RUNNING -> 50
+                                else -> t.progress
+                            },
+                        )
                     } else {
                         t
                     }
