@@ -4,6 +4,15 @@ on:
   # 定时构建已关闭：私有仓库 Actions 分钟数有限，改成需要时手动触发
   # 也支持手动触发
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: "versionName, e.g. 3.3.272"
+        required: true
+        type: string
+      version_code:
+        description: "versionCode, e.g. 1272"
+        required: true
+        type: string
 
 # 同一个分支只跑最新一次，旧的自动取消，避免排队互抢缓存
 concurrency:
@@ -91,53 +100,30 @@ jobs:
           # 写入签名配置到local.properties
           echo "${{ secrets.SIGNING_CONFIG }}" > local.properties
 
-          # 写入Google Services配置
-          echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > app/google-services.json
+          # 写入私密的人格提示词（公开仓库里不放原文）
+          mkdir -p app/src/main/assets/prompts
+          echo "${{ secrets.PERSONA_B64_1 }}${{ secrets.PERSONA_B64_2 }}" | base64 -d > app/src/main/assets/prompts/liuxingzhou_persona.md
 
       - name: Gradle Build
+        env:
+          CORNER_TOKEN: ${{ secrets.CORNER_TOKEN }}
+          BILITUBE_MCP_TOKEN: ${{ secrets.BILITUBE_MCP_TOKEN }}
+          MEMORY_CLOUD_URL: ${{ secrets.MEMORY_CLOUD_URL }}
+          MEMORY_CLOUD_TOKEN: ${{ secrets.MEMORY_CLOUD_TOKEN }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleGithubRelease -PappVersionName=3.3.${GITHUB_RUN_NUMBER} -PappVersionCode=$((1000 + GITHUB_RUN_NUMBER))
+          ./gradlew assembleGithubRelease -PappVersionName=${{ inputs.version_name }} -PappVersionCode=${{ inputs.version_code }}
 
       - name: Write version.json
         run: |
           NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           cat > version.json <<EOF
-          {"version":"3.3.${GITHUB_RUN_NUMBER}","publishedAt":"$NOW","changelog":"自动构建 #${GITHUB_RUN_NUMBER}","downloads":[{"name":"arm64-v8a","url":"http://62.234.190.204:8003/dl/xiaoji.apk","size":"apk"}]}
+          {"version":"${{ inputs.version_name }}","publishedAt":"$NOW","changelog":"自动构建 #${GITHUB_RUN_NUMBER}","downloads":[{"name":"arm64-v8a","url":"http://62.234.190.204:8003/dl/xiaoji.apk","size":"apk"}]}
           EOF
           cat version.json
 
-      # 把 APK 直接发布为 Prerelease，用户点链接即可下载单个 apk，无需登录、无需解压
-      # 注意：这一步是「先删后传」，任何一次网络抖动都会让它失败，但 APK 往往已经传上去了。
-      # 所以它不阻断构建；随后单独校验 APK 是否真的在 release 里。
-      - name: Publish nightly prerelease
-        uses: softprops/action-gh-release@v2
-        if: success()
-        continue-on-error: true
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: nightly            # 固定 tag，每晚覆盖同一个「最新每日构建」
-          name: Nightly Build
-          prerelease: true
-          body: |
-            自动每日构建（commit `${{ github.sha }}`）
-
-            > ⚠️ 开发版本，可能不稳定，仅供测试。
-          # 已关掉 R8 压缩，不再产出 mapping.txt
-          files: |
-            app/build/outputs/apk/github/release/*.apk
-            version.json
-
-      # 真正决定成败的是「APK 有没有传上去」
-      - name: Verify nightly assets
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "release 里的资产："
-          gh release view nightly --repo "${{ github.repository }}" --json assets             --jq '.assets[] | "\(.name)  \(.size) bytes  \(.updatedAt)"'
-          COUNT=$(gh release view nightly --repo "${{ github.repository }}" --json assets             --jq '[.assets[] | select(.name | test("arm64-v8a-release.apk$"))] | length')
-          if [ "$COUNT" -lt 1 ]; then
-            echo "::error::nightly release 里没有 arm64 APK，这次构建白跑了"
-            exit 1
-          fi
-          echo "arm64 APK 在位，发布可用"
+          name: apk
+          path: app/build/outputs/apk/github/release/*.apk
