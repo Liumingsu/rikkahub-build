@@ -8,6 +8,9 @@ import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
+import me.rerere.rikkahub.data.ai.tools.deferred.DEFERRED_CALL_TOOL_NAME
+import me.rerere.rikkahub.data.ai.tools.deferred.DEFERRED_DISCOVER_TOOL_NAME
+import me.rerere.rikkahub.data.ai.tools.deferred.applyDeferredToolsIfEnabled
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.files.FileFolders
@@ -15,6 +18,7 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.schedule.AgreementToolPolicy
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.workspace.WorkspaceShellStatus
@@ -26,7 +30,12 @@ private const val MAX_TOOL_OUTPUT_CHARS = 32 * 1024
 private const val TOOL_OUTPUT_PREVIEW_CHARS = 4 * 1024
 
 // 搜索结果的体积由用户设置的结果数决定，且结果列表 UI 与引用跳转都依赖完整的 JSON 结构，不参与截断
-private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web")
+// #068 discover/call 元入口承载结构化索引与工具结果，截断成文件指针会破坏 JSON 或两层截断
+private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf(
+    "search_web",
+    DEFERRED_DISCOVER_TOOL_NAME,
+    DEFERRED_CALL_TOOL_NAME,
+)
 
 internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boolean {
     return assistant.enableWebSearch && BuiltInTools.Search !in model.tools
@@ -62,7 +71,8 @@ class ChatToolFactory(
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))
             }
-            addAll(localTools.getTools(assistant.localTools))
+            // 来电工具需要绑定当前助手与会话（#128）：call_me 的来电人名称与 end_voice_call 的归属都以此为准
+            addAll(localTools.getTools(assistant.localTools, assistant, conversationId))
             if (assistant.enableRecentChatsReference) {
                 addAll(createConversationTools(conversationRepository, assistant.id, context))
             }
@@ -102,7 +112,26 @@ class ChatToolFactory(
             assistant.workspaceId?.let { workspaceRepository.getById(it.toString()) }?.capabilities()?.rootfs == true
         // 工具定义属于请求前缀：按名称固定排序，避免 MCP 或本地工具返回顺序变化导致整段缓存失效
         val orderedTools = tools.sortedBy { it.name }
-        return if (canReadToolOutputs) orderedTools.map(::withOutputTruncation) else orderedTools
+        // 约定触发的工具白名单（#074）：本轮如果携带约定 Notice 的隐藏标记，只把白名单里的工具装配进请求；
+        // 没有标记（普通对话/一次性指令）时完全保持原列表。只按名字过滤，写操作原有的 needsApproval 不受影响。
+        val agreementPolicy = runCatching {
+            AgreementToolPolicy.resolve(conversationRepository.getConversationById(conversationId))
+        }.onFailure {
+            Log.w(TAG, "agreement tool policy resolve failed: ${it.message}")
+        }.getOrNull()
+        if (agreementPolicy != null) {
+            Log.i(TAG, "agreement tool policy active: ${agreementPolicy.allowedTools.size} allowed")
+        }
+        val permittedTools = AgreementToolPolicy.filterTools(agreementPolicy, orderedTools)
+        val effectiveTools = if (canReadToolOutputs) permittedTools.map(::withOutputTruncation) else permittedTools
+        // #068 工具延迟发现与调用：按助手灰度；关闭（默认）或无按需工具时原样返回，约定白名单轮跳过折叠。
+        // 先套输出截断再折叠，使被收纳工具经 elowen_tool_call 执行时仍保留原有输出截断行为。
+        return applyDeferredToolsIfEnabled(
+            context = context,
+            assistantId = assistant.id,
+            tools = effectiveTools,
+            agreementActive = agreementPolicy != null,
+        )
     }
 
     private fun withOutputTruncation(tool: Tool): Tool {
