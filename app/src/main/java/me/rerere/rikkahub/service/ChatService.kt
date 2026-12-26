@@ -101,6 +101,9 @@ import me.rerere.rikkahub.data.model.withoutConversationFields
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
+import me.rerere.rikkahub.data.usage.TurnModelRefs
+import me.rerere.rikkahub.data.usage.TurnReceiptRecorder
+import me.rerere.rikkahub.data.usage.TurnReceiptRunOutcome
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
 import java.net.ConnectException
@@ -144,6 +147,7 @@ class ChatService(
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
     private val backgroundShellManager: BackgroundShellManager,
+    private val turnReceiptRecorder: TurnReceiptRecorder? = null,
 ) {
     /** 每个会话最近一次发给模型的请求快照（只读展示用） */
     val requestContexts get() = requestFactory.requestContexts
@@ -843,6 +847,16 @@ class ChatService(
             var compressionUseless = false
             var lastCheckpoint = TimeSource.Monotonic.markNow()
             try {
+                // 027 小票：记录本回合起点（审批恢复时 target.continuedMessageId 指向待续写的助手消息，会沿用同一回合）
+                turnReceiptRecorder?.let { recorder ->
+                    runCatching {
+                        recorder.beginTurn(
+                            conversationId = conversationId.toString(),
+                            model = TurnModelRefs.from(turn.providerSetting, turn.model),
+                            continuingAssistantMessageId = target.continuedMessageId?.toString(),
+                        )
+                    }
+                }
                 while (true) {
                     val replyNodeId = target.nodeId
                     val freshReply = afterCompression
@@ -909,6 +923,23 @@ class ChatService(
                     session.processingStatus.value = null
                     // 可能被取消了，或者意外结束，兜底保存
                     val finished = session.finishGeneration()
+                    // 027 小票：本轮收尾落账（成功/审批挂起/中断）；失败不影响主流程
+                    runCatching {
+                        val replyId = session.replyMessageId.value
+                        val replyMessage = replyId
+                            ?.let { id -> finished.currentMessages.lastOrNull { it.id == id } }
+                            ?: finished.currentMessages.lastOrNull { it.role == MessageRole.ASSISTANT }
+                        val outcome = when (finishReason) {
+                            AgentFinishReason.Completed, AgentFinishReason.StepLimitReached -> TurnReceiptRunOutcome.COMPLETED
+                            is AgentFinishReason.AwaitingApproval -> TurnReceiptRunOutcome.AWAITING_APPROVAL
+                            else -> TurnReceiptRunOutcome.INTERRUPTED
+                        }
+                        turnReceiptRecorder?.onRunFinished(
+                            conversationId = conversationId.toString(),
+                            message = replyMessage,
+                            outcome = outcome,
+                        )
+                    }.onFailure { Log.w(TAG, "turn receipt finish failed", it) }
                     // 生成结束：取消 Live Update 通知，后台时发送完成通知
                     appEventBus.emit(
                         AppEvent.ChatGenerationEnded(
