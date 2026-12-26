@@ -114,7 +114,10 @@ fun buildMonthlyRecap(
     val archiveCount = source.archiveEntries.count { it.at in from until to }
 
     val diaries = source.gardenEntries.filter {
-        it.kind == GardenKind.DIARY && it.createdAt in from until to
+        it.kind == GardenKind.DIARY &&
+            !it.recallExcluded &&
+            it.deletedAt == 0L &&
+            YearMonth.from(diaryDateOf(it, zone)) == month
     }
     val letters = source.letters.filter { it.createdAt in from until to }
     val annotations = source.annotations.filter { it.createdAt in from until to }
@@ -140,10 +143,17 @@ fun buildMonthlyRecap(
 
     diaries.forEach { entry ->
         val locked = entry.isLocked(now)
+        val date = diaryDateOf(entry, zone)
+        val explicitDate = explicitDiaryDate(entry)
+        val eventAt = explicitDate
+            ?.atStartOfDay(zone)
+            ?.toInstant()
+            ?.toEpochMilli()
+            ?: entry.createdAt
         events.add(
             RecapEvent(
-                at = entry.createdAt,
-                day = dayOf(entry.createdAt, zone),
+                at = eventAt,
+                day = date,
                 source = RecapEventSource.GARDEN_DIARY,
                 title = if (locked) {
                     "时间锁日记还没到时间"
@@ -212,6 +222,14 @@ private val recapWhitespace: Regex = Regex("\\s+")
 
 private fun dayOf(millis: Long, zone: ZoneId): LocalDate =
     Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+private fun explicitDiaryDate(entry: GardenEntry): LocalDate? =
+    entry.diaryDate
+        .takeIf { it.isNotBlank() }
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+private fun diaryDateOf(entry: GardenEntry, zone: ZoneId): LocalDate =
+    explicitDiaryDate(entry) ?: dayOf(entry.createdAt, zone)
 
 private fun dateText(millis: Long, zone: ZoneId): String =
     dayOf(millis, zone).format(recapDateFormatter)
