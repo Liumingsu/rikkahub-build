@@ -135,6 +135,7 @@ val appModule = module {
             chatToolFactory = get(),
             templateTransformer = get(),
             workspaceRepository = get(),
+            turnReceiptRecorder = get(),
         )
     }
 
@@ -152,6 +153,7 @@ val appModule = module {
             filesManager = get(),
             folderRepository = get(),
             backgroundShellManager = get(),
+            turnReceiptRecorder = get(),
         )
     }
 
