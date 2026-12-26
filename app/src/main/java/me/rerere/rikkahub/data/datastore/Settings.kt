@@ -143,6 +143,31 @@ enum class BackgroundEffectType {
     GLASS,
 }
 
+/**
+ * 统一材质档：#166 玻璃材质与实时模糊。
+ *
+ * 只保存用户选择的档位；低端机 / 省电 / 减弱动效的降档由渲染层按设备状态实时判定，
+ * 不写回这里，避免用户关掉省电后还要手动恢复设置。
+ */
+@Serializable
+enum class DisplayMaterialMode {
+    /** 跟随主题：保留各页原有皮肤配色与玻璃观感；是否实时模糊仍由总开关、分项开关和半径统一控制。 */
+    @SerialName("follow_theme")
+    FOLLOW_THEME,
+
+    /** 纯色：不透明白底/深底，关闭实时模糊与流光。 */
+    @SerialName("solid")
+    SOLID,
+
+    /** 半透明：启用实时模糊的磨砂层，但不开玻璃折射/高光。 */
+    @SerialName("translucent")
+    TRANSLUCENT,
+
+    /** 玻璃：液态玻璃高光与折射，首页主卡与输入区用完整玻璃渲染。 */
+    @SerialName("glass")
+    GLASS,
+}
+
 @Serializable
 enum class ConversationSortOrder {
     @SerialName("update_time")
@@ -197,6 +222,18 @@ data class DisplaySetting(
     val enableQuoteHighlight: Boolean = false,
     val enableBlurEffect: Boolean = false,
     val backgroundEffectType: BackgroundEffectType = BackgroundEffectType.BLUR,
+    /** 材质总开关：关闭后页面与气泡都不再使用实时模糊，回退到各页原有静态样式。 */
+    val materialEnabled: Boolean = true,
+    val materialMode: DisplayMaterialMode = DisplayMaterialMode.FOLLOW_THEME,
+    /** 低端机 / 省电模式 / 系统减弱动效时自动停用实时模糊与流光，仅保留静态材质。 */
+    val materialAutoDowngrade: Boolean = true,
+    /** 界面实时渲染（首页、游戏页、输入区、顶栏）；与聊天气泡实时模糊互相独立。 */
+    val pageRealtimeRendering: Boolean = true,
+    /** 界面实时模糊的基准半径（dp），各表面按既定偏移量派生自己的半径。 */
+    val interfaceBlurRadius: Float = 12f,
+    /** 聊天气泡实时模糊；关闭时仍保留现有 liquidGlassBubble 静态玻璃气泡。 */
+    val chatBubbleRealtimeBlur: Boolean = false,
+    val chatBubbleBlurRadius: Float = 16f,
     val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
     val chatCustomFontPath: String = "",
     val chatCustomFontName: String = "",
