@@ -41,6 +41,8 @@ internal fun Conversation.editMessage(messageId: Uuid, parts: List<UIMessagePart
             // 编辑的是原消息的内容，来源仍是生成它的模型
             modelId = original.modelId,
             modelSnapshot = original.modelSnapshot,
+            // 编辑正文不丢用户当时附上的引用快照，引用卡与模型前缀都继续可读
+            quote = original.quote,
         )
     }
     return upsertMessage(node.id, edited)
