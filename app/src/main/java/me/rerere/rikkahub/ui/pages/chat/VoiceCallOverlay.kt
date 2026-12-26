@@ -474,6 +474,68 @@ fun VoiceCallOverlay(
                                 modifier = Modifier.padding(horizontal = 32.dp),
                             )
                         }
+                        val resumeAudio = controls.onResumeAudio
+                        val confirmHandsFree = controls.onConfirmHandsFree
+                        val revokeHandsFree = controls.onRevokeHandsFree
+                        if (state.audioFocusPaused) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                if (state.audioFocusPermanent) "收音被其他应用占用了，需要点一下恢复。"
+                                else "收音暂时停了一下，等一会儿会自动恢复。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.danger,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 32.dp),
+                            )
+                            if (state.audioFocusPermanent && resumeAudio != null) {
+                                Spacer(Modifier.height(6.dp))
+                                CallActionButton(
+                                    label = "恢复收音",
+                                    icon = HugeIcons.Play,
+                                    palette = palette,
+                                    onClick = { resumeAudio() },
+                                )
+                            }
+                        }
+                        if (state.handsFreeTestAvailable && confirmHandsFree != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "外放回声已受控。试一下免按键，只对这台手机当前路线生效；回声大就关掉。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.mutedText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 28.dp),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            CallActionButton(
+                                label = "本机外放自检",
+                                icon = HugeIcons.Sparkles,
+                                palette = palette,
+                                onClick = { confirmHandsFree() },
+                            )
+                        } else if (state.handsFreeVerified && revokeHandsFree != null) {
+                            Spacer(Modifier.height(6.dp))
+                            CallActionButton(
+                                label = "关闭本机免按键",
+                                icon = HugeIcons.Mic01,
+                                palette = palette,
+                                onClick = { revokeHandsFree() },
+                            )
+                        }
+                        if (state.phase == VoicePhase.Speaking || state.phase == VoicePhase.Waiting) {
+                            Spacer(Modifier.height(8.dp))
+                            CallActionButton(
+                                label = "点一下打断",
+                                icon = HugeIcons.StopCircle,
+                                palette = palette,
+                                onClick = {
+                                    val action = controls.onInterruptSpeech
+                                    if (action != null) action() else onInterrupt()
+                                },
+                            )
+                        }
                     }
                 }
             } else {
@@ -848,7 +910,8 @@ fun VoiceCallOverlay(
                         palette = palette,
                         onClick = {
                             showSheet = false
-                            onInterrupt()
+                            val action = controls.onInterruptSpeech
+                            if (action != null) action() else onInterrupt()
                         },
                         modifier = Modifier.weight(1f),
                     )
