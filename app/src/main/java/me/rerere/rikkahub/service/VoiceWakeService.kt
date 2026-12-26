@@ -32,6 +32,7 @@ import me.rerere.rikkahub.data.voice.VoiceMixStore
 import me.rerere.rikkahub.data.wake.WakeResponseStore
 import me.rerere.rikkahub.data.wake.WakeVoicePlayer
 import me.rerere.rikkahub.data.wake.WakeWordStore
+import me.rerere.rikkahub.ui.pages.chat.VoiceMicrophoneHandoff
 import org.koin.core.context.GlobalContext
 
 /**
@@ -124,6 +125,11 @@ class VoiceWakeService : android.app.Service() {
 
     private fun startListening() {
         hitHandled = false
+        if (!VoiceMicrophoneHandoff.shared.canWakeCapture()) {
+            running = true
+            scheduleStartListening(800L)
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Log.w(TAG, "这台手机的语音识别不可用")
             stopSelf()
