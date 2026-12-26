@@ -25,6 +25,10 @@ data class PhoneElement(
     val scrollable: Boolean,
     val checked: Boolean?,
     val focused: Boolean,
+    /** 节点自身的 android:text（未截断），find_node by=text 精确比对用 */
+    val text: String? = null,
+    /** 节点自身的 contentDescription（未截断），observe 展示与 find_node by=content_description 用 */
+    val contentDescription: String? = null,
 )
 
 data class PhoneScreen(
@@ -43,6 +47,100 @@ data class PhoneScreen(
 data class PhoneApp(val packageName: String, val label: String)
 
 enum class PhoneKey { BACK, HOME, RECENTS, NOTIFICATIONS, ENTER }
+
+/** find_node 的查询维度；除 editable 外都是整串精确比对（不是包含匹配） */
+enum class PhoneNodeQueryBy(val wireName: String) {
+    TEXT("text"),
+    CONTENT_DESCRIPTION("content_description"),
+    VIEW_ID_RESOURCE_NAME("view_id_resource_name"),
+    EDITABLE("editable");
+
+    companion object {
+        fun from(value: String?): PhoneNodeQueryBy? {
+            val normalized = value?.trim()?.lowercase() ?: return null
+            return entries.firstOrNull { it.wireName == normalized || it.name.lowercase() == normalized }
+        }
+    }
+}
+
+/** [value] 对 text/content_description/view_id_resource_name 是精确匹配值；对 editable 是 "true"/"false" */
+data class PhoneNodeQuery(val by: PhoneNodeQueryBy, val value: String)
+
+/** find_node 命中节点的摘要；[nodeId] 只对生成它的那次前台界面快照有效 */
+data class PhoneNodeMatch(
+    val nodeId: String,
+    val className: String,
+    val text: String?,
+    val contentDescription: String?,
+    val resourceId: String?,
+    val editable: Boolean,
+    val clickable: Boolean,
+    /** 自己或祖先里有可点击节点；false 时 click_node 明确报错，不按坐标盲点 */
+    val hasClickableTarget: Boolean,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+)
+
+data class PhoneNodeSearchResult(
+    val packageName: String?,
+    val appLabel: String?,
+    val matches: List<PhoneNodeMatch>,
+    /** 命中总数超过每次返回上限 [limit] 时为 true，[matches] 只含前 [limit] 个 */
+    val truncated: Boolean,
+    val totalMatches: Int,
+    val limit: Int,
+)
+
+/** 节点定位/点击/输入失败的可读原因码 */
+enum class PhoneNodeFailure(val code: String) {
+    NO_SNAPSHOT("no_snapshot"),
+    UNKNOWN_NODE("unknown_node"),
+    SNAPSHOT_EXPIRED("snapshot_expired"),
+    SCREEN_CHANGED("screen_changed"),
+    NODE_STALE("node_stale"),
+    NO_CLICKABLE_ANCESTOR("no_clickable_ancestor"),
+    NOT_EDITABLE("not_editable"),
+    REJECTED_BY_OS("rejected_by_os"),
+}
+
+/** 节点动作结果；失败时 [message] 是给模型看的可读错误，不允许静默回退到坐标点击 */
+data class PhoneNodeActionResult(
+    val success: Boolean,
+    val error: PhoneNodeFailure? = null,
+    val message: String? = null,
+    /** 命中的节点自己不可点/不可编辑，实际操作的是最近的可点击/可编辑祖先 */
+    val resolvedViaAncestor: Boolean = false,
+    val targetClassName: String? = null,
+)
+
+/**
+ * 全局动作白名单（对齐 Emyth GlobalActionTool 的七个动作），全部经
+ * AccessibilityService.performGlobalAction 执行；没有解锁、绕过锁屏或系统安全页的动作。
+ */
+enum class PhoneGlobalAction(val wireName: String) {
+    BACK("back"),
+    HOME("home"),
+    RECENTS("recents"),
+    NOTIFICATIONS("notifications"),
+    QUICK_SETTINGS("quick_settings"),
+    LOCK_SCREEN("lock_screen"),
+    POWER_DIALOG("power_dialog");
+
+    companion object {
+        fun from(value: String?): PhoneGlobalAction? {
+            val normalized = value?.trim()?.lowercase() ?: return null
+            return entries.firstOrNull { it.wireName == normalized || it.name.lowercase() == normalized }
+        }
+    }
+}
+
+/** find_node 每次最多返回/保存的节点数，超过时结果带 truncated 标记 */
+internal const val PHONE_NODE_MATCH_LIMIT = 50
+
+/** find_node 节点快照有效期；超时后 click_node/type(node_id) 给出可读的超时错误 */
+internal const val PHONE_NODE_SNAPSHOT_TTL_MS = 30_000L
 
 /**
  * 操作手机的底层能力，坐标都是屏幕像素。
@@ -72,6 +170,24 @@ interface PhoneController {
     fun listApps(): List<PhoneApp>
 
     fun openApp(packageName: String): Boolean
+
+    /** 设备是否在锁屏（含安全锁屏）；锁屏期间不读屏、不操作，也不尝试解锁 */
+    fun isDeviceLocked(): Boolean
+
+    /**
+     * 只在当前前台应用里按字段精确查找可见节点（不跨应用、不包含分屏另一侧）。
+     * 命中最多 [PHONE_NODE_MATCH_LIMIT] 个并保存为新节点快照；找不到时清空旧快照。
+     */
+    suspend fun findNodes(query: PhoneNodeQuery): PhoneNodeSearchResult
+
+    /** 点击快照里 [nodeId] 对应节点自己，或沿父链最近的可点击祖先；不回退到坐标点击 */
+    suspend fun clickNode(nodeId: String): PhoneNodeActionResult
+
+    /** 把文字写进快照里 [nodeId] 对应的可编辑节点或其可编辑祖先；不做坐标点击 */
+    suspend fun setNodeText(nodeId: String, text: String): PhoneNodeActionResult
+
+    /** 经系统无障碍 GLOBAL_ACTION_* 执行全局动作；返回 false 表示系统拒绝 */
+    suspend fun globalAction(action: PhoneGlobalAction): Boolean
 }
 
 /**
