@@ -31,6 +31,7 @@ import me.rerere.rikkahub.data.wake.WakeWordStore
 import me.rerere.rikkahub.service.VoiceWakeService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.pages.setting.components.WakeResponseCard
 import me.rerere.rikkahub.ui.pages.setting.components.VoiceWakeTuningCard
 import me.rerere.rikkahub.ui.theme.CustomColors
 
@@ -92,6 +93,10 @@ fun SettingVoiceWakePage() {
             }
 
             item {
+                WakeResponseCard(wakeEnabled = enabled)
+            }
+
+            item {
                 CardGroup(title = { Text("弹窗权限") }) {
                     val canDraw = me.rerere.rikkahub.service.WakeWordOverlay.canDraw(context)
                     item(
@@ -127,7 +132,7 @@ fun SettingVoiceWakePage() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "听到唤醒词后弹一条提醒，点开就进聊天。现在还不能直接开始通话。",
+                        "听到唤醒词后弹一条提醒，点开就进聊天；开了上面的「唤醒时先说一句」时，会先随机播一句提前生成好的回应并显示字幕，再弹出提醒。现在还不能直接开始通话。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
