@@ -18,6 +18,12 @@ data class Book(
     val progressOffset: Int = 0,
     val bookmarks: List<Bookmark> = emptyList(),
     val notes: List<BookNote> = emptyList(),
+    /**
+     * 书库版本号：正文、章节结构或书名每被人类改一次就 +1。
+     * AI 批注必须带上它（book_annotate.expected_revision），过期就拒，防止按旧内容乱标。
+     * 旧书没有这个字段时按 1 读入。
+     */
+    val libraryRevision: Int = 1,
 )
 
 @Serializable
