@@ -473,6 +473,8 @@ fun MemoryCloudPage() {
                             }
                         },
                     )
+                    // #220 记忆分类与注入预算：本轮注入解释 + 单类开关 + 预算档位（独立 SharedPreferences）
+                    MemoryInjectionPanel()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
