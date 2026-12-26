@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.data.corner
 
-import me.rerere.rikkahub.BuildConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -29,7 +28,7 @@ private data class WriteReq(val owner: String, val content: String)
 /** 小角落：跟小手机共用同一份数据，他写的也在里面。 */
 object CornerClient {
     private const val BASE = "http://123.56.13.235:8802"
-    private val TOKEN = BuildConfig.CORNER_TOKEN
+    private const val TOKEN = "sc-corner-811b388b388229e610e71a099452c23b"
 
     private val client = OkHttpClient()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
