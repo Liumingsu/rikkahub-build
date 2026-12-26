@@ -349,7 +349,7 @@ class VoiceCallAudioBridge(
         runCatching { am.registerAudioDeviceCallback(deviceCallback, mainHandler) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val callback = recordingCallback ?: createRecordingCallback().also { recordingCallback = it }
-            runCatching { am.registerAudioRecordingCallback(callback, mainExecutor) }
+            runCatching { am.registerAudioRecordingCallback(callback, mainHandler) }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val communicationListener = AudioManager.OnCommunicationDeviceChangedListener { refreshRoute() }
