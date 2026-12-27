@@ -221,12 +221,12 @@ fun ArchivePage() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = !vm.showArchived,
-                            onClick = { vm.setShowArchived(false) },
+                onClick = { vm.updateShowArchived(false) },
                             label = { Text("正常") },
                         )
                         FilterChip(
                             selected = vm.showArchived,
-                            onClick = { vm.setShowArchived(true) },
+                onClick = { vm.updateShowArchived(true) },
                             label = { Text("已归档 ${vm.snapshot.archivedCount}") },
                         )
                     }
@@ -255,7 +255,7 @@ fun ArchivePage() {
                         modifier = Modifier.weight(1f),
                     )
                     if (dayStart != null) {
-                        TextButton(onClick = { vm.setDayStart(null) }) { Text("看全部") }
+                TextButton(onClick = { vm.updateDayStart(null) }) { Text("看全部") }
                     }
                 }
             }
@@ -633,12 +633,12 @@ fun ArchivePage() {
                     ) {
                         FilterChip(
                             selected = vm.manualFirstIsUser,
-                            onClick = { vm.setManualFirstIsUser(true) },
+                    onClick = { vm.updateManualFirstIsUser(true) },
                             label = { Text(if (vm.manualWholeAsOne) "整段是我" else "第一句是我") },
                         )
                         FilterChip(
                             selected = !vm.manualFirstIsUser,
-                            onClick = { vm.setManualFirstIsUser(false) },
+                    onClick = { vm.updateManualFirstIsUser(false) },
                             label = { Text(if (vm.manualWholeAsOne) "整段是先生" else "第一句是先生") },
                         )
                         FilterChip(
