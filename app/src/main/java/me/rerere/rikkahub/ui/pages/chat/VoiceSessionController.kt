@@ -32,6 +32,7 @@ import me.rerere.asr.ASRStatus
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.voice.UserProsody
 import me.rerere.rikkahub.data.voice.UserProsodyTap
+import me.rerere.rikkahub.data.voice.VoiceMicrophoneHandoff
 import me.rerere.rikkahub.service.MessageQueuePausedException
 
 enum class VoicePhase { Off, Connecting, Listening, Transcribing, Waiting, Speaking, Error }
