@@ -66,6 +66,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.collect
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Calendar03
@@ -186,7 +187,7 @@ fun FutureInstructionPage() {
                     hasRead = hasRead,
                     hasWrite = hasWrite,
                     permissionAsked = permissionAsked,
-                    events = events,
+                    events = calendarEvents,
                     error = eventsError,
                     loading = loadingCalendar,
                     onRequestPermission = requestCalendarPermission,
