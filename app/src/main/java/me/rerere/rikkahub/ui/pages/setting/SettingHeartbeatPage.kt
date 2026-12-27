@@ -88,6 +88,7 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
 import me.rerere.rikkahub.ui.components.ui.switchItem
+import me.rerere.rikkahub.ui.pages.setting.components.ProactiveLifeCard
 import me.rerere.rikkahub.ui.theme.CustomColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -213,6 +214,10 @@ fun SettingHeartbeatPage() {
                     now = now,
                     onOpen = { editingPatrol = true },
                 )
+            }
+
+            item {
+                ProactiveLifeCard()
             }
 
             item {
