@@ -40,8 +40,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,51 +53,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.rikkahub.data.archive.ArchiveEntry
-import me.rerere.rikkahub.data.archive.ArchiveImporter
-import me.rerere.rikkahub.data.archive.ArchiveManualImport
-import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
-import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.archive.ArchiveVersion
-import me.rerere.rikkahub.data.archive.ArchiveVersionStore
-import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
-import me.rerere.rikkahub.data.archive.EmotionTagger
-import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingSpec
-import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
-import me.rerere.rikkahub.data.embedding.EmbeddingPackState
-import me.rerere.rikkahub.data.game.GamePrefs
-import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.theme.CustomColors
-import org.koin.compose.koinInject
 import java.text.SimpleDateFormat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.uuid.Uuid
-
-/** 往昔列表一次读盘的结果：总数、归档数、筛完的结果和可选类型。 */
-private data class ArchiveListSnapshot(
-    val totalAll: Int = 0,
-    val activeCount: Int = 0,
-    val archivedCount: Int = 0,
-    val manualBatchCount: Int = 0,
-    val matchedCount: Int = 0,
-    val results: List<ArchiveEntry> = emptyList(),
-    val kinds: List<String> = emptyList(),
-)
 
 /**
  * 往昔：旧的对话都在这。
@@ -110,200 +75,30 @@ private data class ArchiveListSnapshot(
 @Composable
 fun ArchivePage() {
     val context = LocalContext.current
-    val chatService: ChatService = koinInject()
     val scope = rememberCoroutineScope()
+    val vm = remember(context, scope) { ArchiveVM(context.applicationContext, scope) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    var showClearDialog by remember { mutableStateOf(false) }
-    var showClearManualDialog by remember { mutableStateOf(false) }
-    var showManualDialog by remember { mutableStateOf(false) }
-    var showVectorDialog by remember { mutableStateOf(false) }
-    var vectorMsg by remember { mutableStateOf<String?>(null) }
-    var vectorCount by remember { mutableStateOf(ArchiveVectorIndex.count) }
+    // 文件选择器只负责拿 URI；读取、导入、报错都交给 ArchiveVM
     val vectorLauncher = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            // 17MB 左右，放到后台线程读，读完再回主线程更新提示
-            scope.launch(Dispatchers.IO) {
-                var errMsg: String? = null
-                val n = runCatching {
-                    ArchiveVectorIndex.load(context, uri)
-                }.getOrElse { e ->
-                    errMsg = e.message ?: ""
-                    0
-                }
-                withContext(Dispatchers.Main) {
-                    when {
-                        errMsg != null -> vectorMsg = "向量文件读不了：$errMsg"
-                        n > 0 -> {
-                            vectorCount = n
-                            vectorMsg = "向量已载入：$n 条（已记住，重启后自动载入）"
-                        }
-                        else -> vectorMsg = "向量文件里没有内容"
-                    }
-                }
-            }
-        }
+        if (uri != null) vm.importVectorFile(uri)
     }
-    val pickVectorLauncher = vectorLauncher
-    // 离线语义（可选模型包）：状态都从独立运行时读，不阻塞首屏；未安装时这里什么网络也不发
-    var showOfflineDialog by remember { mutableStateOf(false) }
-    val offlinePack by ArchiveEmbeddingRuntime.packState.collectAsState()
-    val offlineRuntime by ArchiveEmbeddingRuntime.state.collectAsState()
-    val offlineIndex by ArchiveSemanticSearch.localIndexState.collectAsState()
     val modelImportLauncher = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            // 逐个导入 model_quantized.onnx / vocab.txt；按 SHA-256 自动认文件，不信任文件名
-            ArchiveEmbeddingRuntime.startImport(context, uri)
-        }
+        if (uri != null) vm.importModelFile(uri)
     }
-    LaunchedEffect(Unit) {
-        // 只检查本地文件并后台加载；模型不存在时停在 NotInstalled，不联网
-        ArchiveEmbeddingRuntime.ensureStarted(context)
-    }
-    var importMsg by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf(false) }
-    var reloadKey by remember { mutableStateOf(0) }
     val importLauncher = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            importing = true
-            scope.launch(Dispatchers.IO) {
-                val result = runCatching {
-                    ArchiveImporter.importFrom(context, uri)
-                }
-                withContext(Dispatchers.Main) {
-                    importing = false
-                    importMsg = result.fold(
-                        onSuccess = { r ->
-                            // 导入成功后刷新列表与条数
-                            reloadKey += 1
-                            "导入完成：新增 ${r.addedEntries} 条，跳过重复 ${r.skipped} 条" +
-                                if (r.failedLines > 0) "，失败 ${r.failedLines} 行" else ""
-                        },
-                        onFailure = { "导入失败：${it.message ?: "未知错误"}" }
-                    )
-                }
-            }
-        }
+        if (uri != null) vm.importFromUri(uri)
     }
-    val pickImportLauncher = importLauncher
-
-    var keyword by remember { mutableStateOf("") }
-    var appliedKeyword by remember { mutableStateOf("") }
-    var dayStart by remember { mutableStateOf<Long?>(null) }
-    var snapshot by remember { mutableStateOf(ArchiveListSnapshot()) }
-    var note by remember { mutableStateOf("") }
-    var showPicker by remember { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<ArchiveEntry?>(null) }
-    var deleteTarget by remember { mutableStateOf<ArchiveEntry?>(null) }
-    var kindFilter by remember { mutableStateOf<String?>(null) }
-    var showArchived by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<ArchiveEntry?>(null) }
-    var versionEntry by remember { mutableStateOf<ArchiveEntry?>(null) }
-    var versionReload by remember { mutableStateOf(0) }
-    var versions by remember { mutableStateOf<List<ArchiveVersion>>(emptyList()) }
-    var restoring by remember { mutableStateOf<ArchiveVersion?>(null) }
 
     val dayFmt = remember { SimpleDateFormat("yyyy年M月d日", Locale.getDefault()) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val fullFmt = remember { SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.getDefault()) }
-
-    // 重开 App 后首次进入往昔时，把上次选过的向量索引从 filesDir 自动载入
-    LaunchedEffect(Unit) {
-        val n = withContext(Dispatchers.IO) {
-            runCatching { ArchiveVectorIndex.ensureLoaded(context) }.getOrDefault(0)
-        }
-        vectorCount = n
-        if (n > 0) vectorMsg = "已自动载入向量：$n 条"
-    }
-
-    // 搜索框 200ms 防抖：不敲字后 200ms 才全量过滤
-    LaunchedEffect(keyword) {
-        if (keyword != appliedKeyword) {
-            if (keyword.isNotEmpty()) delay(200)
-            appliedKeyword = keyword
-        }
-    }
-
-    // 真正的读取/过滤放到 Default 线程，避免主线程卡顿
-    LaunchedEffect(appliedKeyword, dayStart, reloadKey, kindFilter, showArchived) {
-        val kw = appliedKeyword
-        val day = dayStart
-        val kind = kindFilter
-        val archivedOnly = showArchived
-        val next = withContext(Dispatchers.Default) {
-            val state = ArchiveStore.load(context)
-            val to = day?.let { start ->
-                Instant.ofEpochMilli(start)
-                    .atZone(ZoneId.systemDefault())
-                    .toLocalDate()
-                    .plusDays(1)
-                    .atStartOfDay(ZoneId.systemDefault())
-                    .toInstant()
-                    .toEpochMilli() - 1
-            } ?: Long.MAX_VALUE
-            val matched = ArchiveStore.search(
-                context = context,
-                keyword = kw,
-                from = day ?: 0L,
-                to = to,
-                kind = kind,
-                archived = archivedOnly,
-            )
-            val known = ArchiveStore.KNOWN_KINDS
-            val kinds = known.filter { k -> state.entries.any { it.kind == k } } +
-                state.entries.map { it.kind }.distinct().filter { it !in known }
-            ArchiveListSnapshot(
-                totalAll = state.entries.size,
-                activeCount = state.entries.count { !it.archived },
-                archivedCount = state.entries.count { it.archived },
-                manualBatchCount = state.entries.count { it.batch == ArchiveManualImport.BATCH },
-                matchedCount = matched.size,
-                results = matched.takeLast(300).reversed(),
-                kinds = kinds,
-            )
-        }
-        snapshot = next
-    }
-
-    // 打开版本历史时读一次某条的旧版本；恢复后 versionReload 变化再读
-    LaunchedEffect(versionEntry?.id, versionReload) {
-        val id = versionEntry?.id ?: return@LaunchedEffect
-        versions = withContext(Dispatchers.IO) {
-            runCatching { ArchiveVersionStore.versions(context, id) }.getOrElse { emptyList() }
-        }
-    }
-
-    fun quote(entry: ArchiveEntry) {
-        val id = GamePrefs.lastConversationId(context)?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-        if (id == null) {
-            note = "还没找到可以发的对话，先去聊一句"
-            return
-        }
-        val whenText = fullFmt.format(Date(entry.originalTime))
-        val who = if (entry.isMine) "你" else "他"
-        val body = when (entry.kind) {
-            "thinking" -> "思考：" + entry.text
-            "tool" -> "调用工具：" + entry.tool + if (entry.text.isNotBlank()) "：" + entry.text else ""
-            else -> entry.text
-        }
-        val quoteText = entry.quoteText.trim()
-        val quoteLine = if (quoteText.isNotBlank() && quoteText != entry.text.trim()) {
-            "（原话：「$quoteText」）\n"
-        } else {
-            ""
-        }
-        val text = "【往昔·$whenText】$who：$quoteLine$body"
-        scope.launch {
-            chatService.sendMessage(id, listOf(UIMessagePart.Text(text)))
-            note = "把这条发给他了"
-        }
-    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -312,16 +107,16 @@ fun ArchivePage() {
                 title = { Text("往昔") },
                 navigationIcon = { BackButton() },
                 actions = {
-                    IconButton(onClick = { pickImportLauncher.launch(arrayOf("*/*")) }) {
+                    IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
                         Icon(HugeIcons.FileImport, contentDescription = "导入往昔")
                     }
-                    IconButton(onClick = { showVectorDialog = true }) {
+                    IconButton(onClick = { vm.openVectorDialog() }) {
                         Icon(HugeIcons.Refresh03, contentDescription = "向量检索设置")
                     }
-                    IconButton(onClick = { showClearDialog = true }) {
+                    IconButton(onClick = { vm.openClearDialog() }) {
                         Icon(HugeIcons.Delete02, contentDescription = "清空测试数据")
                     }
-                    IconButton(onClick = { showPicker = true }) {
+                    IconButton(onClick = { vm.openPicker() }) {
                         Icon(HugeIcons.Calendar03, contentDescription = "按日期筛")
                     }
                 },
@@ -336,10 +131,16 @@ fun ArchivePage() {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val snapshot = vm.snapshot
+            val keyword = vm.keyword
+            val showArchived = vm.showArchived
+            val dayStart = vm.dayStart
+            val kindFilter = vm.kindFilter
+            val note = vm.note
             item {
                 OutlinedTextField(
-                    value = keyword,
-                    onValueChange = { keyword = it },
+                    value = vm.keyword,
+                    onValueChange = vm::onKeywordChange,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("搜一句话、一个名字") },
                     leadingIcon = { Icon(HugeIcons.Search01, contentDescription = null) },
@@ -349,13 +150,10 @@ fun ArchivePage() {
             }
 
             item {
-                val pack = offlinePack
-                val runtime = offlineRuntime
-                val index = offlineIndex
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showOfflineDialog = true }
+                        .clickable { vm.openOfflineDialog() }
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -367,7 +165,7 @@ fun ArchivePage() {
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            offlineStatusLine(pack, runtime, index),
+                            vm.offline.statusLine,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -388,12 +186,12 @@ fun ArchivePage() {
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (snapshot.manualBatchCount > 0) {
-                        TextButton(onClick = { showClearManualDialog = true }) {
-                            Text("清掉手动加的 ${snapshot.manualBatchCount} 条")
+                    if (vm.snapshot.manualBatchCount > 0) {
+                        TextButton(onClick = { vm.openClearManualDialog() }) {
+                            Text("清掉手动加的 ${vm.snapshot.manualBatchCount} 条")
                         }
                     }
-                    TextButton(onClick = { showManualDialog = true }) {
+                    TextButton(onClick = { vm.openManualDialog() }) {
                         Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("手动加一段")
@@ -408,34 +206,37 @@ fun ArchivePage() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FilterChip(
-                            selected = kindFilter == null,
-                            onClick = { kindFilter = null },
+                            selected = vm.kindFilter == null,
+                            onClick = { vm.clearKindFilter() },
                             label = { Text("全部") },
                         )
-                        snapshot.kinds.forEach { k ->
+                        vm.snapshot.kinds.forEach { k ->
                             FilterChip(
-                                selected = kindFilter == k,
-                                onClick = { kindFilter = if (kindFilter == k) null else k },
-                                label = { Text(ArchiveStore.kindLabel(k)) },
+                                selected = vm.kindFilter == k,
+                                onClick = { vm.toggleKindFilter(k) },
+                                label = { Text(vm.kindLabel(k)) },
                             )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = !showArchived,
-                            onClick = { showArchived = false },
+                            selected = !vm.showArchived,
+                            onClick = { vm.setShowArchived(false) },
                             label = { Text("正常") },
                         )
                         FilterChip(
-                            selected = showArchived,
-                            onClick = { showArchived = true },
-                            label = { Text("已归档 ${snapshot.archivedCount}") },
+                            selected = vm.showArchived,
+                            onClick = { vm.setShowArchived(true) },
+                            label = { Text("已归档 ${vm.snapshot.archivedCount}") },
                         )
                     }
                 }
             }
 
             item {
+                val snapshot = vm.snapshot
+                val showArchived = vm.showArchived
+                val dayStart = vm.dayStart
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -454,7 +255,7 @@ fun ArchivePage() {
                         modifier = Modifier.weight(1f),
                     )
                     if (dayStart != null) {
-                        TextButton(onClick = { dayStart = null }) { Text("看全部") }
+                        TextButton(onClick = { vm.setDayStart(null) }) { Text("看全部") }
                     }
                 }
             }
@@ -506,7 +307,7 @@ fun ArchivePage() {
                     CardGroup {
                         entries.forEach { entry ->
                             item(
-                                onClick = { detail = entry },
+                                onClick = { vm.openDetail(entry) },
                                 headlineContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
@@ -588,10 +389,10 @@ fun ArchivePage() {
     }
 
     // 条目详情：完整时间、角色、正文（可滚动）
-    val detailEntry = detail
+    val detailEntry: ArchiveEntry? = vm.detail
     if (detailEntry != null) {
         AlertDialog(
-            onDismissRequest = { detail = null },
+            onDismissRequest = { vm.closeDetail() },
             title = {
                 Text(
                     when (detailEntry.kind) {
@@ -663,7 +464,7 @@ fun ArchivePage() {
                         Text(
                             "情绪：愉悦 " + "%.2f".format(Locale.US, detailEntry.valence) +
                                 " · 唤醒 " + "%.2f".format(Locale.US, detailEntry.arousal) +
-                                "（" + EmotionTagger.label(detailEntry.valence, detailEntry.arousal) + "）",
+                                "（" + vm.emotionLabel(detailEntry) + "）",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                         )
@@ -676,34 +477,22 @@ fun ArchivePage() {
                     }
                     CardGroup {
                         item(
-                            onClick = { editing = detailEntry; detail = null },
+                            onClick = { vm.openEdit(detailEntry) },
                             headlineContent = { Text("修改这条") },
                             supportingContent = { Text("改完会自动留一版旧内容，可在版本历史里找回") },
                         )
                         item(
-                            onClick = { versionEntry = detailEntry; detail = null },
+                            onClick = { vm.openVersionHistory(detailEntry) },
                             headlineContent = { Text("版本历史") },
                             supportingContent = { Text("看看这条以前长什么样，可以回到任意一版") },
                         )
                         item(
-                            onClick = { deleteTarget = detailEntry; detail = null },
+                            onClick = { vm.requestDelete(detailEntry) },
                             headlineContent = { Text("删除这条") },
                             supportingContent = { Text("真的删掉，不留版本历史；误删只能从备份找回") },
                         )
                         item(
-                            onClick = {
-                                when (val result = ArchiveStore.setArchived(context, detailEntry.id, !detailEntry.archived)) {
-                                    is ArchiveStore.EntryResult.Success -> {
-                                        detail = result.entry
-                                        reloadKey += 1
-                                        note = if (result.entry.archived) "已归档，可在「已归档」里找回" else "已从归档里找回"
-                                    }
-                                    is ArchiveStore.EntryResult.Rejected -> {
-                                        note = result.message
-                                        detail = null
-                                    }
-                                }
-                            },
+                            onClick = { vm.toggleArchived(detailEntry) },
                             headlineContent = { Text(if (detailEntry.archived) "取消归档" else "归档") },
                             supportingContent = {
                                 Text(
@@ -716,43 +505,26 @@ fun ArchivePage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    detail = null
-                    quote(detailEntry)
-                }) { Text("引用给他") }
+                TextButton(onClick = { vm.quoteEntry(detailEntry) }) { Text("引用给他") }
             },
             dismissButton = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        when (val result = ArchiveStore.setPinned(context, detailEntry.id, !detailEntry.pinned)) {
-                            is ArchiveStore.PinResult.Success -> {
-                                detail = detailEntry.copy(pinned = result.pinned)
-                                reloadKey += 1
-                                note = if (result.pinned) {
-                                    "已置顶（最多 ${ArchiveStore.MAX_PINNED} 条）"
-                                } else {
-                                    "已取消置顶"
-                                }
-                            }
-                            is ArchiveStore.PinResult.Rejected -> {
-                                note = result.message
-                                detail = null
-                            }
-                        }
-                    }) { Text(if (detailEntry.pinned) "取消置顶" else "置顶") }
-                    TextButton(onClick = { detail = null }) { Text("关闭") }
+                    TextButton(onClick = { vm.togglePinned(detailEntry) }) {
+                        Text(if (detailEntry.pinned) "取消置顶" else "置顶")
+                    }
+                    TextButton(onClick = { vm.closeDetail() }) { Text("关闭") }
                 }
             },
         )
     }
 
     // 删除单条确认
-    deleteTarget?.let { delEntry ->
+    vm.deleteTarget?.let { delEntry ->
         AlertDialog(
-            onDismissRequest = { deleteTarget = null },
+            onDismissRequest = { vm.closeDeleteDialog() },
             title = { Text("删除这条往昔？") },
             text = {
-                val isManual = delEntry.batch == ArchiveManualImport.BATCH
+                val isManual = vm.isManualEntry(delEntry)
                 Text(
                     "会真的删掉（不留版本历史）。" + if (isManual) {
                         "这是「手动加一段」加进来的；如果整批都加错了，关掉这个框后点上面「清掉手动加的 N 条」一次清干净。"
@@ -762,110 +534,69 @@ fun ArchivePage() {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    deleteTarget = null
-                    when (val result = ArchiveStore.deleteEntry(context, delEntry.id)) {
-                        is ArchiveStore.EntryResult.Success -> {
-                            reloadKey += 1
-                            note = "已删除这条"
-                        }
-                        is ArchiveStore.EntryResult.Rejected -> note = result.message
-                    }
-                }) { Text("删除") }
+                TextButton(onClick = { vm.confirmDelete() }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("算了") }
+                TextButton(onClick = { vm.closeDeleteDialog() }) { Text("算了") }
             },
         )
     }
 
-    if (showPicker) {
+    if (vm.showPicker) {
         val pickerState = rememberDatePickerState()
         DatePickerDialog(
-            onDismissRequest = { showPicker = false },
+            onDismissRequest = { vm.closePicker() },
             confirmButton = {
                 TextButton(onClick = {
-                    // DatePicker 返回的是所选日期的 UTC 毫秒；先按 UTC 取年月日，
-                    // 再算成设备本地时区的当天 00:00，避免在中国时区错开 8 小时
-                    pickerState.selectedDateMillis?.let { utcMillis ->
-                        val localDate = Instant.ofEpochMilli(utcMillis)
-                            .atZone(ZoneOffset.UTC)
-                            .toLocalDate()
-                        dayStart = localDate
-                            .atStartOfDay(ZoneId.systemDefault())
-                            .toInstant()
-                            .toEpochMilli()
-                    }
-                    showPicker = false
+                    pickerState.selectedDateMillis?.let { utcMillis -> vm.applyPickedDate(utcMillis) }
+                    vm.closePicker()
                 }) { Text("就看这天") }
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("算了") } },
+            dismissButton = { TextButton(onClick = { vm.closePicker() }) { Text("算了") } },
         ) {
             DatePicker(state = pickerState)
         }
     }
 
-    if (showClearDialog) {
+    if (vm.showClearDialog) {
         AlertDialog(
-            onDismissRequest = { showClearDialog = false },
+            onDismissRequest = { vm.closeClearDialog() },
             title = { Text("清空测试数据") },
             text = {
                 Text(
-                    "会删掉这一批导进来的全部往昔记录（${ArchiveImporter.countBatch(context)} 条），不影响别的。"
+                    "会删掉这一批导进来的全部往昔记录（${vm.clearBatchCount} 条），不影响别的。"
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val removed = ArchiveImporter.clearBatch(context)
-                    showClearDialog = false
-                    importMsg = "已清空 $removed 条测试数据"
-                    // 清空后刷新列表与条数
-                    reloadKey += 1
-                }) { Text("清空") }
+                TextButton(onClick = { vm.confirmClearBatch() }) { Text("清空") }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text("取消") }
+                TextButton(onClick = { vm.closeClearDialog() }) { Text("取消") }
             },
         )
     }
 
-    if (showClearManualDialog) {
+    if (vm.showClearManualDialog) {
         AlertDialog(
-            onDismissRequest = { showClearManualDialog = false },
+            onDismissRequest = { vm.closeClearManualDialog() },
             title = { Text("清掉手动加的往昔？") },
             text = {
                 Text(
-                    "会删掉你用「手动加一段」加进去的全部 ${snapshot.manualBatchCount} 条（不留版本），别的往昔不动。"
+                    "会删掉你用「手动加一段」加进去的全部 ${vm.snapshot.manualBatchCount} 条（不留版本），别的往昔不动。"
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val removed = ArchiveStore.deleteBatch(context, ArchiveManualImport.BATCH)
-                    showClearManualDialog = false
-                    note = "已清掉手动加的 $removed 条"
-                    reloadKey += 1
-                }) { Text("清掉") }
+                TextButton(onClick = { vm.confirmClearManual() }) { Text("清掉") }
             },
             dismissButton = {
-                TextButton(onClick = { showClearManualDialog = false }) { Text("算了") }
+                TextButton(onClick = { vm.closeClearManualDialog() }) { Text("算了") }
             },
         )
     }
 
-    if (showManualDialog) {
-        var manualText by remember { mutableStateOf("") }
-        var manualTime by remember {
-            mutableStateOf(ArchiveManualImport.formatMinute(System.currentTimeMillis()))
-        }
-        var firstIsUser by remember { mutableStateOf(true) }
-        var wholeAsOne by remember { mutableStateOf(false) }
-        var manualErr by remember { mutableStateOf<String?>(null) }
-        var manualBusy by remember { mutableStateOf(false) }
-        val manualPreview = remember(manualText, firstIsUser, wholeAsOne) {
-            if (manualText.isBlank()) null else ArchiveManualImport.parse(manualText, firstIsUser, wholeAsOne)
-        }
+    if (vm.showManualDialog) {
         AlertDialog(
-            onDismissRequest = { if (!manualBusy) showManualDialog = false },
+            onDismissRequest = { vm.closeManualDialog() },
             title = { Text("手动加一段对话") },
             text = {
                 Column(
@@ -879,8 +610,8 @@ fun ArchivePage() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
-                        value = manualText,
-                        onValueChange = { manualText = it; manualErr = null },
+                        value = vm.manualText,
+                        onValueChange = vm::onManualTextChange,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("对话内容") },
                         placeholder = { Text("我：……\n先生：……") },
@@ -888,8 +619,8 @@ fun ArchivePage() {
                         maxLines = 8,
                     )
                     OutlinedTextField(
-                        value = manualTime,
-                        onValueChange = { manualTime = it; manualErr = null },
+                        value = vm.manualTime,
+                        onValueChange = vm::onManualTimeChange,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("开始时间（精确到分）") },
                         supportingText = { Text("第一句记这个时间，后面每句往后顺延 1 分钟") },
@@ -901,41 +632,32 @@ fun ArchivePage() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FilterChip(
-                            selected = firstIsUser,
-                            onClick = { firstIsUser = true },
-                            label = { Text(if (wholeAsOne) "整段是我" else "第一句是我") },
+                            selected = vm.manualFirstIsUser,
+                            onClick = { vm.setManualFirstIsUser(true) },
+                            label = { Text(if (vm.manualWholeAsOne) "整段是我" else "第一句是我") },
                         )
                         FilterChip(
-                            selected = !firstIsUser,
-                            onClick = { firstIsUser = false },
-                            label = { Text(if (wholeAsOne) "整段是先生" else "第一句是先生") },
+                            selected = !vm.manualFirstIsUser,
+                            onClick = { vm.setManualFirstIsUser(false) },
+                            label = { Text(if (vm.manualWholeAsOne) "整段是先生" else "第一句是先生") },
                         )
                         FilterChip(
-                            selected = wholeAsOne,
-                            onClick = { wholeAsOne = !wholeAsOne },
+                            selected = vm.manualWholeAsOne,
+                            onClick = { vm.toggleManualWholeAsOne() },
                             label = { Text("整段算一条") },
                         )
                         TextButton(
-                            onClick = {
-                                manualTime = ArchiveManualImport.formatMinute(System.currentTimeMillis())
-                                manualErr = null
-                            }
+                            onClick = { vm.resetManualTimeToNow() }
                         ) { Text("现在") }
                     }
-                    manualPreview?.let { pv ->
-                        val bs = pv.bubbles
-                        if (bs.isNotEmpty()) {
-                            Text(
-                                "会识别成 ${bs.size} 条：" + bs.take(4).joinToString(" / ") {
-                                    (if (it.kind == "user") "我" else "先生") + "｜" +
-                                        it.text.replace('\n', ' ').take(14)
-                                } + if (bs.size > 4) " / …" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                    vm.manualPreviewText?.let { preview ->
+                        Text(
+                            preview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
-                    manualErr?.let { msg ->
+                    vm.manualErr?.let { msg ->
                         Text(
                             msg,
                             style = MaterialTheme.typography.bodySmall,
@@ -946,49 +668,17 @@ fun ArchivePage() {
             },
             confirmButton = {
                 TextButton(
-                    enabled = !manualBusy && manualText.isNotBlank(),
-                    onClick = {
-                        val startAt = ArchiveManualImport.parseMinute(manualTime)
-                        if (startAt == null) {
-                            manualErr = "开始时间要写成 2026-12-17 23:05 这样"
-                        } else {
-                            manualBusy = true
-                            manualErr = null
-                            scope.launch {
-                                val result = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        ArchiveManualImport.importText(
-                                            context, manualText, startAt, firstIsUser, wholeAsOne
-                                        )
-                                    }
-                                }
-                                manualBusy = false
-                                result.onSuccess { r ->
-                                    if (r.addedEntries > 0) {
-                                        showManualDialog = false
-                                        reloadKey += 1
-                                        importMsg = "已手动加入 ${r.addedEntries} 条往昔" +
-                                            if (r.skipped > 0) "（跳过重复 ${r.skipped} 条）" else ""
-                                    } else {
-                                        manualErr = if (r.skipped > 0) {
-                                            "这些内容已经加过了（${r.skipped} 条重复）"
-                                        } else {
-                                            "没有识别到能加进去的文字"
-                                        }
-                                    }
-                                }.onFailure { manualErr = "保存失败：${it.message ?: "未知错误"}" }
-                            }
-                        }
-                    },
-                ) { Text(if (manualBusy) "保存中…" else "加入往昔") }
+                    enabled = !vm.manualBusy && vm.manualText.isNotBlank(),
+                    onClick = { vm.submitManualImport() },
+                ) { Text(if (vm.manualBusy) "保存中…" else "加入往昔") }
             },
             dismissButton = {
-                TextButton(enabled = !manualBusy, onClick = { showManualDialog = false }) { Text("取消") }
+                TextButton(enabled = !vm.manualBusy, onClick = { vm.closeManualDialog() }) { Text("取消") }
             },
         )
     }
 
-    if (importing) {
+    if (vm.importing) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text("正在导入") },
@@ -997,23 +687,20 @@ fun ArchivePage() {
         )
     }
 
-    if (importMsg != null) {
+    if (vm.importMsg != null) {
         AlertDialog(
-            onDismissRequest = { importMsg = null },
+            onDismissRequest = { vm.dismissImportMsg() },
             title = { Text("往昔") },
-            text = { Text(importMsg!!) },
+            text = { Text(vm.importMsg!!) },
             confirmButton = {
-                TextButton(onClick = { importMsg = null }) { Text("好") }
+                TextButton(onClick = { vm.dismissImportMsg() }) { Text("好") }
             },
         )
     }
 
-
-    if (showVectorDialog) {
-        var urlInput by remember { mutableStateOf(ArchiveStore.load(context).embedUrl) }
-        var tokenInput by remember { mutableStateOf(ArchiveStore.load(context).embedToken) }
+    if (vm.showVectorDialog) {
         AlertDialog(
-            onDismissRequest = { showVectorDialog = false },
+            onDismissRequest = { vm.closeVectorDialog() },
             title = { Text("往昔语义检索") },
             text = {
                 Column(
@@ -1024,15 +711,15 @@ fun ArchivePage() {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        if (vectorCount > 0) "当前已载入向量：$vectorCount 条" else "当前未载入向量",
+                        if (vm.vectorCount > 0) "当前已载入向量：${vm.vectorCount} 条" else "当前未载入向量",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (vectorCount > 0) {
+                        color = if (vm.vectorCount > 0) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
-                    vectorMsg?.let { msg ->
+                    vm.vectorMsg?.let { msg ->
                         Text(
                             msg,
                             style = MaterialTheme.typography.bodySmall,
@@ -1040,48 +727,37 @@ fun ArchivePage() {
                         )
                     }
                     OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it },
+                        value = vm.vectorUrlInput,
+                        onValueChange = vm::onVectorUrlChange,
                         singleLine = true,
                         label = { Text("地址") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
-                        value = tokenInput,
-                        onValueChange = { tokenInput = it },
+                        value = vm.vectorTokenInput,
+                        onValueChange = vm::onVectorTokenChange,
                         singleLine = true,
                         label = { Text("Token") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     TextButton(
-                        onClick = {
-                            val st = ArchiveStore.load(context)
-                            ArchiveStore.save(
-                                context,
-                                st.copy(embedUrl = urlInput.trim(), embedToken = tokenInput.trim())
-                            )
-                            vectorMsg = "已保存"
-                        }
+                        onClick = { vm.saveVectorSettings() }
                     ) { Text("保存地址与 Token") }
                     TextButton(
-                        onClick = { pickVectorLauncher.launch(arrayOf("*/*")) }
+                        onClick = { vectorLauncher.launch(arrayOf("*/*")) }
                     ) { Text("选择向量文件（archive-vectors.bin）") }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showVectorDialog = false }) { Text("关闭") }
+                TextButton(onClick = { vm.closeVectorDialog() }) { Text("关闭") }
             },
         )
     }
 
-    if (showOfflineDialog) {
-        val pack = offlinePack
-        val runtime = offlineRuntime
-        val index = offlineIndex
-        var offlineNotice by remember { mutableStateOf<String?>(null) }
-        var confirmDeleteOffline by remember { mutableStateOf(false) }
+    if (vm.showOfflineDialog) {
+        val offline = vm.offline
         AlertDialog(
-            onDismissRequest = { showOfflineDialog = false },
+            onDismissRequest = { vm.closeOfflineDialog() },
             title = { Text("离线语义检索（可选）") },
             text = {
                 Column(
@@ -1096,91 +772,60 @@ fun ArchivePage() {
                     )
                     Text(
                         "模型：bge-small-zh-v1.5（int8 量化 ONNX，512 维；查询加检索前缀，[CLS] 池化 + L2 归一化，CPU 单线程）。" +
-                            "文件：model_quantized.onnx 约 ${offlineMb(ArchiveEmbeddingSpec.MODEL_BYTES)} MB、vocab.txt 约 ${"%.0f".format(Locale.US, ArchiveEmbeddingSpec.VOCAB_BYTES / 1024.0)} KB；下载源 Hugging Face / hf-mirror，逐个做 SHA-256 校验；只在本机编码，不上传内容。",
+                            "文件：model_quantized.onnx 约 ${offline.modelFileMb} MB、vocab.txt 约 ${offline.vocabFileKb} KB；下载源 Hugging Face / hf-mirror，逐个做 SHA-256 校验；只在本机编码，不上传内容。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "模型包：" + offlinePackLine(pack),
+                        "模型包：" + offline.packLine,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (pack is EmbeddingPackState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        color = if (offline.packIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        offlineRuntimeLine(runtime),
+                        offline.runtimeLine,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (runtime is ArchiveEmbeddingRuntime.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (offline.runtimeIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "本地语义索引：" + when {
-                            index.running -> "正在建 ${index.indexed}/${index.total} 条…"
-                            index.message.isNotBlank() -> index.message
-                            else -> "还没建。索引只存在内存里，重启 App 后要重建（模型文件不用重新下载）；没建到的条目只走关键词。"
-                        },
+                        "本地语义索引：" + offline.indexLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    offlineNotice?.let { msg ->
+                    vm.offlineNotice?.let { msg ->
                         Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
 
-                    if (pack is EmbeddingPackState.Absent || pack is EmbeddingPackState.Partial || pack is EmbeddingPackState.Failed) {
+                    if (offline.installOptionsVisible) {
                         TextButton(
-                            onClick = {
-                                offlineNotice = null
-                                confirmDeleteOffline = false
-                                ArchiveEmbeddingRuntime.startDownload(context)
-                            },
-                        ) { Text("下载模型（约 ${offlineMb(ArchiveEmbeddingSpec.SPEC.totalBytes)} MB）") }
+                            onClick = { vm.startModelDownload() },
+                        ) { Text("下载模型（约 ${offline.downloadTotalMb} MB）") }
                         TextButton(onClick = { modelImportLauncher.launch(arrayOf("*/*")) }) {
                             Text("从本地文件导入（model_quantized.onnx 或 vocab.txt）")
                         }
-                        if (pack is EmbeddingPackState.Partial) {
+                        offline.partialMissingLine?.let { missing ->
                             Text(
-                                "还缺：" + pack.missing.joinToString("、") + "。可以重新下载，或把缺的文件逐个导入。",
+                                missing,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
 
-                    if (runtime is ArchiveEmbeddingRuntime.State.Ready) {
+                    if (offline.runtimeReady) {
                         Text(
                             "建索引是 CPU 单线程，可以关掉这里、退出页面让它慢慢跑；中途关掉 App 的话，下次要重建（索引不落盘）。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         TextButton(
-                            enabled = !index.running,
-                            onClick = {
-                                offlineNotice = null
-                                scope.launch {
-                                    val all = withContext(Dispatchers.IO) {
-                                        ArchiveStore.load(context).entries.filter { !it.archived }.sortedByDescending { it.at }
-                                    }
-                                    val from = System.currentTimeMillis() - 120L * 24L * 60L * 60L * 1000L
-                                    val recent = all.filter { it.at >= from }
-                                    val targets = if (recent.isNotEmpty()) recent else all
-                                    if (!ArchiveSemanticSearch.startLocalIndexing(context, targets)) {
-                                        offlineNotice = "已有一个索引任务在跑，等它结束再看。"
-                                    }
-                                }
-                            },
+                            enabled = !offline.indexRunning,
+                            onClick = { vm.startLocalIndexing(recentOnly = true) },
                         ) { Text("建本地语义索引 · 最近 120 天（较快）") }
                         TextButton(
-                            enabled = !index.running,
-                            onClick = {
-                                offlineNotice = null
-                                scope.launch {
-                                    val all = withContext(Dispatchers.IO) {
-                                        ArchiveStore.load(context).entries.filter { !it.archived }.sortedByDescending { it.at }
-                                    }
-                                    if (!ArchiveSemanticSearch.startLocalIndexing(context, all)) {
-                                        offlineNotice = "已有一个索引任务在跑，等它结束再看。"
-                                    }
-                                }
-                            },
+                            enabled = !offline.indexRunning,
+                            onClick = { vm.startLocalIndexing(recentOnly = false) },
                         ) { Text("建全部索引（条数多时较慢）") }
-                    } else if (pack is EmbeddingPackState.Ready) {
+                    } else if (offline.modelPackReady) {
                         Text(
                             "模型文件已校验，正在后台加载；加载完成后这里会出现「建本地语义索引」。",
                             style = MaterialTheme.typography.bodySmall,
@@ -1188,12 +833,11 @@ fun ArchivePage() {
                         )
                     }
 
-                    if (pack !is EmbeddingPackState.Absent && pack !is EmbeddingPackState.Downloading) {
-                        if (!confirmDeleteOffline) {
-                            TextButton(onClick = {
-                                offlineNotice = null
-                                confirmDeleteOffline = true
-                            }) { Text("删除已下载的模型文件…") }
+                    if (offline.deleteSectionVisible) {
+                        if (!vm.confirmDeleteOffline) {
+                            TextButton(onClick = { vm.requestDeleteOfflineModel() }) {
+                                Text("删除已下载的模型文件…")
+                            }
                         } else {
                             Text(
                                 "删除会清掉模型文件和本地语义索引，离线语义退回只用关键词；之后想用要重新下载或导入。",
@@ -1201,26 +845,23 @@ fun ArchivePage() {
                                 color = MaterialTheme.colorScheme.error,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = {
-                                    confirmDeleteOffline = false
-                                    ArchiveSemanticSearch.clearLocalIndex()
-                                    ArchiveEmbeddingRuntime.startDelete(context)
-                                    offlineNotice = "正在删除模型文件…"
-                                }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
-                                TextButton(onClick = { confirmDeleteOffline = false }) { Text("取消") }
+                                TextButton(onClick = { vm.confirmDeleteOfflineModel() }) {
+                                    Text("确认删除", color = MaterialTheme.colorScheme.error)
+                                }
+                                TextButton(onClick = { vm.cancelDeleteOfflineModel() }) { Text("取消") }
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showOfflineDialog = false }) { Text("关闭") }
+                TextButton(onClick = { vm.closeOfflineDialog() }) { Text("关闭") }
             },
         )
     }
 
-    // 修改一条：改文字/原话前自动留一版旧内容（见 ArchiveStore.updateEntry）
-    val editEntry = editing
+    // 修改一条：改文字/原话前由 ArchiveVM 自动留一版旧内容
+    val editEntry = vm.editing
     if (editEntry != null) {
         var textInput by remember(editEntry.id) { mutableStateOf(editEntry.text) }
         var quoteInput by remember(editEntry.id) {
@@ -1233,7 +874,7 @@ fun ArchivePage() {
             )
         }
         AlertDialog(
-            onDismissRequest = { editing = null },
+            onDismissRequest = { vm.closeEdit() },
             title = { Text("修改这条") },
             text = {
                 Column(
@@ -1272,38 +913,19 @@ fun ArchivePage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    when (
-                        val result = ArchiveStore.updateEntry(
-                            context = context,
-                            id = editEntry.id,
-                            text = textInput,
-                            userQuote = quoteInput,
-                        )
-                    ) {
-                        is ArchiveStore.EntryResult.Success -> {
-                            editing = null
-                            detail = result.entry
-                            reloadKey += 1
-                            note = "已保存，旧内容可在版本历史里找回"
-                        }
-                        is ArchiveStore.EntryResult.Rejected -> {
-                            note = result.message
-                        }
-                    }
-                }) { Text("保存") }
+                TextButton(onClick = { vm.saveEdit(textInput, quoteInput) }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { editing = null }) { Text("取消") }
+                TextButton(onClick = { vm.closeEdit() }) { Text("取消") }
             },
         )
     }
 
     // 版本历史：列出旧版，点一版确认后可回到那一版
-    val verEntry = versionEntry
+    val verEntry: ArchiveEntry? = vm.versionEntry
     if (verEntry != null) {
         AlertDialog(
-            onDismissRequest = { versionEntry = null },
+            onDismissRequest = { vm.closeVersionHistory() },
             title = { Text("版本历史") },
             text = {
                 Column(
@@ -1315,7 +937,7 @@ fun ArchivePage() {
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (versions.isEmpty()) {
+                    if (vm.versions.isEmpty()) {
                         Text(
                             "这条还没有旧版本。改过一次之后，这里会留下改之前的样子。",
                             style = MaterialTheme.typography.bodySmall,
@@ -1323,9 +945,9 @@ fun ArchivePage() {
                         )
                     } else {
                         CardGroup {
-                            versions.forEach { version ->
+                            vm.versions.forEach { version ->
                                 item(
-                                    onClick = { restoring = version },
+                                    onClick = { vm.requestRestore(version) },
                                     headlineContent = {
                                         Text(fullFmt.format(Date(version.savedAt)) + " · " + version.reason)
                                     },
@@ -1343,16 +965,16 @@ fun ArchivePage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { versionEntry = null }) { Text("关闭") }
+                TextButton(onClick = { vm.closeVersionHistory() }) { Text("关闭") }
             },
         )
     }
 
-    val restoreVersion = restoring
-    val verTarget = verEntry
+    val restoreVersion: ArchiveVersion? = vm.restoring
+    val verTarget = vm.versionEntry
     if (restoreVersion != null && verTarget != null) {
         AlertDialog(
-            onDismissRequest = { restoring = null },
+            onDismissRequest = { vm.cancelRestore() },
             title = { Text("回到这一版？") },
             text = {
                 Text(
@@ -1361,70 +983,12 @@ fun ArchivePage() {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    when (
-                        val result = ArchiveStore.restoreVersion(
-                            context = context,
-                            entryId = verTarget.id,
-                            versionId = restoreVersion.id,
-                        )
-                    ) {
-                        is ArchiveStore.EntryResult.Success -> {
-                            restoring = null
-                            versionEntry = null
-                            detail = result.entry
-                            reloadKey += 1
-                            versionReload += 1
-                            note = "已回到那一版，改之前的内容也留了一版"
-                        }
-                        is ArchiveStore.EntryResult.Rejected -> {
-                            restoring = null
-                            note = result.message
-                        }
-                    }
-                }) { Text("回到这一版") }
+                TextButton(onClick = { vm.confirmRestore() }) { Text("回到这一版") }
             },
             dismissButton = {
-                TextButton(onClick = { restoring = null }) { Text("再想想") }
+                TextButton(onClick = { vm.cancelRestore() }) { Text("再想想") }
             },
         )
     }
 
-}
-
-private fun offlineMb(bytes: Long): String = "%.1f".format(Locale.US, bytes / 1048576.0)
-
-private fun offlinePackLine(pack: EmbeddingPackState): String = when (pack) {
-    EmbeddingPackState.Absent -> "未下载（可选；不下载就只用词法）"
-    is EmbeddingPackState.Downloading -> {
-        val pct = if (pack.totalBytes > 0) (pack.receivedBytes * 100 / pack.totalBytes).coerceIn(0, 100) else 0
-        "正在下载 ${pack.fileLabel}：${offlineMb(pack.receivedBytes)} / ${offlineMb(pack.totalBytes)} MB（$pct%，${pack.mirrorLabel}）"
-    }
-    is EmbeddingPackState.Verifying -> "正在做 SHA-256 校验：${pack.label}…"
-    is EmbeddingPackState.Partial -> "不完整（已有 ${pack.present.joinToString("、")}；缺 ${pack.missing.joinToString("、")}）"
-    EmbeddingPackState.Ready -> "已下载并通过 SHA-256 校验"
-    is EmbeddingPackState.Failed -> "出错：${pack.message}"
-}
-
-private fun offlineRuntimeLine(runtime: ArchiveEmbeddingRuntime.State): String = when (runtime) {
-    ArchiveEmbeddingRuntime.State.NotInstalled -> "离线模型：未安装（只用词法）"
-    is ArchiveEmbeddingRuntime.State.Loading -> "离线模型：" + ArchiveEmbeddingRuntime.stateReason(runtime)
-    is ArchiveEmbeddingRuntime.State.Ready ->
-        "离线模型已就绪：${runtime.dim} 维，加载耗时 ${runtime.loadMs} ms（查询前缀 + [CLS] 池化 + L2 归一化，CPU 单线程）"
-    is ArchiveEmbeddingRuntime.State.Failed -> "离线模型不可用：" + ArchiveEmbeddingRuntime.stateReason(runtime)
-}
-
-private fun offlineStatusLine(
-    pack: EmbeddingPackState,
-    runtime: ArchiveEmbeddingRuntime.State,
-    index: ArchiveSemanticSearch.LocalIndexState,
-): String = when {
-    pack is EmbeddingPackState.Downloading || pack is EmbeddingPackState.Verifying -> "离线语义检索 · " + offlinePackLine(pack)
-    runtime is ArchiveEmbeddingRuntime.State.Ready -> when {
-        index.running -> "离线语义检索 · 本地索引 ${index.indexed}/${index.total} 条（建完自动加入）"
-        index.indexed > 0 -> "离线语义检索 · 本地索引 ${index.indexed} 条已就绪"
-        else -> "离线语义检索 · 模型已就绪，索引未建（点这里建）"
-    }
-    pack is EmbeddingPackState.Failed -> "离线语义检索 · 模型包出错（点这里查看）"
-    else -> "离线语义检索 · 未启用（可选；点这里下载或导入模型）"
 }
