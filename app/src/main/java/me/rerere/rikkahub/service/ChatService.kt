@@ -50,6 +50,7 @@ import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
@@ -148,7 +149,7 @@ class ChatService(
     private val folderRepository: FolderRepository,
     private val backgroundShellManager: BackgroundShellManager,
     private val turnReceiptRecorder: TurnReceiptRecorder? = null,
-) {
+) : ChatDelivery {
     /** 每个会话最近一次发给模型的请求快照（只读展示用） */
     val requestContexts get() = requestFactory.requestContexts
 
@@ -301,7 +302,7 @@ class ChatService(
         sessionManager.getConversationFlow(conversationId)
 
     /** 会话的最新内容：已加载的以内存为准，否则读数据库 */
-    suspend fun getConversation(conversationId: Uuid): Conversation? =
+    override suspend fun getConversation(conversationId: Uuid): Conversation? =
         sessionManager.get(conversationId)?.takeIf { it.isInitialized }?.state?.value
             ?: conversationRepo.getConversationById(conversationId)
 
@@ -481,11 +482,11 @@ class ChatService(
         dispatchInbox(conversationId)
     }
 
-    fun sendMessage(
+    override fun sendMessage(
         conversationId: Uuid,
         content: List<UIMessagePart>,
-        answer: Boolean = true,
-        quote: UIMessageQuote? = null,
+        answer: Boolean,
+        quote: UIMessageQuote?,
     ) {
         if (content.isEmptyInputMessage()) return
         val session = sessionManager.getOrCreate(conversationId)
@@ -520,7 +521,7 @@ class ChatService(
      * 放入一条运行时通知，例如后台命令结束。
      * 正在生成时这一轮在下一步请求模型前取走；空闲时主动开一轮，不用等用户再发消息。
      */
-    fun postNotice(conversationId: Uuid, key: String, notice: UIMessagePart.Notice) {
+    override fun postNotice(conversationId: Uuid, key: String, notice: UIMessagePart.Notice) {
         sessionManager.getOrCreate(conversationId).inbox.post(key, notice)
         dispatchInbox(conversationId)
     }
