@@ -55,7 +55,7 @@ internal fun AssistantToolDisplayPolicyCard(
         item(
             headlineContent = { Text("思考与行动显示") },
             supportingContent = {
-                Text("只影响本助手聊天时的过程折叠展示；不改工具定义、执行顺序、审批权限或缓存前缀，也不重写历史消息。")
+                Text("思考过程固定为单行摘要，点击开居中弹窗；此处只控制行动/工具步骤在气泡内的展开或折叠，不改工具定义、执行顺序、审批权限或缓存前缀，也不重写历史消息。")
             },
             leadingContent = {
                 CardGroupIcon(
@@ -86,7 +86,7 @@ internal fun AssistantToolDisplayPolicyCard(
             formItem(
                 headlineContent = { Text("折叠这些工具") },
                 supportingContent = {
-                    Text("勾选的工具会收进单行窄条；未勾选的工具始终在气泡内展开。思考与通知随窄条收起。待审批、待回答和失败的工具不会被折叠隐藏。")
+                    Text("勾选的工具不在气泡内展开；未勾选的工具在气泡内展开。思考过程始终为单行摘要，点击开居中弹窗；待审批、待回答和失败的工具始终内联可见。")
                 },
             ) {
                 FlowRow(
@@ -142,7 +142,7 @@ private fun toolFoldModeLabel(mode: ToolFoldMode): String = when (mode) {
 }
 
 private fun toolFoldModeDescription(mode: ToolFoldMode): String = when (mode) {
-    ToolFoldMode.DEFAULT -> "兼容旧行为：默认收起成单行窄条，点一下在气泡内原位展开/收起；展开后可打开完整弹层。"
-    ToolFoldMode.ALWAYS_EXPANDED -> "总是展开：过程默认在气泡内展开，仍可手动收起成窄条。"
-    ToolFoldMode.CUSTOM -> "按工具折叠：只把下方勾选的工具（以及思考/通知）收进窄条，未勾选的工具始终原地展开。"
+    ToolFoldMode.DEFAULT -> "默认收起：气泡内只显示单行摘要，点摘要行在屏幕中央弹窗查看完整过程；待审批、待回答和失败步骤仍内联可见。"
+    ToolFoldMode.ALWAYS_EXPANDED -> "总是展开：行动/工具步骤在气泡内展开；思考过程仍为单行摘要，点击开居中弹窗。"
+    ToolFoldMode.CUSTOM -> "按工具折叠：勾选的工具不在气泡内展开，未勾选的工具在气泡内展开；思考过程始终为单行摘要，点击开居中弹窗。"
 }
