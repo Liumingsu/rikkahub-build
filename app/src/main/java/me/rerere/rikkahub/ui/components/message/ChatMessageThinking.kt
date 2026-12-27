@@ -8,20 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,7 +39,6 @@ import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
-import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Idea01
 import me.rerere.hugeicons.stroke.Translate
 import me.rerere.rikkahub.R
@@ -62,12 +55,16 @@ import kotlin.time.Instant
 import java.util.Locale
 
 /**
- * 「思考与行动」过程块的显示入口：复用旧摘要条的视觉，做成单行窄条，
- * 点击可在气泡内原位展开/收起；完整弹层仍可通过展开后的「弹层」入口打开。
+ * 「思考与行动」过程块的显示入口：一行摘要条，点击整行打开屏幕中央的思考过程弹窗。
+ * 气泡内不再原位展开/收起折叠链，也不再提供「弹层」子按钮。
  *
- * 安全约束：
- * - 等待审批/回答的工具（[UIMessagePart.Tool.isPending]）始终原位展示，不允许折叠隐藏；
- * - 失败的步骤默认自动展开，折叠后窄条也持续显示红色失败数，不会静默消失；
+ * 安全约束（#176）：
+ * - 摘要行始终显示待审批/待回答/运行中/失败数等状态；
+ * - 等待审批或回答的工具（[UIMessagePart.Tool.isPending]）与失败步骤不能只藏在弹窗里：
+ *   仍通过 [ChatMessageThinkingChain] 内联展示，审批/回答控件与失败详情直接可见、可操作；
+ * - 思考过程始终只显示单行摘要，点击摘要行在屏幕中央弹窗查看；
+ *   助手显式选择的 ALWAYS_EXPANDED / CUSTOM 策略只影响行动/工具步骤在气泡内是否内联
+ *   （CUSTOM 未勾选工具始终内联，不会被藏起）；
  * - 这里只决定展示，不改工具定义、执行顺序、审批状态或请求内容。
  */
 @Composable
@@ -100,36 +97,16 @@ internal fun ChatMessageThinkingBlock(
     val durationMillis = remember(steps, now, loading) {
         steps.fold(0L) { total, step -> total + step.durationMillis(now, loading) }
     }
-    val foldableSteps = remember(steps, policy) {
-        if (mode == ToolFoldMode.CUSTOM) {
-            steps.filter { it.isFoldableInCustom(policy.foldableToolNames) }
-        } else {
-            steps
-        }
-    }
+    // 气泡内只保留仍需直接可见/可操作的内容：DEFAULT 只保留安全关键步骤；
+    // CUSTOM 保留未勾选工具；ALWAYS_EXPANDED 展开行动/工具步骤。思考过程本身始终只走居中弹窗。
     val inlineSteps = remember(steps, policy) {
-        if (mode == ToolFoldMode.CUSTOM) {
-            steps.filterNot { it.isFoldableInCustom(policy.foldableToolNames) }
-        } else {
-            emptyList()
+        when (mode) {
+            ToolFoldMode.DEFAULT -> steps.filter { it.isSafetyCriticalThinkingStep() }
+            ToolFoldMode.CUSTOM -> steps.filterNot { it.isFoldableInCustom(policy.foldableToolNames) }
+            ToolFoldMode.ALWAYS_EXPANDED -> steps.filter {
+                it is ThinkingStep.ToolStep || it is ThinkingStep.ServerToolStep
+            }
         }
-    }
-    val hasFoldable = foldableSteps.isNotEmpty()
-    var userExpanded by remember { mutableStateOf<Boolean?>(null) }
-    // 新出现的审批/回答或失败自动展开；用户之后仍可手动收起（失败的计数会留在窄条上）。
-    LaunchedEffect(pending, failureCount) {
-        if (pending || failureCount > 0) userExpanded = null
-    }
-    val defaultExpanded = when (mode) {
-        ToolFoldMode.ALWAYS_EXPANDED -> true
-        else -> pending || failureCount > 0
-    }
-    val expanded = if (pending) true else (userExpanded ?: defaultExpanded)
-    val canCollapse = !pending && hasFoldable
-    val stepsForChain = when {
-        expanded -> steps
-        mode == ToolFoldMode.CUSTOM -> inlineSteps
-        else -> emptyList()
     }
     val hasTool = steps.any { it is ThinkingStep.ToolStep || it is ThinkingStep.ServerToolStep }
     val stepCount = steps.count { it !is ThinkingStep.NoticeStep }
@@ -147,106 +124,84 @@ internal fun ChatMessageThinkingBlock(
         modifier = Modifier.animateContentSize(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (hasFoldable) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .then(
-                        if (canCollapse) {
-                            Modifier.clickable { userExpanded = !expanded }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (running && !pending) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        strokeWidth = 1.5.dp,
-                        color = accentColor,
-                    )
-                } else {
-                    Icon(
-                        imageVector = HugeIcons.Idea01,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = accentColor,
-                    )
-                }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { showSheet = true }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (running && !pending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 1.5.dp,
+                    color = accentColor,
+                )
+            } else {
+                Icon(
+                    imageVector = HugeIcons.Idea01,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = accentColor,
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = normalColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (pending) {
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = if (pendingTool?.toolName == ASK_USER_TOOL_NAME) "待回答" else "待审批",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    maxLines = 1,
+                )
+            } else if (running) {
+                Text(
+                    text = "运行中",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    maxLines = 1,
+                )
+            }
+            if (durationText != null) {
+                Text(
+                    text = "耗时 $durationText",
+                    style = MaterialTheme.typography.labelSmall,
                     color = normalColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (pending) {
-                    Text(
-                        text = if (pendingTool?.toolName == ASK_USER_TOOL_NAME) "待回答" else "待审批",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        maxLines = 1,
-                    )
-                } else if (running) {
-                    Text(
-                        text = "运行中",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        maxLines = 1,
-                    )
-                }
-                if (durationText != null) {
-                    Text(
-                        text = "耗时 $durationText",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = normalColor,
-                        maxLines = 1,
-                    )
-                }
-                if (failureCount > 0) {
-                    Text(
-                        text = "失败 $failureCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = errorColor,
-                        maxLines = 1,
-                    )
-                }
-                if (expanded) {
-                    Text(
-                        text = "弹层",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showSheet = true }
-                            .padding(horizontal = 3.dp, vertical = 2.dp),
-                    )
-                }
-                if (canCollapse) {
-                    Icon(
-                        imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                        contentDescription = if (expanded) "收起过程" else "展开过程",
-                        modifier = Modifier.size(14.dp),
-                        tint = normalColor,
-                    )
-                }
             }
+            if (failureCount > 0) {
+                Text(
+                    text = "失败 $failureCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = errorColor,
+                    maxLines = 1,
+                )
+            }
+            Icon(
+                imageVector = HugeIcons.ArrowDown01,
+                contentDescription = "展开思考过程",
+                modifier = Modifier.size(14.dp),
+                tint = normalColor,
+            )
         }
-        if (stepsForChain.isNotEmpty()) {
+        if (inlineSteps.isNotEmpty()) {
             ChatMessageThinkingChain(
-                steps = stepsForChain,
+                steps = inlineSteps,
                 model = model,
                 assistant = assistant,
                 loading = loading,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
-                collapsedVisibleCount = stepsForChain.size,
-                collapsedAdaptiveWidth = stepsForChain.all { it is ThinkingStep.ReasoningStep },
+                collapsedVisibleCount = inlineSteps.size,
+                collapsedAdaptiveWidth = inlineSteps.all { it is ThinkingStep.ReasoningStep },
             )
         }
     }
@@ -262,6 +217,12 @@ internal fun ChatMessageThinkingBlock(
             onDismiss = { showSheet = false },
         )
     }
+}
+
+private fun ThinkingStep.isSafetyCriticalThinkingStep(): Boolean = when (this) {
+    is ThinkingStep.ToolStep -> tool.isPending || isFailedThinkingStep()
+    is ThinkingStep.ServerToolStep -> isFailedThinkingStep()
+    else -> false
 }
 
 private fun ThinkingStep.isFoldableInCustom(foldableToolNames: List<String>): Boolean = when (this) {
@@ -327,8 +288,8 @@ private fun thinkingDurationText(millis: Long): String {
 }
 
 /**
- * 气泡上方的一行思考摘要：点开底部弹层查看全部思考与工具步骤。
- * 等待审批的工具不在这里折叠，改走 [ChatMessageThinkingChain] 内联展示。
+ * 旧版单行摘要入口（兼容保留，当前无调用方）：语义与 [ChatMessageThinkingBlock] 一致 ——
+ * 点击摘要打开屏幕中央的思考过程弹窗；待审批/回答与失败步骤按安全约束内联展示。
  */
 @Composable
 internal fun ChatMessageThinkingSummary(
@@ -340,54 +301,21 @@ internal fun ChatMessageThinkingSummary(
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)?,
     onTranslateReasoning: ((Locale) -> Unit)? = null,
 ) {
-    var showSheet by remember { mutableStateOf(false) }
-    val hasTool = steps.any { it is ThinkingStep.ToolStep || it is ThinkingStep.ServerToolStep }
-    val stepCount = steps.count { it !is ThinkingStep.NoticeStep }
-    val label = buildString {
-        append(if (hasTool) "思考与行动" else "思考过程")
-        if (stepCount > 1) append(" · ${stepCount} 步")
-    }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { showSheet = true }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = HugeIcons.Idea01,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = chatOverlayTextColor(MaterialTheme.colorScheme.primary),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = chatOverlayTextColor(MaterialTheme.colorScheme.onSurfaceVariant),
-        )
-        Icon(
-            imageVector = HugeIcons.ArrowDown01,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = chatOverlayTextColor(MaterialTheme.colorScheme.onSurfaceVariant),
-        )
-    }
-    if (showSheet) {
-        ChatMessageThinkingSheet(
-            steps = steps,
-            model = model,
-            assistant = assistant,
-            loading = loading,
-            onToolApproval = onToolApproval,
-            onToolAnswer = onToolAnswer,
-            onTranslateReasoning = onTranslateReasoning,
-            onDismiss = { showSheet = false },
-        )
-    }
+    ChatMessageThinkingBlock(
+        steps = steps,
+        model = model,
+        assistant = assistant,
+        loading = loading,
+        onToolApproval = onToolApproval,
+        onToolAnswer = onToolAnswer,
+        onTranslateReasoning = onTranslateReasoning,
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 屏幕中央的思考过程弹窗：标题 + 翻译按钮 + 完整的思考/行动步骤链。
+ * 由 [ElowenCenterDialog] 负责居中、限高、滚动与关闭；浮层内关闭聊天浮层文字色。
+ */
 @Composable
 internal fun ChatMessageThinkingSheet(
     steps: List<ThinkingStep>,
@@ -418,84 +346,64 @@ internal fun ChatMessageThinkingSheet(
     val targetLanguage = remember(settings.translateTargetLanguage) {
         Locale.forLanguageTag(settings.translateTargetLanguage)
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        // 底部弹层不叠在聊天背景上，保持原主题色
-        CompositionLocalProvider(LocalChatOverlayText provides false) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (hasTool) "思考与行动" else "思考过程",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (reasoningSteps.isNotEmpty() && onTranslateReasoning != null) {
-                        IconButton(
-                            onClick = {
-                                when {
-                                    isTranslating || reasoningLoading -> Unit
-                                    allTranslated -> showTranslation = !showTranslation
-                                    else -> onTranslateReasoning(targetLanguage)
-                                }
-                            },
-                            enabled = !isTranslating && !reasoningLoading,
-                        ) {
-                            if (isTranslating) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = HugeIcons.Translate,
-                                    contentDescription = when {
-                                        allTranslated && showTranslation -> "显示原文"
-                                        allTranslated -> "显示译文"
-                                        else -> "翻译思考过程"
-                                    },
-                                    tint = if (allTranslated && showTranslation) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
+    ElowenCenterDialog(
+        title = if (hasTool) "思考与行动" else "思考过程",
+        onDismiss = onDismiss,
+        headerActions = {
+            if (reasoningSteps.isNotEmpty() && onTranslateReasoning != null) {
+                IconButton(
+                    onClick = {
+                        when {
+                            isTranslating || reasoningLoading -> Unit
+                            allTranslated -> showTranslation = !showTranslation
+                            else -> onTranslateReasoning(targetLanguage)
                         }
+                    },
+                    enabled = !isTranslating && !reasoningLoading,
+                ) {
+                    if (isTranslating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = HugeIcons.Translate,
+                            contentDescription = when {
+                                allTranslated && showTranslation -> "显示原文"
+                                allTranslated -> "显示译文"
+                                else -> "翻译思考过程"
+                            },
+                            tint = if (allTranslated && showTranslation) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
                     }
                 }
-                ChainOfThought(
-                    steps = steps,
-                    collapsedVisibleCount = steps.size,
-                    cardColors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                ) { step ->
-                    ChatMessageThinkingStepContent(
-                        step = step,
-                        model = model,
-                        assistant = assistant,
-                        loading = loading,
-                        onToolApproval = onToolApproval,
-                        onToolAnswer = onToolAnswer,
-                        forceExpanded = true,
-                        showTranslation = showTranslation,
-                    )
-                }
             }
+        },
+    ) {
+        // 弹窗容器使用 surfaceContainerHigh，步骤卡降一档到 surfaceContainerLow 以保持层次。
+        ChainOfThought(
+            modifier = Modifier.fillMaxWidth(),
+            steps = steps,
+            collapsedVisibleCount = steps.size,
+            cardColors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) { step ->
+            ChatMessageThinkingStepContent(
+                step = step,
+                model = model,
+                assistant = assistant,
+                loading = loading,
+                onToolApproval = onToolApproval,
+                onToolAnswer = onToolAnswer,
+                forceExpanded = true,
+                showTranslation = showTranslation,
+            )
         }
     }
 }
