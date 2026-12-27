@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.active.ActiveRuleGate
+import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.game.GamePrefs
@@ -25,7 +26,6 @@ import me.rerere.rikkahub.data.wake.WakeTraceMode
 import me.rerere.rikkahub.data.wake.WakeTraceStore
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
-import me.rerere.rikkahub.service.ChatService
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -54,7 +54,7 @@ object SentinelPatrol : KoinComponent {
 
     private val settingsStore: SettingsStore by inject()
     private val conversationRepository: ConversationRepository by inject()
-    private val chatService: ChatService by inject()
+    private val chatDelivery: ChatDelivery by inject()
     private val phoneUseManager: PhoneUseManager by inject()
     private val filesManager: FilesManager by inject()
 
@@ -271,7 +271,7 @@ object SentinelPatrol : KoinComponent {
         )
         val delivered = if (targetConversationId != null) {
             runCatching {
-                chatService.postNotice(
+                chatDelivery.postNotice(
                     conversationId = targetConversationId,
                     key = "patrol:${kind.key}:$nowMs",
                     notice = notice,
@@ -494,11 +494,11 @@ object SentinelPatrol : KoinComponent {
     ): kotlin.uuid.Uuid? {
         val raw = GamePrefs.lastConversationId(app)
         val lastId = raw?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
-        if (lastId != null && runCatching { chatService.getConversation(lastId) }.getOrNull() != null) {
+        if (lastId != null && runCatching { chatDelivery.getConversation(lastId) }.getOrNull() != null) {
             return lastId
         }
         // 她很久没在这个进程里打开过对话时，退回到最近更新过的那段会话。
-        return fallbackId?.takeIf { runCatching { chatService.getConversation(it) }.getOrNull() != null }
+        return fallbackId?.takeIf { runCatching { chatDelivery.getConversation(it) }.getOrNull() != null }
     }
 
     private fun buildPrompt(
