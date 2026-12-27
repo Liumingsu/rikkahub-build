@@ -53,6 +53,7 @@ import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Share04
 import me.rerere.hugeicons.stroke.StopCircle
 import me.rerere.hugeicons.stroke.TextSelection
+import me.rerere.hugeicons.stroke.TransactionHistory
 import me.rerere.hugeicons.stroke.Translate
 import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.hugeicons.stroke.WebDesign01
@@ -78,6 +79,7 @@ fun ColumnScope.ChatMessageActionButtons(
     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
     onClearTranslation: (UIMessage) -> Unit = {},
     onQuote: (() -> Unit)? = null,
+    onOpenTurnReceipt: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
@@ -104,6 +106,16 @@ fun ColumnScope.ChatMessageActionButtons(
             contentColor = actionColor,
             onClick = { context.copyMessageToClipboard(message) },
         )
+
+        // 回合小票入口：仅当消息有可展示小票时由调用方传入；操作区收起时不可见。
+        if (onOpenTurnReceipt != null) {
+            ChatMessageActionButton(
+                icon = HugeIcons.TransactionHistory,
+                contentDescription = "查看回合小票",
+                contentColor = actionColor,
+                onClick = onOpenTurnReceipt,
+            )
+        }
 
         ChatMessageActionButton(
             icon = HugeIcons.Refresh03,
