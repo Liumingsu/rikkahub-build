@@ -18,10 +18,10 @@ import me.rerere.mediagen.model.ImageRole
 import me.rerere.mediagen.model.MediaKind
 import me.rerere.mediagen.provider.MediaGenerationCapabilities
 import me.rerere.mediagen.provider.MediaGenerationParameter
+import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.remote.RemoteFileStore
 import me.rerere.rikkahub.data.repository.ConversationRepository
-import me.rerere.rikkahub.service.ChatService
 import org.koin.core.context.GlobalContext
 import java.io.File
 import kotlin.uuid.Uuid
@@ -635,11 +635,11 @@ class MediaWorkshop private constructor(context: Context) {
             markDelivered(task.id, "原会话已不存在，结果保留在图像创作工坊。")
             return
         }
-        val chatService = runCatching { GlobalContext.get().get<ChatService>() }.getOrNull()
+        val chatDelivery = runCatching { GlobalContext.get().get<ChatDelivery>() }.getOrNull()
             ?: return
         val parts = buildDeliveryParts(task)
         if (parts.isEmpty()) return
-        chatService.sendMessage(conversationId, parts, answer = false)
+        chatDelivery.sendMessage(conversationId, parts, answer = false)
         ledger.update(task.id, now()) { current -> current.copy(delivered = true, updatedAt = current.updatedAt) }
     }
 
