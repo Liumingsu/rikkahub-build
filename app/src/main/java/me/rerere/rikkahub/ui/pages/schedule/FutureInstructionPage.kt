@@ -1,9 +1,5 @@
 package me.rerere.rikkahub.ui.pages.schedule
 
-import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -52,12 +48,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -65,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -72,10 +66,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Calendar03
@@ -83,39 +73,12 @@ import me.rerere.hugeicons.stroke.Clock01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Refresh
 import me.rerere.rikkahub.data.calendar.CalendarEvent
-import me.rerere.rikkahub.data.calendar.CalendarResult
-import me.rerere.rikkahub.data.calendar.CalendarSync
 import me.rerere.rikkahub.data.schedule.AgreementExpiry
-import me.rerere.rikkahub.data.schedule.AgreementOriginResolver
-import me.rerere.rikkahub.data.schedule.AgreementRepeat
-import me.rerere.rikkahub.data.schedule.AgreementRule
-import me.rerere.rikkahub.data.schedule.AgreementSchedule
 import me.rerere.rikkahub.data.schedule.FutureInstruction
 import me.rerere.rikkahub.data.schedule.FutureInstructionStatus
-import me.rerere.rikkahub.data.schedule.FutureInstructionStore
-import me.rerere.rikkahub.data.schedule.FutureInstructionWorker
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.ui.toast.ToastType
-
-private enum class ScheduleTab(val label: String) {
-    Instructions("给未来的指令"),
-    Calendar("系统日历"),
-}
-
-private enum class EventPick {
-    START_DATE,
-    START_TIME,
-    END_DATE,
-    END_TIME,
-}
-
-private enum class DraftToolMode(val label: String) {
-    ALL("全部工具"),
-    NONE("禁用全部"),
-    LIST("仅白名单"),
-}
 
 /**
  * 日程页：两件事合在一页，互不影响。
@@ -128,334 +91,41 @@ private enum class DraftToolMode(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FutureInstructionPage() {
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
+    // 无需新增 DI/Koin 绑定：VM 只需要应用 Context，由当前页面的 ViewModelStore 托管；离开页面时随 viewModelScope 取消。
+    val vm: FutureInstructionVM = viewModel(
+        factory = remember(appContext) { FutureInstructionVM.factory(appContext) },
+    )
     val toaster = LocalToaster.current
-    val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
-    var tab by remember { mutableStateOf(ScheduleTab.Instructions) }
-
-    // ---- 给未来的指令 ----
-    var instructions by remember(context) { mutableStateOf(FutureInstructionStore.all(context)) }
-    var addingInstruction by remember { mutableStateOf(false) }
-    var draftInstruction by remember { mutableStateOf("") }
-    var draftTitle by remember { mutableStateOf("") }
-    var draftDate by remember { mutableStateOf(LocalDate.now()) }
-    var draftTime by remember { mutableStateOf(LocalTime.of(9, 0)) }
-    var draftError by remember { mutableStateOf("") }
-    var pickingInstructionDate by remember { mutableStateOf(false) }
-    var pickingInstructionTime by remember { mutableStateOf(false) }
-
-    // 约定草稿（#074）：一次 / 每天 / 间隔共用上面的内容、标题、日期、时间。
-    // editingId != null 表示正在编辑一条已有约定（不会编辑一次性指令，一次性维持续旧行为）。
-    var editingId by remember { mutableStateOf<String?>(null) }
-    var draftMode by remember { mutableStateOf("once") } // once / daily / interval
-    var draftIntervalHours by remember { mutableStateOf("2") }
-    var draftEndDate by remember { mutableStateOf("") }
-    var draftMaxExecutions by remember { mutableStateOf("") }
-    var draftQuietStart by remember { mutableStateOf("") }
-    var draftQuietEnd by remember { mutableStateOf("") }
-    var draftExpiry by remember { mutableStateOf(AgreementExpiry.PAUSE) }
-    var draftToolMode by remember { mutableStateOf(DraftToolMode.ALL) }
-    var draftAllowedTools by remember { mutableStateOf("") }
-
-    val pending = remember(instructions) {
-        instructions
-            .filter { it.status == FutureInstructionStatus.PENDING || it.status == FutureInstructionStatus.PAUSED }
-            .sortedWith(
-                compareBy(
-                    { it.status == FutureInstructionStatus.PAUSED },
-                    { it.nextTriggerAt ?: it.triggerAt },
-                )
-            )
-    }
-    val history = remember(instructions) {
-        instructions
-            .filter { it.status == FutureInstructionStatus.FIRED || it.status == FutureInstructionStatus.CANCELLED }
-            .sortedByDescending { it.lastRunAt ?: it.firedAt ?: it.cancelledAt ?: it.createdAt }
-    }
-
-    fun openAddInstruction() {
-        val now = LocalDateTime.now()
-        val defaultTime = LocalTime.of(9, 0)
-        val defaultDate = if (now.toLocalTime().isBefore(defaultTime)) now.toLocalDate() else now.toLocalDate().plusDays(1)
-        editingId = null
-        draftMode = "once"
-        draftInstruction = ""
-        draftTitle = ""
-        draftDate = defaultDate
-        draftTime = defaultTime
-        draftIntervalHours = "2"
-        draftEndDate = ""
-        draftMaxExecutions = ""
-        draftQuietStart = ""
-        draftQuietEnd = ""
-        draftExpiry = AgreementExpiry.PAUSE
-        draftToolMode = DraftToolMode.ALL
-        draftAllowedTools = ""
-        draftError = ""
-        pickingInstructionDate = false
-        pickingInstructionTime = false
-        addingInstruction = true
-    }
-
-    fun openEditAgreement(item: FutureInstruction) {
-        val rule = item.agreement ?: return
-        editingId = item.id
-        draftMode = if (rule.repeat == AgreementRepeat.DAILY) "daily" else "interval"
-        draftInstruction = item.instruction
-        draftTitle = item.title
-        draftDate = AgreementSchedule.parseDate(rule.startDate) ?: LocalDate.now()
-        val minute = rule.timeOfDayMinutes.coerceIn(0, 23 * 60 + 59)
-        draftTime = LocalTime.of(minute / 60, minute % 60)
-        draftIntervalHours = FutureInstructionStore.minutesToHoursText(rule.intervalMinutes)
-        draftEndDate = rule.endDate.orEmpty()
-        draftMaxExecutions = rule.maxExecutions?.toString().orEmpty()
-        draftQuietStart = rule.quietStart
-        draftQuietEnd = rule.quietEnd
-        draftExpiry = rule.expiryAction
-        draftToolMode = when {
-            rule.allowedTools == null -> DraftToolMode.ALL
-            rule.allowedTools.isEmpty() -> DraftToolMode.NONE
-            else -> DraftToolMode.LIST
-        }
-        draftAllowedTools = rule.allowedTools?.joinToString(", ").orEmpty()
-        draftError = ""
-        pickingInstructionDate = false
-        pickingInstructionTime = false
-        addingInstruction = true
-    }
-
-    fun submitDraft() {
-        val instruction = draftInstruction.trim()
-        val title = draftTitle.trim()
-        if (draftMode == "once") {
-            val triggerAt = LocalDateTime.of(draftDate, draftTime)
-                .atZone(ZoneId.systemDefault())
-                .toInstant()
-                .toEpochMilli()
-            val problem = FutureInstructionStore.validate(instruction, triggerAt)
-            if (problem != null) {
-                draftError = problem
-            } else {
-                val item = FutureInstructionStore.create(
-                    context = context,
-                    instruction = instruction,
-                    triggerAt = triggerAt,
-                    title = title,
-                )
-                if (item == null) {
-                    draftError = "没能记下这条指令，请再试一次。"
-                } else {
-                    addingInstruction = false
-                    instructions = FutureInstructionStore.all(context)
-                    toaster.show(
-                        "定好了：${FutureInstructionStore.formatTrigger(triggerAt)}",
-                        type = ToastType.Success,
-                    )
-                }
-            }
-            return
-        }
-
-        val editing = editingId?.let { id -> instructions.firstOrNull { it.id == id } }
-        if (editingId != null && (editing == null || editing.agreement == null)) {
-            draftError = "这条约定已经找不到了，请关掉重开。"
-            return
-        }
-        val repeat = if (draftMode == "daily") AgreementRepeat.DAILY else AgreementRepeat.INTERVAL
-        val intervalMinutes = if (repeat == AgreementRepeat.DAILY) {
-            AgreementSchedule.DAY_MINUTES
-        } else {
-            FutureInstructionStore.hoursToMinutes(draftIntervalHours) ?: run {
-                draftError = "间隔请填小时数（如 2 或 0.5），范围 1 分钟到 7 天。"
-                return
-            }
-        }
-        val maxRaw = draftMaxExecutions.trim()
-        val maxExecutions = if (maxRaw.isEmpty()) null else (maxRaw.toIntOrNull() ?: run {
-            draftError = "最多执行次数要填整数（或者留空表示不限）。"
-            return
-        })
-        val endDate = draftEndDate.trim()
-        if (endDate.isNotEmpty() && AgreementSchedule.parseDate(endDate) == null) {
-            draftError = "结束日期格式不对，请用 yyyy-MM-dd（例如 2027-01-31），或者留空。"
-            return
-        }
-        val allowedTools: List<String>? = when (draftToolMode) {
-            DraftToolMode.ALL -> null
-            DraftToolMode.NONE -> emptyList()
-            DraftToolMode.LIST -> {
-                val names = draftAllowedTools.split(',', '，', ';', '；', '\n', ' ')
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-                if (names.isEmpty()) {
-                    draftError = "「仅白名单」至少要填一个工具名；想一个工具都不给，请选「禁用全部」。"
-                    return
-                }
-                names
-            }
-        }
-        val rule = AgreementRule(
-            repeat = repeat,
-            startDate = draftDate.toString(),
-            timeOfDayMinutes = draftTime.hour * 60 + draftTime.minute,
-            intervalMinutes = intervalMinutes,
-            endDate = endDate.ifEmpty { null },
-            maxExecutions = maxExecutions,
-            quietStart = draftQuietStart.trim(),
-            quietEnd = draftQuietEnd.trim(),
-            expiryAction = draftExpiry,
-            allowedTools = allowedTools,
-        )
-        val problem = FutureInstructionStore.validateAgreement(
-            instruction = instruction,
-            title = title,
-            rule = rule,
-            executions = editing?.executions ?: 0,
-        )
-        if (problem != null) {
-            draftError = problem
-            return
-        }
-        if (editing != null) {
-            val updated = FutureInstructionStore.updateAgreement(
-                context = context,
-                id = editing.id,
-                instruction = instruction,
-                title = title,
-                rule = rule,
-            )
-            if (updated == null) {
-                draftError = "没能保存这条约定，请检查后重试。"
-            } else {
-                addingInstruction = false
-                instructions = FutureInstructionStore.all(context)
-                toaster.show("约定已更新", type = ToastType.Success)
-            }
-            return
-        }
-        // 新约定必须绑定当前会话与原助手：解析放在 IO 里，找不到就明确报错，不乱绑别的会话。
-        scope.launch {
-            val origin = runCatching { AgreementOriginResolver.resolve(context) }.getOrNull()
-            if (origin == null) {
-                draftError = "现在找不到当前会话，没法把约定绑到原会话和原助手。先去和一个助手聊一句，再回来定约定。"
-                return@launch
-            }
-            val item = withContext(Dispatchers.IO) {
-                FutureInstructionStore.createAgreement(
-                    context = context,
-                    instruction = instruction,
-                    title = title,
-                    rule = rule,
-                    origin = origin,
-                )
-            }
-            if (item == null) {
-                draftError = "没能记下这条约定，请再试一次。"
-            } else {
-                addingInstruction = false
-                instructions = FutureInstructionStore.all(context)
-                toaster.show(
-                    "约定定好了：${FutureInstructionStore.formatTrigger(item.nextTriggerAt ?: item.triggerAt)} 开始",
-                    type = ToastType.Success,
-                )
-            }
-        }
-    }
-
-    // ---- 系统日历 ----
-    var hasRead by remember { mutableStateOf(CalendarSync.hasReadPermission(context)) }
-    var hasWrite by remember { mutableStateOf(CalendarSync.hasWritePermission(context)) }
-    var permissionAsked by remember { mutableStateOf(false) }
-    var calendarVersion by remember { mutableStateOf(0) }
-    var events by remember { mutableStateOf<List<CalendarEvent>>(emptyList()) }
-    var eventsError by remember { mutableStateOf("") }
-
-    var addingEvent by remember { mutableStateOf(false) }
-    var eventTitle by remember { mutableStateOf("") }
-    var eventLocation by remember { mutableStateOf("") }
-    var eventDescription by remember { mutableStateOf("") }
-    var eventAllDay by remember { mutableStateOf(false) }
-    var eventStartDate by remember { mutableStateOf(LocalDate.now()) }
-    var eventEndDate by remember { mutableStateOf(LocalDate.now()) }
-    var eventStartTime by remember { mutableStateOf(LocalTime.of(9, 0)) }
-    var eventEndTime by remember { mutableStateOf(LocalTime.of(10, 0)) }
-    var eventRepeat by remember { mutableStateOf(CalendarSync.Repeat.NONE) }
-    var eventError by remember { mutableStateOf("") }
-    var pickingEvent by remember { mutableStateOf<EventPick?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        hasRead = CalendarSync.hasReadPermission(context)
-        hasWrite = CalendarSync.hasWritePermission(context)
-        permissionAsked = true
-        calendarVersion++
-        if (!hasRead) {
-            toaster.show("没有拿到日历权限，系统日程暂时看不到。", type = ToastType.Info)
-        }
+        vm.onCalendarPermissionResult()
     }
     val requestCalendarPermission: () -> Unit = {
-        permissionLauncher.launch(
-            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-        )
-    }
-    val openAppSettings: () -> Unit = {
-        runCatching {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            context.startActivity(intent)
-        }
-        Unit
+        permissionLauncher.launch(FutureInstructionVM.CALENDAR_PERMISSIONS)
     }
 
-    fun openAddEvent() {
-        val now = LocalDateTime.now().withSecond(0).withNano(0)
-        val start = now.plusHours(1).withMinute(0)
-        val end = start.plusHours(1)
-        eventTitle = ""
-        eventLocation = ""
-        eventDescription = ""
-        eventAllDay = false
-        eventStartDate = start.toLocalDate()
-        eventStartTime = start.toLocalTime()
-        eventEndDate = end.toLocalDate()
-        eventEndTime = end.toLocalTime()
-        eventRepeat = CalendarSync.Repeat.NONE
-        eventError = ""
-        pickingEvent = null
-        addingEvent = true
+    // 轮询/在途日历读取跟随页面组合生命周期：离开本页或配置重建时停，回来时由 VM 按当前栏目恢复。
+    DisposableEffect(vm) {
+        vm.onPageForeground()
+        onDispose { vm.onPageBackground() }
     }
 
-    // 切到「系统日历」或者权限/版本变化时，重新读一次系统日程
-    LaunchedEffect(tab, hasRead, calendarVersion) {
-        if (tab != ScheduleTab.Calendar || !hasRead) return@LaunchedEffect
-        eventsError = ""
-        val zone = ZoneId.systemDefault()
-        val from = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-        val to = from + 30L * 24 * 60 * 60 * 1000
-        when (val result = withContext(Dispatchers.IO) { CalendarSync.readUpcoming(context, from, to) }) {
-            is CalendarResult.Success -> events = result.value
-            is CalendarResult.Failure -> {
-                events = emptyList()
-                eventsError = result.message
+    // VM 的业务提示（Toast）与权限请求按顺序在组合内消费；一次性事件用 Channel，不留状态到重组。
+    LaunchedEffect(vm) {
+        vm.events.collect { event ->
+            when (event) {
+                is FutureInstructionEvent.Toast -> toaster.show(event.message, type = event.type)
+                FutureInstructionEvent.RequestCalendarPermission -> requestCalendarPermission()
             }
         }
     }
 
-    // 约定/指令由后台 Worker 结算，页面停在这一栏时每几秒从本地状态重读一次，让下次触发和次数跟上。
-    LaunchedEffect(tab) {
-        if (tab != ScheduleTab.Instructions) return@LaunchedEffect
-        while (true) {
-            delay(4000)
-            instructions = withContext(Dispatchers.IO) { FutureInstructionStore.all(context) }
-        }
-    }
-
+    // 以下主体内的 tab / 列表 / 草稿字段 / 动作全部来自 vm（状态由 VM 持有，界面随状态自动重组）。
+    with(vm) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -469,16 +139,7 @@ fun FutureInstructionPage() {
         containerColor = CustomColors.topBarColors.containerColor,
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = {
-                    if (tab == ScheduleTab.Instructions) {
-                        openAddInstruction()
-                    } else if (!hasWrite) {
-                        requestCalendarPermission()
-                        toaster.show("先允许日历权限，再添加日程。", type = ToastType.Info)
-                    } else {
-                        openAddEvent()
-                    }
-                },
+                onClick = { onAddClicked() },
             ) {
                 Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(
@@ -501,15 +162,7 @@ fun FutureInstructionPage() {
                 ScheduleTab.entries.forEachIndexed { index, item ->
                     SegmentedButton(
                         selected = tab == item,
-                        onClick = {
-                            tab = item
-                            if (item == ScheduleTab.Calendar) {
-                                hasRead = CalendarSync.hasReadPermission(context)
-                                hasWrite = CalendarSync.hasWritePermission(context)
-                            } else {
-                                instructions = FutureInstructionStore.all(context)
-                            }
-                        },
+                        onClick = { selectTab(item) },
                         shape = SegmentedButtonDefaults.itemShape(index, ScheduleTab.entries.size),
                     ) {
                         Text(item.label)
@@ -518,46 +171,14 @@ fun FutureInstructionPage() {
             }
             when (tab) {
                 ScheduleTab.Instructions -> InstructionsTabContent(
+                    vm = vm,
                     pending = pending,
                     history = history,
-                    onCancel = { id ->
-                        if (FutureInstructionStore.cancel(context, id)) {
-                            instructions = FutureInstructionStore.all(context)
-                            toaster.show("已取消", type = ToastType.Info)
-                        }
-                    },
-                    onTryNow = { id ->
-                        if (FutureInstructionWorker.triggerNow(context, id)) {
-                            toaster.show("已经立刻试一次，稍后看对话或通知。", type = ToastType.Info)
-                            scope.launch {
-                                delay(1500)
-                                instructions = withContext(Dispatchers.IO) { FutureInstructionStore.all(context) }
-                            }
-                        } else {
-                            toaster.show("这条现在不能立即执行：已暂停的约定请先恢复，一次性指令触发过就不能再试。", type = ToastType.Info)
-                        }
-                    },
-                    onPause = { id ->
-                        if (FutureInstructionStore.pause(context, id)) {
-                            instructions = FutureInstructionStore.all(context)
-                            toaster.show("已暂停，不再自动触发；恢复时会从当时重新算下一次。", type = ToastType.Info)
-                        }
-                    },
-                    onResume = { id ->
-                        val resumed = FutureInstructionStore.resume(context, id)
-                        instructions = FutureInstructionStore.all(context)
-                        if (resumed != null) {
-                            toaster.show(
-                                "已恢复：下次 ${FutureInstructionStore.formatTrigger(resumed.nextTriggerAt ?: resumed.triggerAt)}",
-                                type = ToastType.Success,
-                            )
-                        } else {
-                            toaster.show("已经到期或用完次数，不能直接恢复；点「编辑」改结束日期或次数，或者取消。", type = ToastType.Info)
-                        }
-                    },
-                    onEdit = { id ->
-                        instructions.firstOrNull { it.id == id }?.let { openEditAgreement(it) }
-                    },
+                    onCancel = { id -> cancelInstruction(id) },
+                    onTryNow = { id -> triggerInstructionNow(id) },
+                    onPause = { id -> pauseInstruction(id) },
+                    onResume = { id -> resumeInstruction(id) },
+                    onEdit = { id -> editInstruction(id) },
                     modifier = Modifier.weight(1f),
                 )
 
@@ -567,13 +188,10 @@ fun FutureInstructionPage() {
                     permissionAsked = permissionAsked,
                     events = events,
                     error = eventsError,
+                    loading = loadingCalendar,
                     onRequestPermission = requestCalendarPermission,
-                    onOpenSettings = openAppSettings,
-                    onRefresh = {
-                        hasRead = CalendarSync.hasReadPermission(context)
-                        hasWrite = CalendarSync.hasWritePermission(context)
-                        calendarVersion++
-                    },
+                    onOpenSettings = { openAppSettings() },
+                    onRefresh = { refreshCalendar() },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -584,7 +202,7 @@ fun FutureInstructionPage() {
     if (addingInstruction) {
         val draftModes = listOf("once" to "一次", "daily" to "每天", "interval" to "间隔")
         AlertDialog(
-            onDismissRequest = { addingInstruction = false },
+            onDismissRequest = { dismissInstructionDialog() },
             title = {
                 Text(
                     when {
@@ -614,7 +232,7 @@ fun FutureInstructionPage() {
                     }
                     OutlinedTextField(
                         value = draftInstruction,
-                        onValueChange = { draftInstruction = it.take(FutureInstructionStore.MAX_INSTRUCTION_LENGTH) },
+                        onValueChange = { draftInstruction = it.take(FutureInstructionVM.MAX_INSTRUCTION_LENGTH) },
                         label = { Text("到时要对自己说的话") },
                         placeholder = { Text("比如：问问她今天面试怎么样") },
                         minLines = 2,
@@ -623,7 +241,7 @@ fun FutureInstructionPage() {
                     )
                     OutlinedTextField(
                         value = draftTitle,
-                        onValueChange = { draftTitle = it.take(FutureInstructionStore.MAX_TITLE_LENGTH) },
+                        onValueChange = { draftTitle = it.take(FutureInstructionVM.MAX_TITLE_LENGTH) },
                         label = { Text("标题（可选）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -766,9 +384,13 @@ fun FutureInstructionPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { submitDraft() }) { Text(if (editingId != null) "保存" else "定下") }
+                TextButton(onClick = { submitDraft() }, enabled = !submittingDraft) {
+                    Text(if (editingId != null) "保存" else "定下")
+                }
             },
-            dismissButton = { TextButton(onClick = { addingInstruction = false }) { Text("算了") } },
+            dismissButton = {
+                TextButton(onClick = { dismissInstructionDialog() }, enabled = !submittingDraft) { Text("算了") }
+            },
         )
     }
 
@@ -819,7 +441,7 @@ fun FutureInstructionPage() {
     // ---------- 写一条日程进系统日历：弹窗 ----------
     if (addingEvent) {
         AlertDialog(
-            onDismissRequest = { addingEvent = false },
+            onDismissRequest = { dismissEventDialog() },
             title = { Text("写进系统日历") },
             text = {
                 Column(
@@ -897,7 +519,7 @@ fun FutureInstructionPage() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        CalendarSync.Repeat.entries.forEach { repeat ->
+                        eventRepeatOptions.forEach { repeat ->
                             FilterChip(
                                 selected = eventRepeat == repeat,
                                 onClick = { eventRepeat = repeat },
@@ -930,54 +552,13 @@ fun FutureInstructionPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val zone = ZoneId.systemDefault()
-                    val startMs: Long
-                    val endMs: Long
-                    val problem: String?
-                    if (eventAllDay) {
-                        startMs = eventStartDate.atStartOfDay(zone).toInstant().toEpochMilli()
-                        endMs = eventEndDate.atStartOfDay(zone).toInstant().toEpochMilli()
-                        problem = if (!eventEndDate.isAfter(eventStartDate)) {
-                            "全天日程的结束日期要晚于开始日期。"
-                        } else {
-                            null
-                        }
-                    } else {
-                        startMs = LocalDateTime.of(eventStartDate, eventStartTime)
-                            .atZone(zone).toInstant().toEpochMilli()
-                        endMs = LocalDateTime.of(eventEndDate, eventEndTime)
-                            .atZone(zone).toInstant().toEpochMilli()
-                        problem = if (endMs <= startMs) "结束时间要晚于开始时间。" else null
-                    }
-                    if (problem != null) {
-                        eventError = problem
-                    } else if (eventTitle.isBlank()) {
-                        eventError = "标题不能为空。"
-                    } else {
-                        when (val result = CalendarSync.addEvent(
-                            context = context,
-                            title = eventTitle,
-                            startMs = startMs,
-                            endMs = endMs,
-                            allDay = eventAllDay,
-                            location = eventLocation,
-                            description = eventDescription,
-                            rrule = eventRepeat.rrule,
-                        )) {
-                            is CalendarResult.Success -> {
-                                addingEvent = false
-                                hasRead = CalendarSync.hasReadPermission(context)
-                                hasWrite = CalendarSync.hasWritePermission(context)
-                                calendarVersion++
-                                toaster.show("已写进系统日历", type = ToastType.Success)
-                            }
-                            is CalendarResult.Failure -> eventError = result.message
-                        }
-                    }
-                }) { Text("写进系统日历") }
+                TextButton(onClick = { submitEvent() }, enabled = !submittingEvent) {
+                    Text("写进系统日历")
+                }
             },
-            dismissButton = { TextButton(onClick = { addingEvent = false }) { Text("算了") } },
+            dismissButton = {
+                TextButton(onClick = { dismissEventDialog() }, enabled = !submittingEvent) { Text("算了") }
+            },
         )
     }
 
@@ -1073,10 +654,12 @@ fun FutureInstructionPage() {
             }
         }
     }
+    }
 }
 
 @Composable
 private fun InstructionsTabContent(
+    vm: FutureInstructionVM,
     pending: List<FutureInstruction>,
     history: List<FutureInstruction>,
     onCancel: (String) -> Unit,
@@ -1111,6 +694,7 @@ private fun InstructionsTabContent(
             item { SectionTitle("接下来") }
             items(pending, key = { it.id }) { item ->
                 PendingInstructionCard(
+                    vm = vm,
                     item = item,
                     onCancel = { onCancel(item.id) },
                     onTryNow = { onTryNow(item.id) },
@@ -1123,7 +707,7 @@ private fun InstructionsTabContent(
         if (history.isNotEmpty()) {
             item { SectionTitle("已经结束") }
             items(history, key = { it.id }) { item ->
-                HistoryInstructionCard(item)
+                HistoryInstructionCard(vm = vm, item = item)
             }
         }
     }
@@ -1143,6 +727,7 @@ private fun SectionTitle(text: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendingInstructionCard(
+    vm: FutureInstructionVM,
     item: FutureInstruction,
     onCancel: () -> Unit,
     onTryNow: () -> Unit,
@@ -1152,8 +737,9 @@ private fun PendingInstructionCard(
 ) {
     val agreement = item.agreement
     val paused = item.status == FutureInstructionStatus.PAUSED
-    val canResume = agreement != null && paused &&
-        AgreementSchedule.canResume(agreement, item.executions, System.currentTimeMillis())
+    // 该卡片正有一次动作（或立即执行后的重读等待）在跑时禁用按钮，防连点/重复入队；状态在 VM 里。
+    val busy = item.id in vm.busyInstructionIds
+    val canResume = vm.canResume(item)
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -1178,7 +764,7 @@ private fun PendingInstructionCard(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    FutureInstructionStore.titleOf(item),
+                    vm.titleOf(item),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -1194,7 +780,7 @@ private fun PendingInstructionCard(
             Text(item.instruction, style = MaterialTheme.typography.bodyMedium)
             if (agreement != null) {
                 Text(
-                    FutureInstructionStore.ruleSummary(agreement),
+                    vm.ruleSummary(agreement),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1232,7 +818,7 @@ private fun PendingInstructionCard(
                 item.lastRunStatus?.let { status ->
                     Text(
                         buildString {
-                            append("上次：${FutureInstructionStore.runStatusLabel(status)}")
+                            append("上次：${vm.runStatusLabel(status)}")
                             item.lastRunAt?.let { append(" · ${formatInstructionTime(it)}") }
                             item.lastRunReason?.takeIf { it.isNotBlank() }?.let { append("（$it）") }
                         },
@@ -1260,17 +846,19 @@ private fun PendingInstructionCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (!paused) {
-                    TextButton(onClick = onTryNow) { Text(if (agreement != null) "立即执行" else "现在试一下") }
+                    TextButton(onClick = onTryNow, enabled = !busy) {
+                        Text(if (agreement != null) "立即执行" else "现在试一下")
+                    }
                 }
                 if (agreement != null) {
                     if (paused) {
-                        TextButton(onClick = onResume, enabled = canResume) { Text("恢复") }
+                        TextButton(onClick = onResume, enabled = canResume && !busy) { Text("恢复") }
                     } else {
-                        TextButton(onClick = onPause) { Text("暂停") }
+                        TextButton(onClick = onPause, enabled = !busy) { Text("暂停") }
                     }
-                    TextButton(onClick = onEdit) { Text("编辑") }
+                    TextButton(onClick = onEdit, enabled = !busy) { Text("编辑") }
                 }
-                TextButton(onClick = onCancel) {
+                TextButton(onClick = onCancel, enabled = !busy) {
                     Icon(HugeIcons.Delete01, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(if (agreement != null) "取消约定" else "取消", modifier = Modifier.padding(start = 4.dp))
                 }
@@ -1280,7 +868,7 @@ private fun PendingInstructionCard(
 }
 
 @Composable
-private fun HistoryInstructionCard(item: FutureInstruction) {
+private fun HistoryInstructionCard(vm: FutureInstructionVM, item: FutureInstruction) {
     val cancelled = item.status == FutureInstructionStatus.CANCELLED
     val agreement = item.agreement
     Card(
@@ -1301,13 +889,13 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    FutureInstructionStore.titleOf(item),
+                    vm.titleOf(item),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    FutureInstructionStore.statusLabel(item),
+                    vm.statusLabel(item),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1319,7 +907,7 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
             )
             if (agreement != null) {
                 Text(
-                    FutureInstructionStore.ruleSummary(agreement),
+                    vm.ruleSummary(agreement),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1331,7 +919,7 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
                 item.lastRunStatus?.let { status ->
                     Text(
                         buildString {
-                            append("上次：${FutureInstructionStore.runStatusLabel(status)}")
+                            append("上次：${vm.runStatusLabel(status)}")
                             item.lastRunAt?.let { append(" · ${formatInstructionTime(it)}") }
                             item.lastRunReason?.takeIf { it.isNotBlank() }?.let { append("（$it）") }
                         },
@@ -1341,7 +929,7 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
                 }
                 if (cancelled) {
                     Text(
-                        "取消于 ${FutureInstructionStore.formatTrigger(item.cancelledAt ?: item.createdAt)}",
+                        "取消于 ${vm.formatTrigger(item.cancelledAt ?: item.createdAt)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1349,10 +937,10 @@ private fun HistoryInstructionCard(item: FutureInstruction) {
             } else {
                 Text(
                     text = if (cancelled) {
-                        "原定 ${FutureInstructionStore.formatTrigger(item.triggerAt)}"
+                        "原定 ${vm.formatTrigger(item.triggerAt)}"
                     } else {
-                        "触发于 ${FutureInstructionStore.formatTrigger(item.firedAt ?: item.triggerAt)} · " +
-                            FutureInstructionStore.deliveryLabel(item.delivery)
+                        "触发于 ${vm.formatTrigger(item.firedAt ?: item.triggerAt)} · " +
+                            vm.deliveryLabel(item.delivery)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1370,6 +958,7 @@ private fun CalendarTabContent(
     permissionAsked: Boolean,
     events: List<CalendarEvent>,
     error: String,
+    loading: Boolean,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
@@ -1476,7 +1065,7 @@ private fun CalendarTabContent(
                         .weight(1f)
                         .padding(start = 4.dp),
                 )
-                IconButton(onClick = onRefresh) {
+                IconButton(onClick = onRefresh, enabled = !loading) {
                     Icon(HugeIcons.Refresh, contentDescription = "刷新", modifier = Modifier.size(20.dp))
                 }
             }
