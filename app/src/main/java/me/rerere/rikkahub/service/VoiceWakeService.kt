@@ -30,6 +30,7 @@ import me.rerere.rikkahub.WAKE_WORD_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.voice.VoiceMicrophoneHandoff
 import me.rerere.rikkahub.data.voice.VoiceMixStore
+import me.rerere.rikkahub.data.wake.WakePromptIntentFactory
 import me.rerere.rikkahub.data.wake.WakeResponseStore
 import me.rerere.rikkahub.data.wake.WakeVoicePlayer
 import me.rerere.rikkahub.data.wake.WakeWordStore
@@ -51,6 +52,12 @@ class VoiceWakeService : android.app.Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settingsStore: SettingsStore? by lazy {
         runCatching { GlobalContext.get().get<SettingsStore>() }.getOrNull()
+    }
+    /** UI 层提供的唤醒提示小窗 Intent 构造器；DI 未接线时为 null，本次唤醒只发普通通知。 */
+    private val wakePromptIntentFactory: WakePromptIntentFactory? by lazy {
+        runCatching { GlobalContext.get().get<WakePromptIntentFactory>() }
+            .onFailure { Log.w(TAG, "未找到 WakePromptIntentFactory，唤醒只发普通通知，不弹小窗", it) }
+            .getOrNull()
     }
 
     override fun onCreate() {
@@ -206,7 +213,7 @@ class VoiceWakeService : android.app.Service() {
             if (WakeWordOverlay.canDraw(this)) {
                 WakeWordOverlay.show(this, phrase, subtitle = playback?.entry?.text)
             } else {
-                WakeWordNotifier.show(this, phrase)
+                WakeWordNotifier.show(this, phrase, wakePromptIntentFactory)
             }
             var started = false
             if (playback != null) {
