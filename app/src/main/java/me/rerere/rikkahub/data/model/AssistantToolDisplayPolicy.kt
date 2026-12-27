@@ -5,11 +5,11 @@ import kotlinx.serialization.Serializable
 /** 助手级「思考与行动」显示策略；只影响聊天界面展示，不改变工具定义、执行顺序与审批权限。 */
 @Serializable
 enum class ToolFoldMode {
-    /** 兼容旧行为：默认折叠为摘要条，点击可在气泡内原位展开，完整弹层仍保留。 */
+    /** 默认：思考过程为单行摘要，点击在屏幕中央弹窗查看；气泡内只内联安全关键步骤。 */
     DEFAULT,
-    /** 默认原位展开全部步骤，仍可手动收起。 */
+    /** 行动/工具步骤在气泡内展开；思考过程仍为单行摘要，点击开居中弹窗。 */
     ALWAYS_EXPANDED,
-    /** 自定义：[AssistantToolDisplayPolicy.foldableToolNames] 中的工具默认收进折叠区，其余工具始终原位展开。 */
+    /** 自定义：[AssistantToolDisplayPolicy.foldableToolNames] 中的工具不内联，其余工具原位展开；思考过程始终走居中弹窗。 */
     CUSTOM,
 }
 
