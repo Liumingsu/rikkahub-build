@@ -20,7 +20,7 @@ import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.schedule.AgreementToolPolicy
 import me.rerere.rikkahub.data.skills.SkillManager
-import me.rerere.rikkahub.service.BackgroundShellManager
+import me.rerere.rikkahub.data.workspace.WorkspaceShellTaskGateway
 import me.rerere.workspace.WorkspaceShellStatus
 import java.io.File
 import kotlin.uuid.Uuid
@@ -52,7 +52,7 @@ class ChatToolFactory(
     private val mcpManager: McpManager,
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
-    private val backgroundShellManager: BackgroundShellManager,
+    private val backgroundShellGateway: WorkspaceShellTaskGateway,
 ) {
     suspend fun createTools(
         settings: Settings,
@@ -179,6 +179,6 @@ class ChatToolFactory(
             )
             return emptyList()
         }
-        return createWorkspaceTools(workspaceId, workspaceRepository, cwd, conversationId, backgroundShellManager)
+        return createWorkspaceTools(workspaceId, workspaceRepository, cwd, conversationId, backgroundShellGateway)
     }
 }
