@@ -170,7 +170,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
         private set
     var permissionAsked by mutableStateOf(false)
         private set
-    var events by mutableStateOf<List<me.rerere.rikkahub.data.calendar.CalendarEvent>>(emptyList())
+    var calendarEvents by mutableStateOf<List<me.rerere.rikkahub.data.calendar.CalendarEvent>>(emptyList())
         private set
     var eventsError by mutableStateOf("")
         private set
@@ -346,9 +346,9 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
                 val from = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
                 val to = from + 30L * 24 * 60 * 60 * 1000
                 when (val result = withContext(Dispatchers.IO) { CalendarSync.readUpcoming(appContext, from, to) }) {
-                    is CalendarResult.Success -> if (token == calendarLoadToken) events = result.value
+                is CalendarResult.Success -> if (token == calendarLoadToken) calendarEvents = result.value
                     is CalendarResult.Failure -> if (token == calendarLoadToken) {
-                        events = emptyList()
+                calendarEvents = emptyList()
                         eventsError = result.message
                     }
                 }
