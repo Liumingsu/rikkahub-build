@@ -87,7 +87,9 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.replaceRegexes
 import me.rerere.rikkahub.data.usage.TurnModelRefs
-import me.rerere.rikkahub.ui.components.turnreceipt.TurnReceiptMessageSection
+import me.rerere.rikkahub.data.usage.TurnReceiptStore
+import me.rerere.rikkahub.ui.components.turnreceipt.TurnReceiptMessageDialog
+import me.rerere.rikkahub.ui.components.turnreceipt.rememberTurnReceiptMessageView
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.SelectableContent
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
@@ -198,6 +200,24 @@ fun ChatMessage(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     var actionsExpanded by remember(message.id) { mutableStateOf(false) }
+    // 回合小票入口：仅助手消息、落账且通过可见性判断时，才在展开的操作区露出小票按钮。
+    // 可见性/派生逻辑与旧 TurnReceiptMessageSection 共用 rememberTurnReceiptMessageView，不重复实现。
+    val receiptStore: TurnReceiptStore? = if (message.role == MessageRole.ASSISTANT && conversationId != null) {
+        koinInject<TurnReceiptStore>()
+    } else {
+        null
+    }
+    val receiptView = if (receiptStore != null && conversationId != null) {
+        rememberTurnReceiptMessageView(
+            conversationId = conversationId,
+            message = message,
+            store = receiptStore,
+            modelsByConfigId = turnReceiptModelsByConfigId,
+        )
+    } else {
+        null
+    }
+    var showTurnReceipt by remember(message.id, receiptView?.entry?.id) { mutableStateOf(false) }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -297,18 +317,6 @@ fun ChatMessage(
                         ChatMessageNerdLine(message = message, model = model)
                     }
 
-                    if (message.role == MessageRole.ASSISTANT &&
-                        !message.isContextCheckpoint &&
-                        conversationId != null
-                    ) {
-                        TurnReceiptMessageSection(
-                            conversationId = conversationId,
-                            message = message,
-                            store = koinInject(),
-                            modelsByConfigId = turnReceiptModelsByConfigId,
-                        )
-                    }
-
                     val showActions = if (hasText) {
                         actionsExpanded && !(lastMessage && loading)
                     } else {
@@ -338,6 +346,7 @@ fun ChatMessage(
                                 onClearTranslation = onClearTranslation
                                 ,
                                 onQuote = onQuote,
+                                onOpenTurnReceipt = receiptView?.let { { showTurnReceipt = true } },
                             )
                         }
                     }
@@ -394,6 +403,17 @@ fun ChatMessage(
             onDismissRequest = {
                 showSelectCopySheet = false
             }
+        )
+    }
+
+    // 操作区小票按钮打开的居中详情弹窗（不再在气泡下方渲染小票卡，也不从底部弹出）。
+    if (showTurnReceipt && receiptView != null && receiptStore != null && conversationId != null) {
+        TurnReceiptMessageDialog(
+            conversationId = conversationId,
+            store = receiptStore,
+            initialReceiptId = receiptView.entry.id,
+            fallbackView = receiptView,
+            onDismiss = { showTurnReceipt = false },
         )
     }
 }
