@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +33,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import me.rerere.rikkahub.data.bluetears.HeartTidePayloadDto
+import me.rerere.rikkahub.data.bluetears.HeartTideRuntime
+import me.rerere.rikkahub.data.bluetears.heartTideJson
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.getActivity
 
@@ -45,6 +54,7 @@ import me.rerere.rikkahub.utils.getActivity
 @Composable
 fun BlueTearsPage() {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val navController = LocalNavController.current
     val view = LocalView.current
     val activity = view.context.getActivity()
@@ -54,6 +64,8 @@ fun BlueTearsPage() {
     var pageLoaded by remember { mutableStateOf(false) }
     var pageNight by remember { mutableStateOf(false) }
     var backPending by remember { mutableStateOf(false) }
+    var tideRefresh by remember { mutableStateOf(0L) }
+    val scope = rememberCoroutineScope()
 
     val insets = WindowInsets.systemBars.asPaddingValues()
     val topInset = with(density) { insets.calculateTopPadding().roundToPx() }
@@ -65,6 +77,16 @@ fun BlueTearsPage() {
             context = context,
             onPageLoaded = { pageLoaded = true },
             onNightChanged = { pageNight = it },
+            onHeartTideOnChanged = { on ->
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            HeartTideRuntime.setOn(appContext, on)
+                        }
+                    }
+                    tideRefresh += 1
+                }
+            },
         )
     }
 
@@ -100,6 +122,25 @@ fun BlueTearsPage() {
         if (!pageLoaded) return@LaunchedEffect
         webView.evaluateJavascript(safeAreaScript(topInset, bottomInset), null)
         webView.evaluateJavascript(nightWatcherScript(), null)
+    }
+
+    // 本机心潮：页面加载后包一层 window.heartTide，把本地推演的 16 条测线喂给页面；
+    // 页面自己的 demo 数据被忽略，ON/OFF 写回本地归档（不联网、不调用模型）。
+    LaunchedEffect(webView, pageLoaded, appContext, tideRefresh) {
+        if (!pageLoaded) return@LaunchedEffect
+        while (true) {
+            val payload = runCatching {
+                withContext(Dispatchers.IO) {
+                    HeartTideRuntime.settle(appContext)
+                    HeartTideRuntime.snapshot(appContext)
+                }
+            }.getOrNull()
+            webView.evaluateJavascript(heartTideWrapperScript(), null)
+            if (payload != null) {
+                webView.evaluateJavascript(heartTidePayloadScript(payload), null)
+            }
+            delay(30_000)
+        }
     }
 
     // 返回键：先收起页面内打开的时间线/纸条，再回退网页历史，最后退出本页
@@ -175,6 +216,7 @@ private fun createBlueTearsWebView(
     context: Context,
     onPageLoaded: () -> Unit,
     onNightChanged: (Boolean) -> Unit,
+    onHeartTideOnChanged: (Boolean) -> Unit,
 ): WebView {
     return WebView(context).apply {
         setBackgroundColor(DayBackground.toArgb())
@@ -210,13 +252,20 @@ private fun createBlueTearsWebView(
                 return !url.startsWith(PAGE_ASSET_PREFIX)
             }
         }
-        addJavascriptInterface(BlueTearsHost(onNightChanged), JS_BRIDGE_NAME)
+        addJavascriptInterface(
+            BlueTearsHost(
+                onNightChanged = onNightChanged,
+                onHeartTideOnChanged = onHeartTideOnChanged,
+            ),
+            JS_BRIDGE_NAME,
+        )
         loadUrl(PAGE_URL)
     }
 }
 
 private class BlueTearsHost(
     private val onNightChanged: (Boolean) -> Unit,
+    private val onHeartTideOnChanged: (Boolean) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -224,4 +273,89 @@ private class BlueTearsHost(
     fun setNight(isNight: Boolean) {
         mainHandler.post { onNightChanged(isNight) }
     }
+
+    @JavascriptInterface
+    fun setHeartTideOn(on: Boolean) {
+        onHeartTideOnChanged(on)
+    }
+}
+
+/**
+ * 覆写蓝眼泪页面的 heartTide 接口：
+ * - show 不再吃页面自带的 demo 数据，只用我们推演出来的本地视图；
+ * - turn(on) 把开关写回本地，并继续驱动页面自己的开/关画面；
+ * - __elowernHeartTideApply(payload) 由 Android 每 30 秒调用一次。
+ */
+private fun heartTideWrapperScript(): String = """
+    (function () {
+        if (window.__elowernHeartTideInstalled) return;
+        if (!window.heartTide || !window.$JS_BRIDGE_NAME) return;
+        var originalShow = window.heartTide.show;
+        var originalTurn = window.heartTide.turn;
+        if (typeof originalShow !== 'function' || typeof originalTurn !== 'function') return;
+        window.__elowernHeartTideInstalled = true;
+        try {
+            var sub = document.querySelector('#stage .sub');
+            if (sub && !sub.querySelector('.elowern-tide-source')) {
+                var label = document.createElement('span');
+                label.className = 'elowern-tide-source';
+                label.textContent = '本机心潮';
+                label.title = '本机推演，不联网，不是模型真实情绪';
+                label.style.cssText = 'margin-left:8px;font-size:11px;letter-spacing:.08em;opacity:.72;';
+                sub.appendChild(label);
+            }
+        } catch (e) {}
+        window.__elowernHeartTideView = null;
+        window.__elowernHeartTideOn = false;
+        var allowOriginalShow = false;
+        function applyLocalView() {
+            if (!window.__elowernHeartTideOn || !window.__elowernHeartTideView) return;
+            if (typeof originalShow !== 'function') return;
+            allowOriginalShow = true;
+            try {
+                originalShow.call(window.heartTide, {
+                    on: true,
+                    view: window.__elowernHeartTideView
+                });
+            }
+            catch (e) {}
+            finally { allowOriginalShow = false; }
+        }
+        window.heartTide.show = function (next) {
+            if (allowOriginalShow) return originalShow.call(window.heartTide, next);
+            if (window.__elowernHeartTideOn && window.__elowernHeartTideView) {
+                return originalShow.call(window.heartTide, {
+                    on: true,
+                    view: window.__elowernHeartTideView
+                });
+            }
+        };
+        window.heartTide.turn = function (on) {
+            on = !!on;
+            window.__elowernHeartTideOn = on;
+            try { window.$JS_BRIDGE_NAME.setHeartTideOn(on); } catch (e) {}
+            return Promise.resolve().then(function () {
+                if (on) applyLocalView();
+                return { on: on, view: on ? window.__elowernHeartTideView : null };
+            });
+        };
+        window.__elowernHeartTideApply = function (payload) {
+            if (!payload) return;
+            window.__elowernHeartTideOn = !!payload.on;
+            window.__elowernHeartTideView = payload.view || null;
+            allowOriginalShow = true;
+            try {
+                originalShow.call(window.heartTide, {
+                    on: window.__elowernHeartTideOn,
+                    view: window.__elowernHeartTideOn ? window.__elowernHeartTideView : null
+                });
+            } catch (e) {}
+            finally { allowOriginalShow = false; }
+        };
+    })()
+""".trimIndent()
+
+private fun heartTidePayloadScript(payload: HeartTidePayloadDto): String {
+    val json = heartTideJson.encodeToString(HeartTidePayloadDto.serializer(), payload)
+    return "window.__elowernHeartTideApply && window.__elowernHeartTideApply($json);"
 }
