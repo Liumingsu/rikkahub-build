@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import me.rerere.rikkahub.data.active.ActiveRuleGate
+import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.wake.WakeTrace
 import me.rerere.rikkahub.data.wake.WakeTraceGate
@@ -30,7 +31,7 @@ class HeartbeatWorker(
 ) : CoroutineWorker(context, params), KoinComponent {
 
     private val settingsStore: SettingsStore by inject()
-    private val chatService: me.rerere.rikkahub.service.ChatService by inject()
+    private val chatDelivery: ChatDelivery by inject()
 
     override suspend fun doWork(): Result {
         val context = applicationContext
@@ -189,7 +190,7 @@ class HeartbeatWorker(
         val conversationId = runCatching { kotlin.uuid.Uuid.parse(raw) }.getOrNull() ?: return false
 
         // 会话必须真的存在，否则这一轮会直接丢掉
-        chatService.getConversation(conversationId) ?: return false
+        chatDelivery.getConversation(conversationId) ?: return false
 
         val now = SentinelEngine.nowText(System.currentTimeMillis())
         val body = buildString {
@@ -202,7 +203,7 @@ class HeartbeatWorker(
             append(" —— 想跟她说什么就说，一句短的也行；实在没什么想说的，就别硬凑。")
         }
 
-        chatService.postNotice(
+        chatDelivery.postNotice(
             conversationId = conversationId,
             key = "heartbeat:" + System.currentTimeMillis(),
             notice = me.rerere.ai.ui.UIMessagePart.Notice(title = title, text = body),
