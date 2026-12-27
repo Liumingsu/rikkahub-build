@@ -267,7 +267,7 @@ class LocalMemoryVM(appContext: Context) : ViewModel() {
      * 之后 best-effort 补建向量（模型未装/离线只影响语义候选）。
      * 成功：关闭对话框 + 重读 + Snackbar「已新建 / 已保存（vN）」；失败：不关闭、输入保留、错误显示在对话框内。
      */
-    fun submitEditor(values: LocalMemoryEditorValues) {
+    internal fun submitEditor(values: LocalMemoryEditorValues) {
         val current = editor ?: return
         if (current.saving) return
         val assistantId = current.assistantId
