@@ -89,7 +89,7 @@ fun ProviderConfigure(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier
     ) {
-        provider.description()
+        ProviderDescription(provider)
 
         CardGroup {
             // 提供商创建后类型就定死了，只有模型的提供商覆盖可以换类型
