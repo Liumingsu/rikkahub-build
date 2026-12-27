@@ -2,7 +2,6 @@ package me.rerere.rikkahub.data.datastore
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -10,14 +9,15 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.QuotaQuery
-import me.rerere.rikkahub.R
-import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import kotlin.uuid.Uuid
 
 val DEFAULT_AUTO_MODEL_ID = Uuid.parse("b7055fb4-39f9-4042-a88a-0d80ed76cf08")
 
 /** 内置 DeepSeek 提供商，快速入门页的迁移流程会直接跳到它 */
 val DEEPSEEK_PROVIDER_ID = Uuid.parse("f099ad5b-ef03-446d-8e78-7e36787f780b")
+
+/** 内置硅基流动提供商；它带 Markdown 的描述由 UI 层按这个 id 渲染（见 ProviderPresentation.kt） */
+val SILICON_FLOW_PROVIDER_ID = Uuid.parse("56a94d29-c88b-41c5-8e09-38a7612d6cf8")
 
 val DEFAULT_PROVIDERS = listOf(
     ProviderSetting.OpenAI(
@@ -95,19 +95,11 @@ val DEFAULT_PROVIDERS = listOf(
         },
     ),
     ProviderSetting.OpenAI(
-        id = Uuid.parse("56a94d29-c88b-41c5-8e09-38a7612d6cf8"),
+        id = SILICON_FLOW_PROVIDER_ID,
         name = "硅基流动",
         baseUrl = "https://api.siliconflow.cn/v1",
         apiKey = "",
         builtIn = true,
-        description = {
-            MarkdownBlock(
-                content = """
-                    ${stringResource(R.string.silicon_flow_description)}
-                    ${stringResource(R.string.silicon_flow_website)}
-                """.trimIndent()
-            )
-        },
     ),
     ProviderSetting.OpenAI(
         id = DEEPSEEK_PROVIDER_ID,
