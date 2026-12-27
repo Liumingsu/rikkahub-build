@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,27 +39,16 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.AiBrain01
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.Tick01
-import me.rerere.rikkahub.data.localmemory.LocalMemoryDraft
 import me.rerere.rikkahub.data.localmemory.LocalMemoryEntry
-import me.rerere.rikkahub.data.localmemory.LocalMemoryException
-import me.rerere.rikkahub.data.localmemory.LocalMemoryIndexer
 import me.rerere.rikkahub.data.localmemory.LocalMemoryLimits
-import me.rerere.rikkahub.data.localmemory.LocalMemoryPatch
-import me.rerere.rikkahub.data.localmemory.LocalMemoryPolicy
-import me.rerere.rikkahub.data.localmemory.LocalMemoryPrefs
-import me.rerere.rikkahub.data.localmemory.LocalMemoryRevision
 import me.rerere.rikkahub.data.localmemory.LocalMemoryStatus
-import me.rerere.rikkahub.data.localmemory.LocalMemoryStore
 import me.rerere.rikkahub.data.localmemory.LocalMemoryText
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -77,40 +65,25 @@ import me.rerere.rikkahub.ui.theme.CustomColors
  * - 语义索引：显示待建向量数，手动「重建」（模型未装/离线只影响语义候选，不阻塞关键词）；
  * - 清空：二次确认后永久删除该助手的条目、历史与向量（不影响云端与其他助手）。
  *
- * 页面内所有写操作都直接调 [LocalMemoryStore]/[LocalMemoryPrefs]（source=user、actor=user），
- * 不经过模型工具、不受「写入开关」限制（开关只约束模型工具）；每次读写都在 IO 线程，失败用 Snackbar 提示。
+ * 本页只保留展示与瞬时界面状态（选中助手、是否显示已删除、展开项、清空确认、Snackbar）；数据读取、
+ * 开关读写、索引与错误文案全部由同域状态持有者 [LocalMemoryVM] 承担，页面只读取 VM 状态并调用 VM 动作。
+ * 页面内所有写操作都由用户点击触发（source=user、actor=user），不经过模型工具、不受「写入开关」限制
+ * （开关只约束模型工具）；VM 内 Store/Indexer 的数据读写与索引在 IO 线程，失败用 Snackbar 提示（编辑失败回显在对话框内）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalMemoryPage() {
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
+    val vm: LocalMemoryVM = viewModel(factory = remember(appContext) { LocalMemoryVM.factory(appContext) })
     val settings by rememberUserSettingsState()
     val assistants = settings.assistants
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
+    // 选中助手与「显示已删除」仍是页面可保存的瞬时状态；数据归 VM，范围变化时通过 vm.load(...) 绑定。
     var selectedAssistantId by rememberSaveable { mutableStateOf("") }
-    var prefs by remember { mutableStateOf(LocalMemoryPrefs.load(context)) }
-    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var entries by remember { mutableStateOf<List<LocalMemoryEntry>>(emptyList()) }
     var includeDeleted by rememberSaveable { mutableStateOf(false) }
-    var pendingVectors by remember { mutableStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var refreshTick by remember { mutableStateOf(0) }
     var expandedId by remember { mutableStateOf<String?>(null) }
-
-    var editorVisible by remember { mutableStateOf(false) }
-    var editorEntry by remember { mutableStateOf<LocalMemoryEntry?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var editorError by remember { mutableStateOf<String?>(null) }
-
-    var historyTarget by remember { mutableStateOf<LocalMemoryEntry?>(null) }
-    var historyRevisions by remember { mutableStateOf<List<LocalMemoryRevision>>(emptyList()) }
-    var historyLoading by remember { mutableStateOf(false) }
-    var restoring by remember { mutableStateOf(false) }
-
     var confirmClear by remember { mutableStateOf(false) }
 
     val selectedAssistant = assistants.firstOrNull { it.id.toString() == selectedAssistantId }
@@ -124,229 +97,30 @@ fun LocalMemoryPage() {
         }
     }
 
-    // 选中助手 / 是否含已删除 / 任意写操作后 / 助手列表变化后，重新读取列表、各助手计数与待建向量数。
-    LaunchedEffect(selectedAssistantId, includeDeleted, refreshTick, assistants.size) {
-        val scopeId = selectedAssistantId.trim()
-        if (scopeId.isEmpty()) {
-            entries = emptyList()
-            counts = emptyMap()
-            pendingVectors = 0
-            loading = false
-            return@LaunchedEffect
-        }
-        loading = true
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching { LocalMemoryStore.list(context, scopeId, includeDeleted) }.getOrDefault(emptyList())
-        }
-        entries = loaded
-        val allIds = assistants.map { it.id.toString() }
-        counts = withContext(Dispatchers.IO) {
-            allIds.associateWith { id ->
-                runCatching { LocalMemoryStore.list(context, id, includeDeleted = false).size }.getOrDefault(0)
-            }
-        }
-        pendingVectors = withContext(Dispatchers.IO) { LocalMemoryIndexer.pendingCount(context, scopeId) }
-        loading = false
+    // 选中助手 / 是否含已删除 / 助手列表变化后，让 VM 重新读取列表、各助手计数与待建向量数；写操作后由 VM 内部重读。
+    LaunchedEffect(selectedAssistantId, includeDeleted, assistants.size) {
+        vm.load(
+            assistantId = selectedAssistantId,
+            assistantIds = assistants.map { it.id.toString() },
+            includeDeleted = includeDeleted,
+        )
     }
 
-    fun afterWrite(message: String) {
-        refreshTick += 1
-        scope.launch { snackbarHostState.showSnackbar(message) }
+    // VM 的业务提示（保存 / 删除 / 恢复 / 重建索引 / 开关等）按顺序交给 Snackbar。
+    LaunchedEffect(vm) {
+        vm.messages.collect { message -> snackbarHostState.showSnackbar(message) }
     }
 
-    /** 串行化的用户动作：busy 防重复点击；异常转成用户可读文案；成功后统一刷新 + Snackbar。 */
-    fun runAction(block: suspend () -> String) {
-        if (busy) return
-        scope.launch {
-            busy = true
-            val message = try {
-                block()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                localMemoryFailure(t)
-            } finally {
-                busy = false
-            }
-            afterWrite(message)
-        }
-    }
-
-    fun setRecall(enabled: Boolean) {
-        LocalMemoryPrefs.setRecallEnabled(context, enabled)
-        prefs = LocalMemoryPrefs.load(context)
-        afterWrite(if (enabled) "已开启自动回忆：聊天会按当前输入检索本机记忆" else "已关闭自动回忆：聊天不再注入本机记忆")
-    }
-
-    fun setWrite(enabled: Boolean) {
-        if (selectedAssistantId.isBlank()) return
-        LocalMemoryPrefs.setWriteEnabled(context, selectedAssistantId, enabled)
-        prefs = LocalMemoryPrefs.load(context)
-        afterWrite(if (enabled) "已允许「$selectedName」写入本机记忆" else "已关闭「$selectedName」的写入；已有记忆不受影响")
-    }
-
-    fun submitEditor(values: LocalMemoryEditorValues) {
-        if (saving) return
-        val wasCreate = editorEntry == null
-        val target = editorEntry
-        saving = true
-        editorError = null
-        scope.launch {
-            try {
-                val saved = withContext(Dispatchers.IO) {
-                    val now = System.currentTimeMillis()
-                    if (wasCreate) {
-                        LocalMemoryStore.create(
-                            context = context,
-                            assistantId = selectedAssistantId,
-                            draft = LocalMemoryDraft(
-                                content = values.content,
-                                summary = values.summary,
-                                tags = LocalMemoryText.splitTags(values.tags),
-                                pinned = values.pinned,
-                                important = values.important,
-                                isPrivate = values.isPrivate,
-                            ),
-                            now = now,
-                            source = LocalMemoryPolicy.SOURCE_USER,
-                            actor = LocalMemoryPolicy.ACTOR_USER,
-                        )
-                    } else {
-                        LocalMemoryStore.update(
-                            context = context,
-                            assistantId = selectedAssistantId,
-                            id = target?.id ?: error("missing edit target"),
-                            patch = LocalMemoryPatch(
-                                content = values.content,
-                                summary = values.summary,
-                                tags = LocalMemoryText.splitTags(values.tags),
-                                pinned = values.pinned,
-                                important = values.important,
-                                isPrivate = values.isPrivate,
-                            ),
-                            expectedVersion = target?.version,
-                            now = now,
-                            actor = LocalMemoryPolicy.ACTOR_USER,
-                        )
-                    }
-                }
-                // 正文变化后旧向量已由 Store 删除；这里 best-effort 补建。模型未装/离线只影响语义候选。
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        LocalMemoryIndexer.indexEntry(
-                            context = context,
-                            assistantId = selectedAssistantId,
-                            entry = saved,
-                            loadWaitMs = 300L,
-                            encodeTimeoutMs = 2_500L,
-                        )
-                    }
-                }
-                editorVisible = false
-                editorEntry = null
-                refreshTick += 1
-                snackbarHostState.showSnackbar(if (wasCreate) "已新建（v${saved.version}）" else "已保存（v${saved.version}）")
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                // 不关闭对话框，保留用户输入；错误显示在对话框内（如置顶已满、版本冲突）。
-                editorError = localMemoryFailure(t)
-            } finally {
-                saving = false
-            }
-        }
-    }
-
-    fun togglePause(entry: LocalMemoryEntry) = runAction {
-        val target = if (entry.status == LocalMemoryStatus.ACTIVE) LocalMemoryStatus.PAUSED else LocalMemoryStatus.ACTIVE
-        val updated = withContext(Dispatchers.IO) {
-            LocalMemoryStore.update(
-                context = context,
-                assistantId = selectedAssistantId,
-                id = entry.id,
-                patch = LocalMemoryPatch(status = target),
-                expectedVersion = entry.version,
-                actor = LocalMemoryPolicy.ACTOR_USER,
-            )
-        }
-        if (updated.status == LocalMemoryStatus.PAUSED) "已暂停「${updated.summary.take(16)}」：不参与自动回忆与搜索，仍保留" else "已重新启用「${updated.summary.take(16)}」"
-    }
-
-    fun deleteEntry(entry: LocalMemoryEntry) = runAction {
-        withContext(Dispatchers.IO) {
-            LocalMemoryStore.delete(
-                context = context,
-                assistantId = selectedAssistantId,
-                id = entry.id,
-                expectedVersion = entry.version,
-                actor = LocalMemoryPolicy.ACTOR_USER,
-            )
-        }
-        "已软删除「${entry.summary.take(16)}」；打开「显示已删除」可恢复"
-    }
-
-    fun openHistory(entry: LocalMemoryEntry) {
-        historyTarget = entry
-        historyRevisions = emptyList()
-        historyLoading = true
-        scope.launch {
-            val revisions = withContext(Dispatchers.IO) {
-                runCatching { LocalMemoryStore.revisions(context, selectedAssistantId, entry.id) }.getOrDefault(emptyList())
-            }
-            historyRevisions = revisions
-            historyLoading = false
-        }
-    }
-
-    fun restoreFromHistory(entry: LocalMemoryEntry, version: Int?) {
-        if (restoring) return
-        restoring = true
-        scope.launch {
-            val message = try {
-                val restored = withContext(Dispatchers.IO) {
-                    LocalMemoryStore.restore(
-                        context = context,
-                        assistantId = selectedAssistantId,
-                        id = entry.id,
-                        version = version,
-                        actor = LocalMemoryPolicy.ACTOR_USER,
-                    )
-                }
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        LocalMemoryIndexer.indexEntry(
-                            context = context,
-                            assistantId = selectedAssistantId,
-                            entry = restored,
-                            loadWaitMs = 300L,
-                            encodeTimeoutMs = 2_500L,
-                        )
-                    }
-                }
-                "已恢复（v${restored.version}）；当前状态：${if (restored.pinned) "置顶" else if (restored.important) "重要" else "普通"}"
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                localMemoryFailure(t)
-            } finally {
-                restoring = false
-            }
-            historyTarget = null
-            historyRevisions = emptyList()
-            refreshTick += 1
-            snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    fun rebuildIndex() = runAction {
-        val summary = LocalMemoryIndexer.indexPending(context, selectedAssistantId)
-        when {
-            summary.notReadyReason != null -> "语义索引未完成：${summary.notReadyReason}"
-            summary.indexed == 0 && summary.failed == 0 -> "语义索引已是最新，无需重建"
-            summary.failed > 0 -> "语义索引：新增 ${summary.indexed} 条，跳过 ${summary.skipped} 条，失败 ${summary.failed} 条；失败多为模型未就绪或离线，可稍后重试"
-            else -> "语义索引完成：新增 ${summary.indexed} 条，跳过 ${summary.skipped} 条"
-        }
-    }
+    // VM 状态快照：这些值都是 Compose 状态，变化时本页自动重组。
+    val prefs = vm.prefs
+    val counts = vm.counts
+    val entries = vm.entries
+    val pendingVectors = vm.pendingVectors
+    val loading = vm.loading
+    val busy = vm.busy
+    val editor = vm.editor
+    val history = vm.history
+    val restoring = vm.restoring
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -415,7 +189,7 @@ fun LocalMemoryPage() {
                         }
                         switchItem(
                             checked = prefs.canWrite(selectedAssistantId),
-                            onCheckedChange = { setWrite(it) },
+                            onCheckedChange = { vm.setWriteEnabled(selectedAssistantId, selectedName, it) },
                             enabled = selectedAssistantId.isNotBlank() && !busy,
                             headlineContent = { Text("允许「$selectedName」写入本机记忆") },
                             supportingContent = {
@@ -431,7 +205,7 @@ fun LocalMemoryPage() {
                 CardGroup(title = { Text("开关") }) {
                     switchItem(
                         checked = prefs.recallEnabled,
-                        onCheckedChange = { setRecall(it) },
+                        onCheckedChange = { vm.setRecallEnabled(it) },
                         headlineContent = { Text("自动回忆本机记忆") },
                         supportingContent = {
                             Text("默认关闭。开启后聊天按当前输入检索本助手相关旧记忆，并标注「本机历史资料；可能不完整或已过时」；置顶条目固定注入。私密会话不注入。")
@@ -439,10 +213,7 @@ fun LocalMemoryPage() {
                     )
                     switchItem(
                         checked = prefs.semanticEnabled,
-                        onCheckedChange = { enabled ->
-                            LocalMemoryPrefs.setSemanticEnabled(context, enabled)
-                            prefs = LocalMemoryPrefs.load(context)
-                        },
+                        onCheckedChange = { vm.setSemanticEnabled(it) },
                         headlineContent = { Text("语义候选（bge-small 本机向量）") },
                         supportingContent = {
                             Text("复用「往昔」的本机嵌入模型；未安装、离线或超时时自动回退关键词，不联网下载、不阻塞聊天。")
@@ -469,7 +240,7 @@ fun LocalMemoryPage() {
                         },
                         trailingContent = {
                             FilledTonalButton(
-                                onClick = { rebuildIndex() },
+                                onClick = { vm.rebuildIndex() },
                                 enabled = !busy && selectedAssistantId.isNotBlank(),
                             ) { Text(if (busy) "处理中…" else "重建索引") }
                         },
@@ -492,13 +263,7 @@ fun LocalMemoryPage() {
                         )
                     }
                     FilledTonalButton(
-                        onClick = {
-                            if (!busy) {
-                                editorError = null
-                                editorEntry = null
-                                editorVisible = true
-                            }
-                        },
+                        onClick = { vm.openCreate() },
                         enabled = !busy && selectedAssistantId.isNotBlank(),
                     ) {
                         Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -583,31 +348,25 @@ fun LocalMemoryPage() {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (entry.status == LocalMemoryStatus.DELETED) {
                                             TextButton(
-                                                onClick = { restoreFromHistory(entry, null) },
+                                                onClick = { vm.restoreFromHistory(entry, null) },
                                                 enabled = !busy && !restoring,
                                             ) { Text("恢复") }
                                         } else {
                                             TextButton(
-                                                onClick = {
-                                                    if (!busy) {
-                                                        editorError = null
-                                                        editorEntry = entry
-                                                        editorVisible = true
-                                                    }
-                                                },
+                                                onClick = { vm.openEdit(entry) },
                                                 enabled = !busy,
                                             ) { Text("编辑") }
                                             TextButton(
-                                                onClick = { togglePause(entry) },
+                                                onClick = { vm.togglePause(entry) },
                                                 enabled = !busy,
                                             ) { Text(if (entry.status == LocalMemoryStatus.ACTIVE) "暂停" else "启用") }
                                             TextButton(
-                                                onClick = { deleteEntry(entry) },
+                                                onClick = { vm.deleteEntry(entry) },
                                                 enabled = !busy,
                                             ) { Text("删除") }
                                         }
                                         TextButton(
-                                            onClick = { openHistory(entry) },
+                                            onClick = { vm.openHistory(entry) },
                                             enabled = !busy && !restoring,
                                         ) { Text("历史") }
                                     }
@@ -673,36 +432,25 @@ fun LocalMemoryPage() {
     }
 
     // 编辑 / 新建对话框
-    if (editorVisible) {
+    editor?.let { state ->
         LocalMemoryEditorDialog(
-            entry = editorEntry,
-            saving = saving,
-            submitError = editorError,
-            onDismiss = {
-                if (!saving) {
-                    editorVisible = false
-                    editorEntry = null
-                    editorError = null
-                }
-            },
-            onSubmit = { values -> submitEditor(values) },
+            entry = state.entry,
+            saving = state.saving,
+            submitError = state.error,
+            onDismiss = { vm.dismissEditor() },
+            onSubmit = { values -> vm.submitEditor(values) },
         )
     }
 
     // 历史对话框
-    historyTarget?.let { target ->
+    history?.let { state ->
         LocalMemoryHistoryDialog(
-            entry = target,
-            revisions = historyRevisions,
-            loading = historyLoading,
+            entry = state.entry,
+            revisions = state.revisions,
+            loading = state.loading,
             restoring = restoring,
-            onDismiss = {
-                if (!restoring) {
-                    historyTarget = null
-                    historyRevisions = emptyList()
-                }
-            },
-            onRestore = { version -> restoreFromHistory(target, version) },
+            onDismiss = { vm.dismissHistory() },
+            onRestore = { version -> vm.restoreFromHistory(state.entry, version) },
         )
     }
 
@@ -719,12 +467,7 @@ fun LocalMemoryPage() {
                     enabled = !busy,
                     onClick = {
                         confirmClear = false
-                        runAction {
-                            val removed = withContext(Dispatchers.IO) {
-                                LocalMemoryStore.purgeAssistant(context, selectedAssistantId)
-                            }
-                            "已清空 $removed 条本机记忆（含历史与向量）"
-                        }
+                        vm.clearCurrentAssistant()
                     },
                 ) { Text("清空", color = MaterialTheme.colorScheme.error) }
             },
@@ -792,7 +535,3 @@ private fun MemoryBadge(
         )
     }
 }
-
-/** 把 Store/Prefs 抛出的 [LocalMemoryException] 转成用户可读文案；未知异常不泄露细节。 */
-private fun localMemoryFailure(t: Throwable): String =
-    (t as? LocalMemoryException)?.userMessage?.takeIf { it.isNotBlank() } ?: "操作失败，请稍后重试"
