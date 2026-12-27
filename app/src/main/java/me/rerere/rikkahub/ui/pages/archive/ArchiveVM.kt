@@ -226,13 +226,13 @@ class ArchiveVM(
         refreshList()
     }
 
-    fun setShowArchived(archived: Boolean) {
+    fun updateShowArchived(archived: Boolean) {
         if (showArchived == archived) return
         showArchived = archived
         refreshList()
     }
 
-    fun setDayStart(day: Long?) {
+    fun updateDayStart(day: Long?) {
         if (dayStart == day) return
         dayStart = day
         refreshList()
@@ -252,7 +252,7 @@ class ArchiveVM(
         val localDate = Instant.ofEpochMilli(utcMillis)
             .atZone(ZoneOffset.UTC)
             .toLocalDate()
-        setDayStart(
+        updateDayStart(
             localDate
                 .atStartOfDay(ZoneId.systemDefault())
                 .toInstant()
@@ -396,7 +396,7 @@ class ArchiveVM(
         manualErr = null
     }
 
-    fun setManualFirstIsUser(value: Boolean) {
+    fun updateManualFirstIsUser(value: Boolean) {
         manualFirstIsUser = value
     }
 
