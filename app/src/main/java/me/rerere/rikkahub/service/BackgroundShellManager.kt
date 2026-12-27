@@ -21,6 +21,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.workspace.WorkspaceShellOutput
+import me.rerere.rikkahub.data.workspace.WorkspaceShellTask
+import me.rerere.rikkahub.data.workspace.WorkspaceShellTaskGateway
+import me.rerere.rikkahub.data.workspace.WorkspaceShellTaskStatus
 import me.rerere.workspace.WorkspaceBackgroundCommand
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -109,7 +113,7 @@ data class BackgroundShellLogTail(
 class BackgroundShellManager(
     private val context: Context,
     private val workspaceRepository: WorkspaceRepository,
-) {
+) : WorkspaceShellTaskGateway {
     private class Handle(val command: WorkspaceBackgroundCommand) {
         val exited = CompletableDeferred<Unit>()
 
@@ -198,6 +202,25 @@ class BackgroundShellManager(
         withdrawNotice(conversationId, id)
         return requireTask(conversationId, id)
     }
+
+    // ---- 数据层窄契约实现: 委托现有 start/readOutput/kill, 只把任务快照映射成数据层 DTO ----
+
+    override suspend fun startTask(
+        conversationId: Uuid,
+        workspaceId: String,
+        command: String,
+        cwd: String,
+    ): WorkspaceShellTask = start(conversationId, workspaceId, command, cwd).toWorkspaceShellTask()
+
+    override suspend fun readTaskOutput(
+        conversationId: Uuid,
+        taskId: String,
+        waitMillis: Long,
+    ): WorkspaceShellOutput =
+        readOutput(conversationId, taskId, waitMillis).toWorkspaceShellOutput()
+
+    override suspend fun killTask(conversationId: Uuid, taskId: String): WorkspaceShellTask =
+        kill(conversationId, taskId).toWorkspaceShellTask()
 
     /**
      * 用户在任务面板里读取日志末尾; 不动模型的读取位置, 也不撤回结束通知。
@@ -315,6 +338,29 @@ class BackgroundShellManager(
             if (!handles.containsKey(id)) return id
         }
     }
+}
+
+private fun BackgroundShellTask.toWorkspaceShellTask(): WorkspaceShellTask {
+    val snapshotStatus = when (status) {
+        BackgroundShellStatus.RUNNING -> WorkspaceShellTaskStatus.RUNNING
+        BackgroundShellStatus.EXITED -> WorkspaceShellTaskStatus.EXITED
+        BackgroundShellStatus.KILLED -> WorkspaceShellTaskStatus.KILLED
+    }
+    return WorkspaceShellTask(
+        id = id,
+        status = snapshotStatus,
+        exitCode = exitCode,
+        logPath = logPath,
+    )
+}
+
+private fun BackgroundShellOutput.toWorkspaceShellOutput(): WorkspaceShellOutput {
+    val taskSnapshot = task.toWorkspaceShellTask()
+    return WorkspaceShellOutput(
+        task = taskSnapshot,
+        output = output,
+        skippedBytes = skippedBytes,
+    )
 }
 
 private fun noticeKey(taskId: String) = "background_shell:$taskId"
