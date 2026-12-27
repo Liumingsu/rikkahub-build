@@ -18,7 +18,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.HEARTBEAT_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.data.active.ActiveRuleStore
-import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.data.ai.ChatDelivery
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.concurrent.TimeUnit
@@ -35,7 +35,7 @@ class FutureInstructionWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params), KoinComponent {
 
-    private val chatService: ChatService by inject()
+    private val chatDelivery: ChatDelivery by inject()
 
     override suspend fun doWork(): Result {
         val context = applicationContext
@@ -134,13 +134,13 @@ class FutureInstructionWorker(
                 .getString(KEY_LAST_CONVERSATION_ID, null)
             ?: return false
         val conversationId = runCatching { Uuid.parse(rawId) }.getOrNull() ?: return false
-        val conversation = runCatching { chatService.getConversation(conversationId) }.getOrNull() ?: return false
+        val conversation = runCatching { chatDelivery.getConversation(conversationId) }.getOrNull() ?: return false
         val notice = UIMessagePart.Notice(
             title = item.title.ifBlank { "给未来的指令" },
             text = item.instruction,
         )
         return runCatching {
-            chatService.postNotice(conversationId, "future_instruction:${item.id}", notice)
+            chatDelivery.postNotice(conversationId, "future_instruction:${item.id}", notice)
         }.isSuccess
     }
 
@@ -157,7 +157,7 @@ class FutureInstructionWorker(
         if (!rawId.isNullOrBlank()) {
             val conversationId = runCatching { Uuid.parse(rawId) }.getOrNull()
             val conversation = conversationId?.let {
-                runCatching { chatService.getConversation(it) }.getOrNull()
+                runCatching { chatDelivery.getConversation(it) }.getOrNull()
             }
             if (conversationId != null && conversation != null) {
                 // 崩溃恢复可能重入同一个 CLAIMED 触发点：若这条通知上次已经写进原会话（只是没来得及结算），
@@ -183,7 +183,7 @@ class FutureInstructionWorker(
                 )
                 // key 按触发点区分：不同触发点是不同的消息；同一触发点重复入队只会原地替换同一条。
                 val posted = runCatching {
-                    chatService.postNotice(conversationId, "future_instruction:${claim.triggerKey}", notice)
+                    chatDelivery.postNotice(conversationId, "future_instruction:${claim.triggerKey}", notice)
                 }.isSuccess
                 if (posted) return DeliveryOutcome(FutureInstructionDelivery.CHAT)
             }
