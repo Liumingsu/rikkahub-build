@@ -5,10 +5,12 @@ import com.google.firebase.analytics.analytics
 import com.google.firebase.crashlytics.crashlytics
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.data.wake.WakePromptIntentFactory
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.remote.RemotePhoneManager
 import me.rerere.rikkahub.service.BackgroundShellManager
@@ -16,6 +18,7 @@ import me.rerere.rikkahub.service.ChatFloatingTracker
 import me.rerere.rikkahub.service.ChatNotificationManager
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.MediaCreationService
+import me.rerere.rikkahub.ui.activity.WakePromptIntentProvider
 import me.rerere.rikkahub.ui.floating.ChatFloatingWindows
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalSessionManager
 import me.rerere.rikkahub.utils.EmojiData
@@ -116,7 +119,7 @@ val appModule = module {
             mcpManager = get(),
             skillManager = get(),
             workspaceRepository = get(),
-            backgroundShellManager = get(),
+            backgroundShellGateway = get<BackgroundShellManager>(),
         )
     }
 
@@ -156,6 +159,8 @@ val appModule = module {
             turnReceiptRecorder = get(),
         )
     }
+    single<ChatDelivery> { get<ChatService>() }
+    single<WakePromptIntentFactory> { WakePromptIntentProvider() }
 
     single {
         MediaCreationService(
