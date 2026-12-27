@@ -5,7 +5,6 @@ import me.rerere.mediagen.provider.MediaGenerationCapabilities
 import me.rerere.mediagen.provider.capabilities
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.MediaCreationParams
-import me.rerere.rikkahub.ui.pages.mediacreation.presets
 import kotlin.uuid.Uuid
 
 /** 工坊可选的一个「供应商 + 模型」；只收后端确实声明了对应能力的模型。 */
