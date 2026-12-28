@@ -153,6 +153,15 @@ onSuccess
 6. **MCP Tools** — 所有已连接 MCP 服务器的工具，命名格式 `mcp__{serverName}__{toolName}`
 7. **Cloud Memory Tools**（`buildCloudMemoryTools`）— `settings.cloudMemoryEnabled = true` 且 `MemoryCloudClient.isConfigured()` 时注入，通过 `memory_context` / `memory_search` / `memory_write` / `memory_recent` / `memory_update` / `memory_delete` 读写小手机云端记忆库（旧本地记忆工具已移除）
 
+### 旧事浮现（whiff）
+
+助手设置里的 `enableWhiff`（旧事浮现）默认开启。每轮**真实用户消息**发出前，由 `ChatRequestFactory` 在构造请求时调用 `WhiffRuntime.recall(...)`：
+
+- **往昔**：从 `ArchiveStore` 取已导入的旧对话，排除当前会话、私密会话、引文来自私密会话的条目、已归档条目和工具/思考记录；用 `ArchiveRrf` 做词法召回，本地离线语义模型已就绪时再补一路本地语义，最后由 `ArchiveHybridRanker` 与 `WhiffPlanner` 挑选、按同段对话补充紧跟的助手回复。往昔一路最多 1.1 秒，超时只用已有结果或跳过。
+- **云端记忆**：在 `settings.cloudMemoryEnabled` 开启且 `MemoryCloudClient.isConfigured()` 时，用 `/rest/search` 取相关记忆；独立 `whiffClient` 限时 1 秒，可随协程取消。
+- **合流**：`WhiffPlanner.formatBlock` 把旧对话与记忆拼成一段短提示，并去掉本轮请求里已有的云端记忆、本机记忆、往昔交接内容；结果作为 `ChatTurnContext.whiffBlock`，由 `buildStep` 放进当轮动态上下文的 `ChatContextSection("旧事浮现（whiff）")`，附在最后一条真实 user 后面，只随请求快照存在，不写回会话。
+- **不触发**：私密当前会话、工具续轮、助手重生成、压缩检查点、仅通知消息和合成用户消息都不会自动召回；任一路失败静默跳过，不拖垮正常聊天。助手的“旧事浮现（whiff）”卡片在 `AssistantBasicPage` 里可随时关闭。
+
 ### 工具审批状态机
 
 ```
