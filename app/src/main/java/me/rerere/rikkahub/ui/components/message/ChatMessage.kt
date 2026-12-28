@@ -157,6 +157,7 @@ fun ChatMessage(
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onQuote: (() -> Unit)? = null,
+    onFollowUp: (() -> Unit)? = null,
     onQuoteEntryClick: ((UIMessageQuoteEntry) -> Unit)? = null,
     conversationId: String? = null,
     turnReceiptModelsByConfigId: Map<Uuid, Pair<ProviderSetting, Model>> = emptyMap(),
@@ -391,6 +392,7 @@ fun ChatMessage(
                 }
             },
             onQuote = onQuote,
+            onFollowUp = onFollowUp.takeIf { message.role == MessageRole.USER },
             onDismissRequest = {
                 showActionsSheet = false
             }
