@@ -2,9 +2,16 @@ package me.rerere.rikkahub.data.whiff
 
 import me.rerere.rikkahub.data.archive.ArchiveEntry
 import me.rerere.rikkahub.data.repository.CloudMemory
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** 一次格式化后的 whiff 正文，以及这次真正写进正文的冷却 key（只记浮现过的，不记被过滤的）。 */
+data class WhiffFormatted(
+    val text: String,
+    val usedKeys: Set<String> = emptySet(),
+)
 
 /**
  * 旧事浮现（whiff）的纯逻辑：查询词、候选过滤、挑选、以及真正放进请求的文本。
@@ -56,16 +63,49 @@ object WhiffPlanner {
         currentSessionId: String,
         privateSessionIds: Set<String>,
         now: Long,
+        coolingKeys: Set<String> = emptySet(),
     ): List<ArchiveEntry> = entries.filter { entry ->
         entry.sessionId.isNotEmpty() &&
             entry.sessionId != currentSessionId &&
             entry.sessionId !in privateSessionIds &&
             entry.evidenceSessionId !in privateSessionIds &&
+            archiveCooldownKey(entry) !in coolingKeys &&
+            archiveTextCooldownKey(entry.text) !in coolingKeys &&
             (entry.kind == "user" || entry.kind == "assistant") &&
             !entry.archived &&
             entry.originalTime in 1L..now &&
             flatten(entry.text).length >= 4
     }
+
+    /** 往昔条目的冷却 key：优先用稳定条目 id；万一旧数据没有 id，退回正文短哈希。 */
+    fun archiveCooldownKey(entry: ArchiveEntry): String {
+        val id = entry.id.replace(WHITESPACE, "_").trim()
+        return "archive:" + id.ifEmpty { shortHash(flatten(entry.text)) }
+    }
+
+    /** 往昔正文/引文的冷却 key：同一句话即使换了条目 id 或从另一条回复的引文里出现，也不重复浮出。 */
+    fun archiveTextCooldownKey(text: String): String =
+        "archive-text:" + shortHash(flatten(text))
+
+    fun filterCoolingArchive(
+        entries: List<ArchiveEntry>,
+        coolingKeys: Set<String>,
+    ): List<ArchiveEntry> =
+        if (coolingKeys.isEmpty()) entries
+        else entries.filterNot {
+            archiveCooldownKey(it) in coolingKeys || archiveTextCooldownKey(it.text) in coolingKeys
+        }
+
+    /** 云端记忆的冷却 key：用正文短哈希，服务端重算出新 id 时也能认出是同一件事。 */
+    fun memoryCooldownKey(memory: CloudMemory): String =
+        "cloud:" + shortHash(flatten(memory.content))
+
+    fun filterCoolingMemories(
+        memories: List<CloudMemory>,
+        coolingKeys: Set<String>,
+    ): List<CloudMemory> =
+        if (coolingKeys.isEmpty()) memories
+        else memories.filterNot { memoryCooldownKey(it) in coolingKeys }
 
     /** 按名次挑出最多 [limit] 条；同一段对话最多两条，并去掉正文重复的条目。 */
     fun pickArchive(
@@ -110,6 +150,7 @@ object WhiffPlanner {
     fun expandWithReplies(
         picked: List<ArchiveEntry>,
         candidates: List<ArchiveEntry>,
+        coolingKeys: Set<String> = emptySet(),
     ): List<ArchiveEntry> {
         if (picked.isEmpty() || picked.size >= MAX_EXPANDED_ENTRIES) return picked
         val bySession = candidates
@@ -123,9 +164,15 @@ object WhiffPlanner {
             if (entry.kind != "user" || out.size >= MAX_EXPANDED_ENTRIES) continue
             val reply = bySession[entry.sessionId]
                 ?.asSequence()
-                ?.filter { it.id !in seen && it.at >= entry.at && it.at - entry.at <= REPLY_WINDOW_MS }
+                ?.filter { it.at >= entry.at && it.at - entry.at <= REPLY_WINDOW_MS }
                 ?.minByOrNull { it.at }
                 ?: continue
+            // 紧邻回复本轮已经排在前面打印过：也不补（更不能跳过它去拿更晚的回复）。
+            if (reply.id in seen) continue
+            // 真正的紧邻回复若还在冷却，宁可这次不补，也不拿更晚的回复张冠李戴。
+            if (archiveCooldownKey(reply) in coolingKeys ||
+                archiveTextCooldownKey(reply.text) in coolingKeys
+            ) continue
             if (seen.add(reply.id)) out += reply
         }
         return out
@@ -139,21 +186,39 @@ object WhiffPlanner {
         archive: List<ArchiveEntry>,
         memories: List<CloudMemory>,
         alreadyInContext: String = "",
-    ): String {
+    ): String = formatBlockWithKeys(archive, memories, alreadyInContext).text
+
+    /**
+     * 同 [formatBlock]，并带回这次真正写进正文的冷却 key，供调用方记冷却。
+     * 被请求中已有内容过滤掉的条目不算浮现过。
+     */
+    fun formatBlockWithKeys(
+        archive: List<ArchiveEntry>,
+        memories: List<CloudMemory>,
+        alreadyInContext: String = "",
+        coolingKeys: Set<String> = emptySet(),
+    ): WhiffFormatted {
         val existing = flatten(alreadyInContext)
         val pickedArchive = archive.filterNot { entry -> alreadyKnown(entry.text, existing) }
         val pickedMemories = pickMemories(memories.filterNot { alreadyKnown(it.content, existing) })
-        if (pickedArchive.isEmpty() && pickedMemories.isEmpty()) return ""
+        if (pickedArchive.isEmpty() && pickedMemories.isEmpty()) return WhiffFormatted("")
 
         val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
         val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val out = StringBuilder()
+        val usedKeys = LinkedHashSet<String>()
+        val emittedTextKeys = HashSet<String>()
         out.append("下面不是诉诉这轮新说的话，而是你此刻自己浮上来的旧事（whiff）——从你们往昔真实说过的话、和你记得的事里想起来的。")
 
         if (pickedArchive.isNotEmpty()) {
             out.append("\n\n往昔说过的话：")
             pickedArchive.forEach { entry ->
                 val rawText = flatten(entry.text)
+                val bodyKey = archiveTextCooldownKey(rawText)
+                if (bodyKey in emittedTextKeys) return@forEach
+                usedKeys += archiveCooldownKey(entry)
+                usedKeys += bodyKey
+                emittedTextKeys += bodyKey
                 val rawQuote = flatten(entry.quoteText)
                 val text = clip(rawText, MAX_ARCHIVE_TEXT_CHARS)
                 val quote = clip(rawQuote, MAX_ARCHIVE_QUOTE_CHARS)
@@ -163,7 +228,12 @@ object WhiffPlanner {
                 } else {
                     out.append("\n- ").append(whenText).append(" 你当时说：“").append(text).append("”")
                     if (rawQuote.isNotEmpty() && rawQuote != rawText && !alreadyKnown(rawQuote, existing)) {
-                        out.append("\n  她那时说：“").append(quote).append("”")
+                        val quoteKey = archiveTextCooldownKey(rawQuote)
+                        if (quoteKey !in emittedTextKeys && quoteKey !in coolingKeys) {
+                            usedKeys += quoteKey
+                            emittedTextKeys += quoteKey
+                            out.append("\n  她那时说：“").append(quote).append("”")
+                        }
                     }
                 }
             }
@@ -175,6 +245,7 @@ object WhiffPlanner {
                 val rawContent = flatten(memory.content)
                 val rawTitle = flatten(memory.title)
                 val content = clip(rawContent, MAX_MEMORY_CONTENT_CHARS)
+                usedKeys += memoryCooldownKey(memory)
                 val date = memoryDate(memory, dayFormat)
                 out.append("\n- ")
                 if (date.isNotEmpty()) out.append("（").append(date).append("）")
@@ -186,7 +257,12 @@ object WhiffPlanner {
         }
 
         out.append("\n\n带着它自然地回应，像你本来就记得：不必逐字复述，也不必说明“这是记录或上下文”，更不要把这些当成她刚说的话。想提就轻轻提一句，不想提也可以只让它留在心里。")
-        return out.toString()
+        return WhiffFormatted(out.toString(), usedKeys)
+    }
+
+    private fun shortHash(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(24)
     }
 
     private fun memoryDate(memory: CloudMemory, dayFormat: SimpleDateFormat): String {
