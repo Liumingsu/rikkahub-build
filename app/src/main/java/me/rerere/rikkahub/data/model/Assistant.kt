@@ -53,6 +53,8 @@ data class Assistant(
     val deepSeekReasoningFilter: DeepSeekReasoningFilterConfig = DeepSeekReasoningFilterConfig(),
     // 思考与行动折叠策略（展示用）；旧配置缺省走 DEFAULT，保持原有行为
     val toolDisplayPolicy: AssistantToolDisplayPolicy = AssistantToolDisplayPolicy(),
+    // 旧事浮现（whiff）：每轮自动从往昔对话和云端记忆里带回相关旧事；旧配置缺省开启
+    val enableWhiff: Boolean = true,
 )
 
 @Serializable
