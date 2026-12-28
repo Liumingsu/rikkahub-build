@@ -1,6 +1,7 @@
 package me.rerere.rikkahub
 
 import me.rerere.rikkahub.data.schedule.FutureInstructionWorker
+import me.rerere.rikkahub.data.followup.FollowUpScheduler
 import me.rerere.rikkahub.data.presence.PresenceScheduler
 import android.app.Application
 import android.content.Intent
@@ -137,6 +138,7 @@ class RikkaHubApp : Application() {
         }
         runCatching { PresenceScheduler.reschedule(this) }
         runCatching { FutureInstructionWorker.rescheduleAll(this) }
+        runCatching { FollowUpScheduler.reschedule(this) }
         runCatching { me.rerere.rikkahub.data.music.ListenTogetherSession.start(this) }
         // 梦境：定时把最近的日子整理成记忆
         runCatching {
