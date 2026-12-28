@@ -67,6 +67,7 @@ import me.rerere.rikkahub.data.ai.reasoning.withOptimizedReasoning
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.archive.ArchiveAutoSync
+import me.rerere.rikkahub.data.whiff.WhiffCooldownStore
 import me.rerere.rikkahub.data.cipher.CipherDispatcher
 import me.rerere.rikkahub.data.cipher.CipherNotice
 import me.rerere.rikkahub.data.cipher.ErshidianCipherHandler
@@ -1576,6 +1577,7 @@ class ChatService(
             previous?.let { filesManager.deleteChatFiles(it.files) }
         }
         sessionManager.removeIfIdle(session)
+        WhiffCooldownStore.clear(context, conversationId.toString())
         // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
         appScope.launch { backgroundShellManager.killConversation(conversationId) }
     }
