@@ -77,6 +77,8 @@ object HomeLayoutStore {
     private const val FILE_NAME = "home_layout.json"
     private const val DIR_NAME = "home"
     private const val BG_PREFIX = "home_bg_"
+    private const val PREFS_NAME = "home_layout_store"
+    private const val KEY_APPS_WIDGET_SEEDED = "apps_widget_seeded_v1"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -97,6 +99,28 @@ object HomeLayoutStore {
             }
         }
         null
+    }
+
+    /**
+     * 首页读取布局：在保留用户原有摆放的前提下，只补一次「应用」小组件。
+     *
+     * 老用户的 home_layout.json 里没有这个新组件；这里用一次性的偏好标记补到第一个空位，
+     * 以后她把它从桌面删掉也不会再长回来。桌面已满或标记已写过时原样返回。
+     */
+    fun loadWithAppsWidget(context: Context): HomeLayout {
+        val base = sanitizeDesktopLayout(load(context) ?: defaultDesktopLayout())
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_APPS_WIDGET_SEEDED, false)) return base
+        val next = if (WIDGET_APPS_ID in base.widgets) {
+            base
+        } else {
+            when (val added = addHomeWidget(base, WIDGET_APPS_ID)) {
+                is HomeAddResult.Success -> added.layout
+                is HomeAddResult.Failure -> base
+            }
+        }
+        prefs.edit().putBoolean(KEY_APPS_WIDGET_SEEDED, true).apply()
+        return next
     }
 
     fun save(context: Context, layout: HomeLayout) {
