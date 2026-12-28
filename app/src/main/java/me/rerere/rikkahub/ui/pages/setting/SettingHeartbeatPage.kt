@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.setting
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,16 +14,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,15 +63,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Clock01
 import me.rerere.hugeicons.stroke.Favourite
 import me.rerere.hugeicons.stroke.Home01
@@ -88,15 +111,34 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
 import me.rerere.rikkahub.ui.components.ui.switchItem
-import me.rerere.rikkahub.ui.pages.setting.components.ProactiveLifeCard
 import me.rerere.rikkahub.ui.pages.setting.components.FollowUpCard
+import me.rerere.rikkahub.ui.pages.setting.components.ProactiveLifeCard
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelChevron
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelGlassCard
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelGlassDivider
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelGlassRow
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelGlassSwitch
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelSectionLabel
+import me.rerere.rikkahub.ui.pages.setting.components.SentinelStatusPill
+import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.pages.home.HomeDefaultBackdrop
+import me.rerere.rikkahub.ui.pages.home.HomeSkin
+import me.rerere.rikkahub.ui.pages.home.LocalHomeEdgeFlow
+import me.rerere.rikkahub.ui.pages.home.homeGlassPanel
+import me.rerere.rikkahub.ui.pages.home.homeGlassPill
+import me.rerere.rikkahub.ui.pages.home.homeSkin
+import me.rerere.rikkahub.ui.pages.home.rememberHomeArtwork
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingHeartbeatPage() {
     val context = LocalContext.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val nav = LocalNavController.current
 
     var state by remember { mutableStateOf(SentinelStore.load(context)) }
     var sensesVersion by remember { mutableStateOf(0) }
@@ -105,181 +147,376 @@ fun SettingHeartbeatPage() {
     var editingPatrol by remember { mutableStateOf(false) }
     var patrolStatus by remember { mutableStateOf(SentinelPatrol.runtimeStatus(context)) }
     var lastWakeText by remember { mutableStateOf("") }
+    var showIngress by remember { mutableStateOf(false) }
+    var showWakes by remember { mutableStateOf(false) }
+    var showSkips by remember { mutableStateOf(false) }
+
     val now = System.currentTimeMillis()
     val senses = remember(sensesVersion) {
         HeartbeatTriggers.senses.map { it to HeartbeatTriggers.isOn(context, it) }
     }
     val ingressToken = remember { SentinelStore.ingressToken(context) }
 
+    val dark = LocalDarkMode.current
+    val skin = remember(dark) { homeSkin(dark) }
+    val hazeState = rememberHazeState()
+    val artwork = rememberHomeArtwork(dark)
+    val edgeFlow = rememberInfiniteTransition(label = "sentinel_glass_edge").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 9000, easing = LinearEasing)),
+        label = "sentinel_edge_angle",
+    )
+    val settings = LocalSettings.current
+
     fun refresh() {
         state = SentinelStore.load(context)
         patrolStatus = SentinelPatrol.runtimeStatus(context)
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("哨兵") },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
-            )
-        },
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                SentinelHero(
-                    enabled = state.masterEnabled,
-                    state = state,
-                    lastWakeText = lastWakeText,
-                    onToggle = { SentinelTicker.setMaster(context, it); refresh() },
-                    onTest = {
-                        HeartbeatWorker.runOnceNow(context, "")
-                        lastWakeText = "已经叫过先生了，稍等一下看对话或通知"
-                    },
-                )
-            }
+    CompositionLocalProvider(LocalHomeEdgeFlow provides edgeFlow) {
+        MaterialPolicyProvider(settings.displaySetting) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(skin.bgBottom),
+            ) {
+                SentinelBackdrop(skin = skin, artwork = artwork, hazeState = hazeState)
 
-            item {
-                CardGroup(title = { Text("哨兵") }) {
-                    if (state.rules.isEmpty()) {
-                        item(
-                            headlineContent = { Text("还没有哨兵") },
-                            supportingContent = { Text("可以自己加一条，也可以跟先生说「晚上十一点叫我睡觉」") },
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "sentinel_topbar") {
+                        SentinelTopBar(
+                            skin = skin,
+                            hazeState = hazeState,
+                            enabled = state.masterEnabled,
+                            onBack = { nav.popBackStack() },
                         )
-                    } else {
-                        state.rules.forEach { rule ->
-                            item(
-                                onClick = { editingId = rule.id },
-                                leadingContent = { SentinelIconBadge(rule.icon) },
-                                headlineContent = { Text(rule.name.ifBlank { "未命名哨兵" }) },
-                                supportingContent = {
-                                    val fired = rule.firedByDay[SentinelStore.dayKey(now)] ?: 0
-                                    val chance = if (rule.probabilityPercent in 1..99) " · 概率 ${rule.probabilityPercent}%" else ""
-                                    Text("${ruleWhenText(rule)}$chance · 今天醒了 $fired 次")
-                                },
-                                trailingContent = {
-                                    Switch(
-                                        checked = rule.enabled,
-                                        onCheckedChange = {
-                                            SentinelStore.setEnabled(context, rule.id, it)
-                                            refresh()
+                    }
+
+                    item(key = "sentinel_hero") {
+                        SentinelHeroGlass(
+                            enabled = state.masterEnabled,
+                            state = state,
+                            lastWakeText = lastWakeText,
+                            skin = skin,
+                            hazeState = hazeState,
+                            onToggle = { SentinelTicker.setMaster(context, it); refresh() },
+                            onTest = {
+                                HeartbeatWorker.runOnceNow(context, "")
+                                lastWakeText = "已经叫过先生了，稍等一下看对话或通知"
+                            },
+                        )
+                    }
+
+                    item(key = "sentinel_rules") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SentinelSectionLabel(
+                                title = "值班规则",
+                                skin = skin,
+                                hint = if (state.rules.isEmpty()) "还没有" else "${state.rules.size} 条",
+                            )
+                            SentinelGlassCard(skin = skin, hazeState = hazeState) {
+                                if (state.rules.isEmpty()) {
+                                    SentinelGlassRow(
+                                        skin = skin,
+                                        icon = HugeIcons.Clock01,
+                                        title = "还没有哨兵",
+                                        subtitle = "可以自己加一条，也可以跟先生说「晚上十一点叫我睡觉」",
+                                    )
+                                    SentinelGlassDivider(skin)
+                                } else {
+                                    state.rules.forEach { rule ->
+                                        val fired = rule.firedByDay[SentinelStore.dayKey(now)] ?: 0
+                                        val chance = if (rule.probabilityPercent in 1..99) " · 概率 ${rule.probabilityPercent}%" else ""
+                                        SentinelGlassRow(
+                                            skin = skin,
+                                            icon = sentinelIconVector(rule.icon),
+                                            title = rule.name.ifBlank { "未命名哨兵" },
+                                            subtitle = "${ruleWhenText(rule)}$chance · 今天醒了 $fired 次",
+                                            onClick = { editingId = rule.id },
+                                            trailingContent = {
+                                                SentinelGlassSwitch(
+                                                    checked = rule.enabled,
+                                                    onCheckedChange = {
+                                                        SentinelStore.setEnabled(context, rule.id, it)
+                                                        refresh()
+                                                    },
+                                                    skin = skin,
+                                                )
+                                            },
+                                        )
+                                        SentinelGlassDivider(skin)
+                                    }
+                                }
+                                SentinelGlassRow(
+                                    skin = skin,
+                                    icon = HugeIcons.Add01,
+                                    title = "添加哨兵",
+                                    subtitle = "自己定名字、图标、什么时候叫、说什么",
+                                    onClick = { creating = true },
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "sentinel_senses") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SentinelSectionLabel(title = "什么能叫醒先生", skin = skin)
+                            SentinelGlassCard(skin = skin, hazeState = hazeState) {
+                                senses.forEachIndexed { index, (reason, on) ->
+                                    SentinelGlassRow(
+                                        skin = skin,
+                                        icon = senseIcon(reason),
+                                        title = HeartbeatTriggers.label(reason),
+                                        subtitle = senseHint(reason),
+                                        trailingContent = {
+                                            SentinelGlassSwitch(
+                                                checked = on,
+                                                onCheckedChange = {
+                                                    HeartbeatTriggers.setOn(context, reason, it)
+                                                    sensesVersion++
+                                                },
+                                                skin = skin,
+                                            )
                                         },
                                     )
-                                },
-                            )
+                                    if (index != senses.lastIndex) {
+                                        SentinelGlassDivider(skin)
+                                    }
+                                }
+                            }
                         }
                     }
-                    item(
-                        onClick = { creating = true },
-                        leadingContent = {
-                            CardGroupIcon(
-                                icon = HugeIcons.Add01,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        },
-                        headlineContent = { Text("添加哨兵") },
-                        supportingContent = { Text("自己定名字、图标、什么时候叫、说什么") },
-                    )
-                }
-            }
 
-            item {
-                CardGroup(title = { Text("什么能叫醒先生") }) {
-                    senses.forEach { (reason, on) ->
-                        switchItem(
-                            checked = on,
-                            onCheckedChange = {
-                                HeartbeatTriggers.setOn(context, reason, it)
-                                sensesVersion++
-                            },
-                            headlineContent = { Text(HeartbeatTriggers.label(reason)) },
-                            supportingContent = { Text(senseHint(reason)) },
+                    item(key = "sentinel_companionship_label") {
+                        SentinelSectionLabel(
+                            title = "主动陪伴",
+                            skin = skin,
+                            modifier = Modifier.padding(top = 6.dp),
+                            hint = "都由你决定要不要打开",
+                        )
+                    }
+
+                    item(key = "sentinel_patrol") {
+                        SentinelPatrolGlassCard(
+                            status = patrolStatus,
+                            now = now,
+                            skin = skin,
+                            hazeState = hazeState,
+                            onOpen = { editingPatrol = true },
+                        )
+                    }
+
+                    item(key = "sentinel_proactive") {
+                        ProactiveLifeCard(skin = skin, hazeState = hazeState)
+                    }
+
+                    item(key = "sentinel_followup") {
+                        FollowUpCard(skin = skin, hazeState = hazeState)
+                    }
+
+                    item(key = "sentinel_advanced_label") {
+                        SentinelSectionLabel(
+                            title = "进阶与记录",
+                            skin = skin,
+                            modifier = Modifier.padding(top = 6.dp),
+                            hint = "不常用，收在这里",
+                        )
+                    }
+
+                    item(key = "sentinel_ingress") {
+                        SentinelGlassCard(skin = skin, hazeState = hazeState) {
+                            SentinelGlassRow(
+                                skin = skin,
+                                icon = HugeIcons.Notification01,
+                                title = "外部口令",
+                                subtitle = "别的程序也能叫醒先生 · 点开查看口令和用法",
+                                onClick = { showIngress = !showIngress },
+                                trailingContent = { SentinelChevron(expanded = showIngress, skin = skin) },
+                            )
+                            if (showIngress) {
+                                SentinelGlassDivider(skin)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SelectionContainer {
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = "口令",
+                                                color = skin.gold.copy(alpha = 0.9f),
+                                                fontSize = 10.sp,
+                                                lineHeight = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                letterSpacing = 0.6.sp,
+                                            )
+                                            Text(
+                                                text = ingressToken,
+                                                color = skin.textPrimary,
+                                                fontSize = 12.sp,
+                                                lineHeight = 18.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                            )
+                                        }
+                                    }
+                                    SelectionContainer {
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = "怎么用",
+                                                color = skin.gold.copy(alpha = 0.9f),
+                                                fontSize = 10.sp,
+                                                lineHeight = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                letterSpacing = 0.6.sp,
+                                            )
+                                            Text(
+                                                text = "adb shell am broadcast -a me.rerere.rikkahub.SENTINEL_INGRESS " +
+                                                    "--es token $ingressToken --es title 通知 --es text \"她刚到家\"",
+                                                color = skin.textSecondary,
+                                                fontSize = 10.sp,
+                                                lineHeight = 15.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.recentWakes.isNotEmpty()) {
+                        item(key = "sentinel_wakes") {
+                            SentinelGlassCard(skin = skin, hazeState = hazeState) {
+                                SentinelGlassRow(
+                                    skin = skin,
+                                    icon = HugeIcons.Clock01,
+                                    title = "最近醒来",
+                                    subtitle = if (showWakes) {
+                                        "显示最近 ${minOf(5, state.recentWakes.size)} 次，点开收起"
+                                    } else {
+                                        "共 ${state.recentWakes.size} 次，点开看看先生什么时候醒过"
+                                    },
+                                    onClick = { showWakes = !showWakes },
+                                    trailingContent = { SentinelChevron(expanded = showWakes, skin = skin) },
+                                )
+                                if (showWakes) {
+                                    state.recentWakes.takeLast(5).reversed().forEach { record ->
+                                        SentinelGlassDivider(skin)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = record.ruleName.ifBlank { "醒来" },
+                                                    color = skin.textPrimary,
+                                                    fontSize = 12.5.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = SentinelEngine.nowText(record.atMs),
+                                                    color = skin.textTertiary,
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 13.sp,
+                                                )
+                                            }
+                                            Text(
+                                                text = record.text,
+                                                color = skin.textSecondary,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.recentSkips.isNotEmpty()) {
+                        item(key = "sentinel_skips") {
+                            SentinelGlassCard(skin = skin, hazeState = hazeState) {
+                                SentinelGlassRow(
+                                    skin = skin,
+                                    icon = HugeIcons.NotificationOff01,
+                                    title = "最近没打扰",
+                                    subtitle = if (showSkips) {
+                                        "显示最近 ${minOf(5, state.recentSkips.size)} 次，点开收起"
+                                    } else {
+                                        "共 ${state.recentSkips.size} 次被挡下，点开看看原因"
+                                    },
+                                    onClick = { showSkips = !showSkips },
+                                    trailingContent = { SentinelChevron(expanded = showSkips, skin = skin) },
+                                )
+                                if (showSkips) {
+                                    state.recentSkips.takeLast(5).reversed().forEach { record ->
+                                        SentinelGlassDivider(skin)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = record.ruleName.ifBlank { "规则" },
+                                                    color = skin.textPrimary,
+                                                    fontSize = 12.5.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = SentinelEngine.nowText(record.atMs),
+                                                    color = skin.textTertiary,
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 13.sp,
+                                                )
+                                            }
+                                            Text(
+                                                text = record.reason,
+                                                color = skin.textSecondary,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "sentinel_footer") {
+                        Text(
+                            text = "点「添加哨兵」可以自己排一条；先生也能自己排、改名、换图标、关掉。这里你随时能看能改。",
+                            color = skin.textTertiary.copy(alpha = 0.88f),
+                            fontSize = 10.sp,
+                            lineHeight = 14.5.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                         )
                     }
                 }
-            }
-
-            item {
-                SentinelPatrolCard(
-                    status = patrolStatus,
-                    now = now,
-                    onOpen = { editingPatrol = true },
-                )
-            }
-
-            item {
-                ProactiveLifeCard()
-            }
-
-            item {
-                FollowUpCard()
-            }
-
-            item {
-                CardGroup(title = { Text("外部口令") }) {
-                    item(
-                        headlineContent = { Text("别的程序也能叫醒先生") },
-                        supportingContent = { Text("口令：$ingressToken") },
-                    )
-                    item(
-                        headlineContent = { Text("怎么用") },
-                        supportingContent = {
-                            Text(
-                                "adb shell am broadcast -a me.rerere.rikkahub.SENTINEL_INGRESS " +
-                                    "--es token $ingressToken --es title 通知 --es text \"她刚到家\""
-                            )
-                        },
-                    )
-                }
-            }
-
-            if (state.recentWakes.isNotEmpty()) {
-                item {
-                    CardGroup(title = { Text("最近醒来") }) {
-                        state.recentWakes.takeLast(5).reversed().forEach { record ->
-                            item(
-                                headlineContent = { Text(record.ruleName.ifBlank { "醒来" }) },
-                                supportingContent = {
-                                    Text("${SentinelEngine.nowText(record.atMs)} · ${record.text}")
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (state.recentSkips.isNotEmpty()) {
-                item {
-                    CardGroup(title = { Text("最近没打扰") }) {
-                        state.recentSkips.takeLast(5).reversed().forEach { record ->
-                            item(
-                                headlineContent = { Text(record.ruleName.ifBlank { "规则" }) },
-                                supportingContent = {
-                                    Text("${SentinelEngine.nowText(record.atMs)} · ${record.reason}")
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Text(
-                    "点「添加哨兵」可以自己排一条；先生也能自己排、改名、换图标、关掉。这里你随时能看能改。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
             }
         }
     }
@@ -355,6 +592,316 @@ fun SettingHeartbeatPage() {
         )
     }
 }
+
+/** 和首页默认底图同源，让液态玻璃有真实的画面可透；额外压一点暗角/亮角，保证小字可读。 */
+@Composable
+private fun SentinelBackdrop(
+    skin: HomeSkin,
+    artwork: ImageBitmap?,
+    hazeState: HazeState,
+) {
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (material.pageRealtime) Modifier.hazeSource(hazeState) else Modifier),
+    ) {
+        HomeDefaultBackdrop(skin = skin, artwork = artwork)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    if (skin.dark) {
+                        Color(0xFF03050B).copy(alpha = 0.30f)
+                    } else {
+                        Color.White.copy(alpha = 0.22f)
+                    },
+                ),
+        )
+    }
+}
+
+@Composable
+private fun SentinelTopBar(
+    skin: HomeSkin,
+    hazeState: HazeState,
+    enabled: Boolean,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .homeGlassPill(shape = RoundedCornerShape(14.dp), skin = skin, hazeState = hazeState)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = HugeIcons.ArrowLeft01,
+                contentDescription = "返回",
+                tint = skin.textPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "哨兵",
+                color = skin.textPrimary,
+                fontSize = 21.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 2.sp,
+            )
+            Text(
+                text = "安静守着，只在需要时叫醒先生",
+                color = skin.textTertiary,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+            )
+        }
+        SentinelStatusPill(
+            text = if (enabled) "值守中" else "已休息",
+            skin = skin,
+            highlighted = enabled,
+        )
+    }
+}
+
+@Composable
+private fun SentinelHeroGlass(
+    enabled: Boolean,
+    state: me.rerere.rikkahub.data.heartbeat.SentinelState,
+    lastWakeText: String,
+    skin: HomeSkin,
+    hazeState: HazeState,
+    onToggle: (Boolean) -> Unit,
+    onTest: () -> Unit,
+) {
+    val today = state.recentWakes.count { SentinelStore.dayKey(it.atMs) == SentinelStore.dayKey(System.currentTimeMillis()) }
+    val last = state.recentWakes.lastOrNull()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .homeGlassPanel(shape = RoundedCornerShape(30.dp), skin = skin, hazeState = hazeState)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .homeGlassPill(
+                        shape = RoundedCornerShape(15.dp),
+                        skin = skin,
+                        hazeState = hazeState,
+                        active = enabled,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (enabled) HugeIcons.Notification01 else HugeIcons.NotificationOff01,
+                    contentDescription = null,
+                    tint = if (enabled) skin.gold else skin.textTertiary,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (enabled) "哨兵在值班" else "哨兵在休息",
+                    color = skin.textPrimary,
+                    fontSize = 19.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp,
+                )
+                Text(
+                    text = if (enabled) {
+                        "今天醒过 $today 次" + (last?.let { " · 最近 ${SentinelEngine.nowText(it.atMs)}" } ?: "")
+                    } else {
+                        "打开总开关，哨兵就会按规则叫醒先生"
+                    },
+                    color = skin.textTertiary,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.5.sp,
+                )
+            }
+            SentinelGlassSwitch(checked = enabled, onCheckedChange = onToggle, skin = skin)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(skin.hairline.copy(alpha = 0.55f)),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .homeGlassPill(
+                        shape = RoundedCornerShape(50),
+                        skin = skin,
+                        hazeState = hazeState,
+                        active = true,
+                    )
+                    .clickable(onClick = onTest)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = HugeIcons.Pulse01,
+                    contentDescription = null,
+                    tint = skin.gold,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "叫先生一次",
+                    color = skin.gold,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Text(
+                text = lastWakeText.ifBlank { "立刻试一次，看通知或对话" },
+                color = skin.textTertiary,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+private fun senseIcon(reason: String): ImageVector = when (reason) {
+    HeartbeatTriggers.UNLOCK -> HugeIcons.Touch01
+    HeartbeatTriggers.BATTERY -> HugeIcons.SmartPhone01
+    HeartbeatTriggers.CHARGE -> HugeIcons.Zap
+    HeartbeatTriggers.OPEN -> HugeIcons.SmartPhone01
+    HeartbeatTriggers.TOUCH -> HugeIcons.Touch01
+    HeartbeatTriggers.INGRESS -> HugeIcons.Message01
+    else -> HugeIcons.Pulse01
+}
+
+@Composable
+private fun SentinelPatrolGlassCard(
+    status: SentinelPatrol.PatrolStatusSnapshot,
+    now: Long,
+    skin: HomeSkin,
+    hazeState: HazeState,
+    onOpen: () -> Unit,
+) {
+    val patrol = status.config
+    val patrolState = status.state
+    val todayCount = patrolState.firedByDay[SentinelStore.dayKey(now)] ?: 0
+    SentinelGlassCard(skin = skin, hazeState = hazeState) {
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Pulse01,
+            title = "自主查岗",
+            subtitle = if (patrol.enabled) {
+                "看行为信号主动来看看；每 ${patrol.cooldownMinutes} 分钟最多一次，每天最多 ${patrol.maxPerDay} 次。点这里调整规则与开关。"
+            } else {
+                "现在关着，不会主动查岗；点这里可以打开和调整规则。"
+            },
+            onClick = onOpen,
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SentinelStatusPill(
+                        text = if (patrol.enabled) "已开启" else "已关闭",
+                        skin = skin,
+                        highlighted = patrol.enabled,
+                    )
+                    SentinelChevron(expanded = false, skin = skin)
+                }
+            },
+        )
+        SentinelGlassDivider(skin)
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Clock01,
+            title = "今日已查岗",
+            subtitle = buildString {
+                append("$todayCount / ${patrol.maxPerDay} 次 · ")
+                append(
+                    if (patrolState.lastFiredAtMs > 0L) {
+                        "最近查岗 ${SentinelEngine.nowText(patrolState.lastFiredAtMs)}"
+                    } else {
+                        "还没查过"
+                    },
+                )
+            },
+        )
+        SentinelGlassDivider(skin)
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Message01,
+            title = "最近观察",
+            subtitle = if (patrolState.lastObservationAtMs > 0L) {
+                val summary = patrolObservationText(patrolState.lastObservationSummary)
+                "${SentinelEngine.nowText(patrolState.lastObservationAtMs)} · $summary"
+            } else {
+                "还没有观察记录；到点后先看信号，再决定要不要来"
+            },
+        )
+        SentinelGlassDivider(skin)
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Zap,
+            title = "最近跳过",
+            subtitle = if (patrolState.lastSkipReason.isNotBlank()) {
+                val whenText = if (patrolState.lastSkipAtMs > 0L) {
+                    "${SentinelEngine.nowText(patrolState.lastSkipAtMs)} · "
+                } else {
+                    ""
+                }
+                whenText + patrolState.lastSkipReason
+            } else {
+                "没有跳过记录"
+            },
+        )
+        if (!status.masterEnabled) {
+            SentinelGlassDivider(skin)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "当前提醒",
+                    color = skin.gold,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "哨兵总开关现在关着；即使这里开着，自主查岗也不会行动。",
+                    color = skin.textTertiary,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.5.sp,
+                )
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun SentinelHero(
