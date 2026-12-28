@@ -1,0 +1,169 @@
+package me.rerere.rikkahub.data.whiff
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import me.rerere.ai.core.MessageRole
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.autoRecallQuery
+import me.rerere.rikkahub.data.archive.ArchiveEntry
+import me.rerere.rikkahub.data.archive.ArchiveHybridRanker
+import me.rerere.rikkahub.data.archive.ArchiveRrf
+import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
+import me.rerere.rikkahub.data.archive.ArchiveStore
+import me.rerere.rikkahub.data.archive.ChineseLexicon
+import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
+import me.rerere.rikkahub.data.homestead.MemoryWindowStore
+import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.privacy.PrivacyStore
+import me.rerere.rikkahub.data.repository.CloudMemory
+import me.rerere.rikkahub.data.repository.MemoryCloudClient
+
+/**
+ * 旧事浮现（whiff）：每一轮普通对话开始前，自己去往昔和云端记忆里把和此刻有关的旧事带回来。
+ *
+ * 与手动工具的区别：她不需要说“你还记得吗”，先生也不用手动调 archive_search / memory_search；
+ * 找回来的内容作为当轮动态上下文附在请求末尾，只给这一轮看，不写进对话记录、不污染提示词缓存。
+ */
+object WhiffRuntime {
+    private const val TAG = "WhiffRuntime"
+    private const val ARCHIVE_TIMEOUT_MS = 1_100L
+    private const val MEMORY_TIMEOUT_MS = 1_000L
+    private const val SEMANTIC_BUDGET_MS = 450L
+
+    /**
+     * 取回这一轮的 whiff 文本；没有命中、关闭、私密会话或本轮不是普通用户轮次时返回 null。
+     * 往昔检索和云端记忆检索互不依赖：任意一路失败只让这一路缺席，不拖垮正常聊天。
+     */
+    suspend fun recall(
+        context: Context,
+        settings: Settings,
+        assistant: Assistant,
+        conversation: Conversation,
+        autoRecallAllowed: Boolean,
+        alreadyInContext: String = "",
+    ): String? {
+        if (!autoRecallAllowed || !assistant.enableWhiff) return null
+        val current = autoRecallQuery(conversation) ?: return null
+
+        val privacy = try {
+            PrivacyStore.load(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "whiff skipped: privacy state unavailable", e)
+            return null
+        }
+        val currentSessionId = conversation.id.toString()
+        if (PrivacyStore.isPrivateChat(privacy, currentSessionId)) return null
+
+        val query = WhiffPlanner.buildQuery(current, recentTexts(conversation)) ?: return null
+        val cloudAllowed = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
+
+        // 两路各设上限：往昔最多 1.1s、云端记忆最多 1s；任一路慢/失败只让这一路缺席
+        return coroutineScope {
+            val archiveDeferred = async(Dispatchers.Default) {
+                try {
+                    withTimeoutOrNull(ARCHIVE_TIMEOUT_MS) {
+                        archiveRecall(context, currentSessionId, privacy.privateChatIds, query)
+                    } ?: emptyList()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "archive whiff failed", e)
+                    emptyList()
+                }
+            }
+            val memoryDeferred = async {
+                if (!cloudAllowed) {
+                    emptyList<CloudMemory>()
+                } else {
+                    try {
+                        withTimeoutOrNull(MEMORY_TIMEOUT_MS) {
+                            MemoryCloudClient.searchBrief(query, k = WhiffPlanner.MAX_MEMORIES * 2)
+                        } ?: emptyList()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "cloud memory whiff failed", e)
+                        emptyList()
+                    }
+                }
+            }
+            val archive = archiveDeferred.await()
+            val memories = memoryDeferred.await()
+            WhiffPlanner.formatBlock(archive, memories, alreadyInContext).ifBlank { null }
+        }
+    }
+
+    private suspend fun archiveRecall(
+        context: Context,
+        currentSessionId: String,
+        privateSessionIds: Set<String>,
+        query: String,
+    ): List<ArchiveEntry> {
+        val state = withContext(Dispatchers.IO) { ArchiveStore.load(context) }
+        val candidates = WhiffPlanner.archiveCandidates(
+            entries = state.entries,
+            currentSessionId = currentSessionId,
+            privateSessionIds = privateSessionIds,
+            now = System.currentTimeMillis(),
+        )
+        if (candidates.isEmpty()) return emptyList()
+
+        return withContext(Dispatchers.IO) {
+            ensureActive()
+            ChineseLexicon.ensureLoaded(context)
+            ensureActive()
+            val phraseIndex = ChineseLexicon.phraseIndex(ChineseLexicon.phraseCandidates(query))
+            val lexical = ArchiveRrf.lexicalSearch(
+                candidates,
+                query,
+                limit = WhiffPlanner.MAX_ARCHIVE_ENTRIES * 6,
+                phraseIndex = phraseIndex,
+            )
+            ensureActive()
+            // 语义一路只锦上添花：本地离线模型已经就绪时才试，不触发模型加载或远程请求；
+            // 最多让出 450ms，没赶上就只用词法结果，保证每轮说话不被检索拖住。
+            val semantic = if (ArchiveEmbeddingRuntime.state.value is ArchiveEmbeddingRuntime.State.Ready) {
+                withTimeoutOrNull(SEMANTIC_BUDGET_MS) {
+                    ArchiveSemanticSearch.searchLocal(context, candidates, query).outcome
+                }
+            } else {
+                null
+            }
+            val hybrid = ArchiveHybridRanker.rank(
+                lexical,
+                semantic = semantic,
+                limit = WhiffPlanner.MAX_ARCHIVE_ENTRIES * 2,
+            )
+            val picked = WhiffPlanner.pickArchive(hybrid.hits.map { it.entry })
+            val expanded = WhiffPlanner.expandWithReplies(picked, candidates)
+            // 让家园记忆窗亮一下：这几条往昔刚刚自己浮上来（只亮内存，不记账）
+            if (expanded.isNotEmpty()) MemoryWindowStore.litIds(expanded.map { it.id })
+            expanded
+        }
+    }
+
+    /** 最近几轮真实说过的话（按时间从旧到新），给“在吗/嗯/抱抱”这种短句补上下文。 */
+    private fun recentTexts(conversation: Conversation): List<String> {
+        val messages = conversation.currentMessages
+        if (messages.size <= 1) return emptyList()
+        return messages.dropLast(1).takeLast(8).mapNotNull { message ->
+            if (message.role != MessageRole.USER && message.role != MessageRole.ASSISTANT) return@mapNotNull null
+            if (message.isSynthetic || message.isNoticeOnly || message.isContextCheckpoint) return@mapNotNull null
+            if (message.getTools().isNotEmpty()) return@mapNotNull null
+            val text = message.parts
+                .filterIsInstance<UIMessagePart.Text>()
+                .joinToString("\n") { it.text }
+                .trim()
+            text.ifEmpty { null }
+        }
+    }
+}
