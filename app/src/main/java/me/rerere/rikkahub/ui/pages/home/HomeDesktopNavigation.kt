@@ -15,12 +15,14 @@ internal data class HomeDesktopActions(
     val openJinianri: () -> Unit,
     val openMemory: () -> Unit,
     val openAstro: () -> Unit,
+    val openApps: () -> Unit = {},
 )
 
 internal fun homeDesktopActions(
     nav: Navigator,
     context: Context,
     onOpenChat: () -> Unit,
+    onOpenApps: () -> Unit = {},
 ): HomeDesktopActions = HomeDesktopActions(
     openApp = { id -> navigateHomeDesktopApp(id, nav, context) },
     openChat = onOpenChat,
@@ -28,6 +30,7 @@ internal fun homeDesktopActions(
     openJinianri = { nav.navigate(Screen.Jinianri) },
     openMemory = { nav.navigate(Screen.MemoryCloud) },
     openAstro = { nav.navigate(Screen.Astro) },
+    openApps = onOpenApps,
 )
 
 /** 原来的 34 个桌面入口的跳转表，只是从 HomePage 里搬了出来，映射保持不变。 */
