@@ -133,8 +133,8 @@ fun HomePage() {
     val context = LocalContext.current
     val settings by rememberUserSettingsState()
     val assistant = settings.getCurrentAssistant()
-    val stored = remember { HomeLayoutStore.load(context) }
-    var layout by remember { mutableStateOf(sanitizeDesktopLayout(stored ?: defaultDesktopLayout())) }
+    val stored = remember { HomeLayoutStore.loadWithAppsWidget(context) }
+    var layout by remember { mutableStateOf(stored) }
     val followedDark = LocalDarkMode.current
     val dark = when (layout.themeMode) {
         HOME_THEME_LIGHT -> false
@@ -149,6 +149,7 @@ fun HomePage() {
     val activity = LocalActivity.current
     val view = LocalView.current
     var editing by remember { mutableStateOf(false) }
+    var appsExpanded by remember { mutableStateOf(false) }
     val edgeFlow = rememberInfiniteTransition(label = "home_glass_edge").animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -228,15 +229,18 @@ fun HomePage() {
     LaunchedEffect(drawerOpen, drawerState.isClosed, drawerState.isAnimationRunning) {
         drawerContentMounted = drawerOpen || !drawerState.isClosed || drawerState.isAnimationRunning
     }
-    BackHandler(enabled = drawerOpen) {
+    BackHandler(enabled = appsExpanded) {
+        appsExpanded = false
+    }
+    BackHandler(enabled = drawerOpen && !appsExpanded) {
         scope.launch { drawerState.close() }
     }
     // 编辑布置时先退出编辑态
-    BackHandler(enabled = editing && !drawerOpen) {
+    BackHandler(enabled = editing && !drawerOpen && !appsExpanded) {
         editing = false
     }
     // 抽屉和编辑态都关闭时，主页按返回直接退出 App（主页是顶层页面）
-    BackHandler(enabled = !drawerOpen && !editing) {
+    BackHandler(enabled = !drawerOpen && !editing && !appsExpanded) {
         activity?.finish()
     }
 
@@ -244,6 +248,7 @@ fun HomePage() {
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // 底部「主页」：收起编辑面板并回到顶部；正常点得到它时抽屉是关着的，这里仍防御性关一下
     val goHomeTop: () -> Unit = {
+        appsExpanded = false
         editing = false
         scope.launch {
             if (!drawerState.isClosed) drawerState.close()
@@ -253,6 +258,7 @@ fun HomePage() {
     // 底部「对话」与左滑进对话共用：沿用「对话」小组件的语义，优先回最近一次会话，没有才新开；
     // 编辑态下点「对话」离开前先收起编辑面板，免得回来时还停在布置模式
     val openChat: () -> Unit = {
+        appsExpanded = false
         editing = false
         val chatId = GamePrefs.lastConversationId(context)
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
@@ -264,6 +270,7 @@ fun HomePage() {
         nav = nav,
         context = context,
         onOpenChat = openChat,
+        onOpenApps = { appsExpanded = true },
     )
 
     CompositionLocalProvider(
@@ -394,6 +401,19 @@ fun HomePage() {
                     onHomeClick = goHomeTop,
                     onChatClick = openChat,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                )
+
+                // 点桌面上的「应用」或全局「应用」小组件：从底部展开全部功能，点背景或返回键收起
+                HomeAppsOverlay(
+                    visible = appsExpanded,
+                    skin = skin,
+                    hazeState = hazeState,
+                    onDismiss = { appsExpanded = false },
+                    onOpen = { id ->
+                        appsExpanded = false
+                        actions.openApp(id)
+                    },
+                    modifier = Modifier.fillMaxSize(),
                 )
 
             }
