@@ -50,7 +50,7 @@ import java.time.ZoneId
  * 到点先生只回原对话轻轻问一次，最多 3 次。默认关闭，手动试一次不受限制。
  */
 @Composable
-fun FollowUpCard(skin: HomeSkin, hazeState: HazeState) {
+internal fun FollowUpCard(skin: HomeSkin, hazeState: HazeState) {
     val context = LocalContext.current
     var state by remember { mutableStateOf(FollowUpStore.load(context)) }
     var confirmItem by remember { mutableStateOf<FollowUpItem?>(null) }
