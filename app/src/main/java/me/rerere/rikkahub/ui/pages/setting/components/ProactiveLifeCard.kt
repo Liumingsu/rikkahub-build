@@ -27,7 +27,7 @@ import me.rerere.rikkahub.ui.pages.home.HomeSkin
  * 外观与首页共用同一份液态玻璃皮肤，业务逻辑仍全部走原来的 Store / Scheduler。
  */
 @Composable
-fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState) {
+internal fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState) {
     val context = LocalContext.current
     var status by remember { mutableStateOf(ProactiveLifeStore.status(context)) }
 
