@@ -64,6 +64,7 @@ import me.rerere.rikkahub.data.memory.MemoryInjectionRuntime
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.usage.TurnReceiptRecorder
 import me.rerere.rikkahub.data.voice.VoiceModeRuntime
+import me.rerere.rikkahub.data.whiff.WhiffRuntime
 import java.security.MessageDigest
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -97,6 +98,8 @@ class ChatTurnContext(
     val archiveHandoff: List<UIMessage> = emptyList(),
     /** 本轮本机长期记忆注入块；自动回忆开关关闭/非正常用户轮次/无命中时为 null */
     val localMemoryBlock: String? = null,
+    /** 本轮旧事浮现（whiff）块；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
+    val whiffBlock: String? = null,
 )
 
 /** 把会话变成发给模型的请求：系统提示词、上下文裁剪、输入输出转换都在这里 */
@@ -269,6 +272,34 @@ class ChatRequestFactory(
         } else {
             emptyList()
         }
+        // 本轮请求里已经带上的云端记忆/往昔交接，不再让 whiff 重复说一遍
+        val alreadyInContext = buildString {
+            cloudMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+            localMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+            archiveHandoff.forEach { message ->
+                message.parts.filterIsInstance<UIMessagePart.Text>().forEach { part ->
+                    append(part.text).append('\n')
+                }
+            }
+        }
+        // 旧事浮现（whiff）：每轮自动把往昔对话和云端记忆里相关的旧事带回请求；失败静默跳过
+        val whiffBlock: String? = if (assistant.enableWhiff) {
+            try {
+                WhiffRuntime.recall(
+                    context = context,
+                    settings = settings,
+                    assistant = assistant,
+                    conversation = conversation,
+                    autoRecallAllowed = autoRecallAllowed,
+                    alreadyInContext = alreadyInContext,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "whiff recall failed", e)
+                null
+            }
+        } else null
         return ChatTurnContext(
             settings = settings,
             assistant = assistant,
@@ -281,6 +312,7 @@ class ChatRequestFactory(
             cloudMemoryBlock = cloudMemoryBlock,
             archiveHandoff = archiveHandoff,
             localMemoryBlock = localMemoryBlock,
+            whiffBlock = whiffBlock,
         )
     }
 
@@ -459,6 +491,9 @@ class ChatRequestFactory(
             }
             turn.localMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
                 add(ChatContextSection("本机历史资料", block))
+            }
+            turn.whiffBlock?.takeIf { it.isNotBlank() }?.let { block ->
+                add(ChatContextSection("旧事浮现（whiff）", block))
             }
             VoiceModeRuntime.promptFor(turn.conversationId)?.takeIf { it.isNotBlank() }?.let { prompt ->
                 add(ChatContextSection("语音模式提示", prompt))
@@ -819,6 +854,7 @@ internal fun autoRecallQuery(conversation: Conversation): String? {
     val message = node.messages.getOrNull(node.selectIndex) ?: return null
     if (message.role != MessageRole.USER) return null
     if (message.isContextCheckpoint || message.isNoticeOnly) return null
+    if (message.isSynthetic) return null
     if (message.getTools().isNotEmpty()) return null
     val text = message.parts
         .filterIsInstance<UIMessagePart.Text>()
