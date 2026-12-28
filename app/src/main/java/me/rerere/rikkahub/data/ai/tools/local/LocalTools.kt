@@ -2,6 +2,8 @@ package me.rerere.rikkahub.data.ai.tools.local
 
 import me.rerere.rikkahub.data.schedule.buildFutureInstructionTools
 import me.rerere.rikkahub.data.moments.buildMomentsTools
+import me.rerere.rikkahub.data.followup.FollowUpStore
+import me.rerere.rikkahub.data.followup.buildFollowUpTools
 import android.content.Context
 import me.rerere.ai.core.Tool
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -173,6 +175,10 @@ class LocalTools(
         // 待办和提醒
         tools.addAll(buildTodoTools(context))
         tools.addAll(buildFutureInstructionTools(context))
+        // 主动跟进：她打开开关后才把待续清单工具交给先生
+        if (FollowUpStore.isEnabled(context) && conversationId != null) {
+            tools.addAll(buildFollowUpTools(context, conversationId.toString()))
+        }
         // 主动通知（notify_user）：默认关闭，助手本地工具里开启后才注册；每次调用仍走原生 needsApproval 审批。
         if (options.contains(LocalToolOption.NotifyUser)) {
             tools.addAll(
