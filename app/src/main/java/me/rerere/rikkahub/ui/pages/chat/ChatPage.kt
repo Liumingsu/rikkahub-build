@@ -76,6 +76,9 @@ import me.rerere.rikkahub.data.voice.VoiceCallRuntime
 import me.rerere.rikkahub.service.BackgroundShellStatus
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.SessionActivity
+import me.rerere.rikkahub.data.followup.FollowUpPlanner
+import me.rerere.rikkahub.data.followup.FollowUpScheduler
+import me.rerere.rikkahub.data.followup.FollowUpStore
 import me.rerere.rikkahub.ui.components.ai.BackgroundTasksSheet
 import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.ChatInput
@@ -914,6 +917,33 @@ private fun ChatPageContent(
                     vm.handleToolAnswer(toolCallId, answer)
                 },
                 onQuoteMessage = { node -> applyQuote(listOf(node)) },
+                onFollowUpMessage = { node ->
+                    val raw = node.currentMessage.toText().trim()
+                    if (!FollowUpStore.isEnabled(pageContext)) {
+                        toaster.show("主动跟进还关着，先去设置里打开「主动跟进」", type = ToastType.Warning)
+                    } else if (raw.isBlank()) {
+                        toaster.show("这条消息没有可跟进的文字", type = ToastType.Warning)
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val dueAt = FollowUpPlanner.defaultDueAt(now)
+                        val title = FollowUpPlanner.normalizeTitle("", raw)
+                        val added = FollowUpStore.add(
+                            context = pageContext,
+                            question = "问问她「$title」这件事后来怎么样了",
+                            quote = raw,
+                            title = title,
+                            conversationId = conversation.id.toString(),
+                            dueAt = dueAt,
+                            now = now,
+                        )
+                        if (added == null) {
+                            toaster.show("待续清单满了，先处理掉一些吧", type = ToastType.Warning)
+                        } else {
+                            FollowUpScheduler.reschedule(pageContext)
+                            toaster.show("放进待续清单了，明天 10:00 左右他会回来问", type = ToastType.Success)
+                        }
+                    }
+                },
                 onQuoteMessages = { nodes -> applyQuote(nodes) },
                 onQuoteEntryClick = { entry -> handleQuoteEntryClick(entry) },
                 onToggleFavorite = { node ->
