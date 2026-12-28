@@ -15,6 +15,7 @@ import me.rerere.hugeicons.stroke.Earth
 import me.rerere.hugeicons.stroke.Eye
 import me.rerere.hugeicons.stroke.FileAudio
 import me.rerere.hugeicons.stroke.FingerPrint
+import me.rerere.hugeicons.stroke.GridView
 import me.rerere.hugeicons.stroke.Home01
 import me.rerere.hugeicons.stroke.Image01
 import me.rerere.hugeicons.stroke.Image02
@@ -63,11 +64,14 @@ private val HomeTones = listOf(
 /** 新用户的默认桌面：仍是原来的六个应用，不额外占格子；小组件由用户在「布置小桌」里添加。 */
 val DEFAULT_DESKTOP_APPS = listOf("chat", "homestead", "lorebooks", "memory", "games", "setting")
 
+/** 「应用」桌面小组件的固定 id：点开是覆盖在首页上的全部功能面板。 */
+const val WIDGET_APPS_ID = "w_apps"
+
 /** 应用分类（选择器里的分组顺序）。 */
 val HOME_APP_CATEGORIES = listOf("陪伴", "记忆", "生活", "工具")
 
 /** 小组件分类（选择器里的分组顺序）。 */
-val HOME_WIDGET_CATEGORIES = listOf("此刻", "日常", "记忆", "星盘", "陪伴")
+val HOME_WIDGET_CATEGORIES = listOf("此刻", "日常", "记忆", "星盘", "陪伴", "工具")
 
 /** 一个可添加到桌面的 Elowen 应用入口（1×1 图标卡）。 */
 data class HomeAppDef(
@@ -256,6 +260,15 @@ val HOME_DESKTOP_WIDGETS: List<HomeWidgetDef> = listOf(
         tint = HomeTones[5],
         category = "记忆",
         specs = listOf(WidgetSpan(2, 2), WidgetSpan(4, 2)),
+    ),
+    HomeWidgetDef(
+        id = WIDGET_APPS_ID,
+        title = "应用",
+        hint = "点开看看 Elowen 里的全部功能",
+        icon = HugeIcons.GridView,
+        tint = HomeTones[6],
+        category = "工具",
+        specs = listOf(WidgetSpan(1, 1)),
     ),
 )
 
