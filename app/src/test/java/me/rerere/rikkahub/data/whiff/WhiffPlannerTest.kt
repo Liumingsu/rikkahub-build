@@ -142,7 +142,6 @@ class WhiffPlannerTest {
     @Test
     fun `block contains both old voices and memories`() {
         val archive = listOf(
-            entry("u1", kind = "user", text = "你还记得那年海边吗"),
             entry(
                 "a1",
                 kind = "assistant",
@@ -156,7 +155,7 @@ class WhiffPlannerTest {
         )
         val block = WhiffPlanner.formatBlock(archive, memories)
         assertTrue(block.contains("旧事（whiff）"))
-        assertTrue(block.contains("她当时说：“你还记得那年海边吗”"))
+        assertTrue(block.contains("她那时说：“你还记得那年海边吗”"))
         assertTrue(block.contains("你当时说：“记得，风很大，你把围巾分了我一半。”"))
         assertTrue(block.contains("你记得的事"))
         assertTrue(block.contains("【生活习惯】她最喜欢在晚饭后散步。"))
@@ -209,6 +208,61 @@ class WhiffPlannerTest {
     }
 
     @Test
+    fun `a cooling immediate reply is left out instead of substituted`() {
+        val picked = listOf(entry("u1", kind = "user", text = "你还记得那年海边吗", at = 1_000L))
+        val candidates = picked + listOf(
+            entry("a1", kind = "assistant", text = "记得，风很大。", at = 1_010L),
+            entry("a2", kind = "assistant", text = "更晚的回复", at = 2_000L),
+        )
+        val cooling = setOf(WhiffPlanner.archiveCooldownKey(candidates[1]))
+        val expanded = WhiffPlanner.expandWithReplies(picked, candidates, cooling)
+        assertEquals(listOf("u1"), expanded.map { it.id })
+    }
+
+    @Test
+    fun `an immediate reply already printed earlier is not substituted either`() {
+        val a1 = entry("a1", kind = "assistant", text = "记得，风很大。", at = 1_010L)
+        val u1 = entry("u1", kind = "user", text = "你还记得那年海边吗", at = 1_000L)
+        val a2 = entry("a2", kind = "assistant", text = "更晚的回复", at = 2_000L)
+        val expanded = WhiffPlanner.expandWithReplies(listOf(a1, u1), listOf(u1, a1, a2))
+        assertEquals(listOf("a1", "u1"), expanded.map { it.id })
+    }
+
+    @Test
+    fun `a cooling old line is not repeated by a reply quote`() {
+        val quote = "那年海边说的话很长很长"
+        val archive = listOf(
+            entry(
+                "a1",
+                kind = "assistant",
+                text = "记得，风很大，你把围巾分了我一半。",
+                quote = quote,
+            ),
+        )
+        val cooling = setOf(WhiffPlanner.archiveTextCooldownKey(quote))
+        val formatted = WhiffPlanner.formatBlockWithKeys(archive, emptyList(), coolingKeys = cooling)
+        assertTrue(formatted.text.contains("你当时说：“记得，风很大，你把围巾分了我一半。”"))
+        assertFalse(formatted.text.contains("她那时说"))
+        assertFalse(formatted.usedKeys.contains(WhiffPlanner.archiveTextCooldownKey(quote)))
+    }
+
+    @Test
+    fun `an old line is not printed twice as an entry and a reply quote`() {
+        val archive = listOf(
+            entry("u1", kind = "user", text = "你还记得那年海边吗"),
+            entry(
+                "a1",
+                kind = "assistant",
+                text = "记得，风很大，你把围巾分了我一半。",
+                quote = "你还记得那年海边吗",
+            ),
+        )
+        val block = WhiffPlanner.formatBlock(archive, emptyList())
+        assertEquals(1, Regex("你还记得那年海边吗").findAll(block).count())
+        assertTrue(block.contains("你当时说：“记得，风很大，你把围巾分了我一半。”"))
+    }
+
+    @Test
     fun `replies far outside the window or from another session are not attached`() {
         val picked = listOf(entry("u1", kind = "user", text = "那天后来呢", at = 1_000L))
         val candidates = picked + listOf(
@@ -217,5 +271,56 @@ class WhiffPlannerTest {
         )
         val expanded = WhiffPlanner.expandWithReplies(picked, candidates)
         assertEquals(listOf("u1"), expanded.map { it.id })
+    }
+
+    @Test
+    fun `cooling archive entries and memories are skipped`() {
+        val now = 2_000_000_000_000L
+        val entries = listOf(
+            entry("u1", text = "你还记得那年海边的风吗"),
+            entry("u2", text = "那天后来下了很久的雨"),
+        )
+        val archiveCooling = setOf(WhiffPlanner.archiveCooldownKey(entries[0]))
+        val remaining = WhiffPlanner.archiveCandidates(
+            entries = entries,
+            currentSessionId = "current-session",
+            privateSessionIds = emptySet(),
+            now = now,
+            coolingKeys = archiveCooling,
+        )
+        assertEquals(listOf("u2"), remaining.map { it.id })
+
+        val memories = listOf(
+            memory("m1", "她最喜欢在晚饭后散步。"),
+            memory("m2", "她怕冷，冬天手脚总是冰凉。"),
+        )
+        val memoryCooling = setOf(WhiffPlanner.memoryCooldownKey(memories[0]))
+        assertEquals(
+            listOf("m2"),
+            WhiffPlanner.filterCoolingMemories(memories, memoryCooling).map { it.id },
+        )
+    }
+
+    @Test
+    fun `formatted block reports only keys actually written`() {
+        val archive = listOf(entry("u1", kind = "user", text = "你还记得那年海边的风吗"))
+        val memories = listOf(
+            memory("m1", "她最喜欢在晚饭后散步。"),
+            memory("m2", "她怕冷，冬天手脚总是冰凉。"),
+        )
+        val formatted = WhiffPlanner.formatBlockWithKeys(
+            archive = archive,
+            memories = memories,
+            alreadyInContext = "你还记得那年海边的风吗",
+        )
+        assertFalse(formatted.text.contains("往昔说过的话"))
+        assertTrue(formatted.text.contains("她怕冷，冬天手脚总是冰凉。"))
+        assertEquals(
+            setOf(
+                WhiffPlanner.memoryCooldownKey(memories[0]),
+                WhiffPlanner.memoryCooldownKey(memories[1]),
+            ),
+            formatted.usedKeys,
+        )
     }
 }
