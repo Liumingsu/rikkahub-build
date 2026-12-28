@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.repository
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,7 +21,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /*
  * 云端记忆服务客户端（Elowen 小手机记忆库）。
@@ -98,6 +105,13 @@ object MemoryCloudClient {
         .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
+    // 旧事浮现（whiff）每轮都在发请求前跑一遍，用更短的超时；慢或断网就只让这一路缺席
+    private val whiffClient = OkHttpClient.Builder()
+        .connectTimeout(600, TimeUnit.MILLISECONDS)
+        .readTimeout(950, TimeUnit.MILLISECONDS)
+        .callTimeout(1_000, TimeUnit.MILLISECONDS)
+        .build()
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private fun baseUrl(): String {
@@ -165,6 +179,27 @@ object MemoryCloudClient {
             items = items,
             total = body["total"]?.asInt() ?: items.size,
         )
+    }
+
+    /**
+     * 旧事浮现（whiff）专用的小批量检索：走较短超时的独立 client，避免每轮被挂太久。
+     * 查询为空或云端记忆未配置时返回空列表；网络/超时错误交给调用方按“这轮没浮起来”处理。
+     */
+    suspend fun searchBrief(q: String, k: Int = 6): List<CloudMemory> = withContext(Dispatchers.IO) {
+        val query = q.trim()
+        if (query.isEmpty() || !isConfigured()) return@withContext emptyList<CloudMemory>()
+        val base = baseUrl()
+        val url = (base + "/rest/search")
+            .toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.apply {
+                addQueryParameter("q", query)
+                addQueryParameter("k", k.coerceIn(1, 12).toString())
+            }
+            ?.build()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
+        val body = getJsonAwaitCancellable(url.toString(), whiffClient)
+        parseCloudMemories(body["items"])
     }
 
     /** 把 /rest/search 的 items 数组解析成 [CloudMemory]；逐字段容错规则与原来一致。 */
@@ -447,6 +482,39 @@ object MemoryCloudClient {
         return executeJson(request, httpClient)
     }
 
+    /** 挂起、可取消的 GET：超时取消时真正 cancel 掉 OkHttp 请求，不让每轮说话等满读超时。 */
+    private suspend fun getJsonAwaitCancellable(url: String, httpClient: OkHttpClient): JsonObject {
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer ${token()}")
+            .header("Accept", "application/json")
+            .build()
+        val response = suspendCancellableCoroutine<Response> { continuation ->
+            val call = httpClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (continuation.isActive) continuation.resume(response) else response.close()
+                }
+            })
+        }
+        response.use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw IllegalStateException(httpErrorText(res.code, text))
+            val root = json.parseToJsonElement(text) as? JsonObject
+                ?: throw IllegalStateException("云端返回格式不对")
+            if (root["error"] != null && root["error"] !is JsonNull) {
+                throw IllegalStateException("云端说：${root["error"].textOrNull() ?: "未知错误"}")
+            }
+            return root
+        }
+    }
+
     private fun postJson(url: String, payload: JsonObject): JsonObject {
         val request = Request.Builder()
             .url(url)
@@ -460,25 +528,7 @@ object MemoryCloudClient {
     private fun executeJson(request: Request, httpClient: OkHttpClient): JsonObject {
         httpClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                // 非 2xx 优先读服务端返回的 JSON error 字段，把真实原因带给用户；
-                // 401/403 仍按口令问题提示，404 没有 error 时才说接口不存在。
-                val serverError = parseErrorFromBody(text)
-                val message = when (response.code) {
-                    401, 403 -> "口令无效或已过期（HTTP ${response.code}）"
-                    404 -> if (serverError != null) {
-                        "云端说：$serverError"
-                    } else {
-                        "云端没有这个接口（HTTP 404）"
-                    }
-                    else -> if (serverError != null) {
-                        "云端说：$serverError（HTTP ${response.code}）"
-                    } else {
-                        "云端返回 HTTP ${response.code}"
-                    }
-                }
-                throw IllegalStateException(message)
-            }
+            if (!response.isSuccessful) throw IllegalStateException(httpErrorText(response.code, text))
             val root = json.parseToJsonElement(text) as? JsonObject
                 ?: throw IllegalStateException("云端返回格式不对")
             if (root["error"] != null && root["error"] !is JsonNull) {
@@ -493,6 +543,20 @@ object MemoryCloudClient {
         val root = json.parseToJsonElement(text) as? JsonObject
         root?.get("error")?.textOrNull()?.trim()?.takeIf { it.isNotEmpty() }
     }.getOrNull()
+
+    /** 非 2xx 优先读服务端返回的 JSON error 字段，把真实原因带给用户；401/403 仍按口令问题提示。 */
+    private fun httpErrorText(code: Int, body: String): String {
+        val serverError = parseErrorFromBody(body)
+        return when (code) {
+            401, 403 -> "口令无效或已过期（HTTP $code）"
+            404 -> if (serverError != null) "云端说：$serverError" else "云端没有这个接口（HTTP 404）"
+            else -> if (serverError != null) {
+                "云端说：$serverError（HTTP $code）"
+            } else {
+                "云端返回 HTTP $code"
+            }
+        }
+    }
 }
 
 private fun JsonObject.text(key: String): String? = this[key]?.textOrNull()
