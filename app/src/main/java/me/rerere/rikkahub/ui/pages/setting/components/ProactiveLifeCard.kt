@@ -1,8 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting.components
 
 import android.widget.Toast
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,24 +10,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.chrisbanes.haze.HazeState
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Clock01
 import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.data.proactive.ProactiveLifePlanner
 import me.rerere.rikkahub.data.proactive.ProactiveLifeScheduler
 import me.rerere.rikkahub.data.proactive.ProactiveLifeStore
-import me.rerere.rikkahub.ui.components.ui.CardGroup
-import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
-import me.rerere.rikkahub.ui.components.ui.CardGroupValue
-import me.rerere.rikkahub.ui.components.ui.switchItem
+import me.rerere.rikkahub.ui.pages.home.HomeSkin
 
 /**
- * 哨兵页的「主动生活」卡片：给先生一小段自己的时间，可以写日记、写信，或在她日记下留一句话。
+ * 哨兵页的「主动生活」：给先生一小段自己的时间，可以写日记、写信，或在她日记下留一句话。
  *
  * 默认关闭；手动「现在试一次」不受开关、时间窗和每日一次限制，也不会改自动记录。
+ * 外观与首页共用同一份液态玻璃皮肤，业务逻辑仍全部走原来的 Store / Scheduler。
  */
 @Composable
-fun ProactiveLifeCard() {
+fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState) {
     val context = LocalContext.current
     var status by remember { mutableStateOf(ProactiveLifeStore.status(context)) }
 
@@ -63,34 +61,43 @@ fun ProactiveLifeCard() {
         else -> "已开启"
     }
 
-    CardGroup(title = { Text("主动生活") }) {
-        switchItem(
-            checked = status.enabled,
-            onCheckedChange = { checked ->
-                ProactiveLifeScheduler.setEnabled(context, checked)
-                refresh()
-            },
-            leadingContent = {
-                CardGroupIcon(
-                    icon = HugeIcons.Sparkles,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            },
-            headlineContent = { Text("给他自己的时间") },
-            supportingContent = {
-                Text(
-                    "每天最多一次，在 09:00–22:00 里随机醒来；可以写日记、写信，或在你日记下留一句话；" +
-                        "没话说也可以不做。需要先生已开启花园工具。默认关闭。"
+    SentinelGlassCard(skin = skin, hazeState = hazeState) {
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Sparkles,
+            title = "主动生活",
+            subtitle = "每天最多一次，在 09:00–22:00 里随机醒来；可以写日记、写信，或在你日记下留一句话；没话说也可以不做。需要先生已开启花园工具。默认关闭。",
+            trailingContent = {
+                SentinelGlassSwitch(
+                    checked = status.enabled,
+                    onCheckedChange = { checked ->
+                        ProactiveLifeScheduler.setEnabled(context, checked)
+                        refresh()
+                    },
+                    skin = skin,
                 )
             },
         )
-        item(
-            headlineContent = { Text("状态") },
-            supportingContent = { Text(statusText) },
-            trailingContent = { CardGroupValue(text = statusBadge) },
+        SentinelGlassDivider(skin)
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Clock01,
+            title = "状态",
+            subtitle = statusText,
+            trailingContent = {
+                SentinelStatusPill(
+                    text = statusBadge,
+                    skin = skin,
+                    highlighted = status.enabled,
+                )
+            },
         )
-        item(
+        SentinelGlassDivider(skin)
+        SentinelGlassRow(
+            skin = skin,
+            icon = HugeIcons.Zap,
+            title = "现在试一次",
+            subtitle = "不用等定时，立刻给先生一次自己的时间；开关关着也能试，稍后看看花园或对话。手动试一次不会改动自动的每日记录和下一次时间。",
             onClick = {
                 val started = ProactiveLifeScheduler.triggerNow(context)
                 Toast.makeText(
@@ -104,19 +111,8 @@ fun ProactiveLifeCard() {
                 ).show()
                 refresh()
             },
-            leadingContent = {
-                CardGroupIcon(
-                    icon = HugeIcons.Zap,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            },
-            headlineContent = { Text("现在试一次") },
-            supportingContent = {
-                Text(
-                    "不用等定时，立刻给先生一次自己的时间；开关关着也能试，稍后看看花园或对话。" +
-                        "手动试一次不会改动自动的每日记录和下一次时间。"
-                )
+            trailingContent = {
+                SentinelStatusPill(text = "试一下", skin = skin, highlighted = true)
             },
         )
     }
