@@ -159,7 +159,9 @@ onSuccess
 
 - **往昔**：从 `ArchiveStore` 取已导入的旧对话，排除当前会话、私密会话、引文来自私密会话的条目、已归档条目和工具/思考记录；用 `ArchiveRrf` 做词法召回，本地离线语义模型已就绪时再补一路本地语义，最后由 `ArchiveHybridRanker` 与 `WhiffPlanner` 挑选、按同段对话补充紧跟的助手回复。往昔一路最多 1.1 秒，超时只用已有结果或跳过。
 - **云端记忆**：在 `settings.cloudMemoryEnabled` 开启且 `MemoryCloudClient.isConfigured()` 时，用 `/rest/search` 取相关记忆；独立 `whiffClient` 限时 1 秒，可随协程取消。
-- **合流**：`WhiffPlanner.formatBlock` 把旧对话与记忆拼成一段短提示，并去掉本轮请求里已有的云端记忆、本机记忆、往昔交接内容；结果作为 `ChatTurnContext.whiffBlock`，由 `buildStep` 放进当轮动态上下文的 `ChatContextSection("旧事浮现（whiff）")`，附在最后一条真实 user 后面，只随请求快照存在，不写回会话。
+- **本机记忆**：沿用 `LocalMemoryInjection` 的同轮独立注入（需本机记忆自己的开关开启）；whiff 不重复取，只把已经在本轮上下文里的内容排除，避免同一件事说两遍。
+- **合流**：`WhiffPlanner.formatBlockWithKeys` 把旧对话与云端记忆拼成一段短提示，并去掉本轮请求里已有的云端记忆、本机记忆、往昔交接内容；结果作为 `ChatTurnContext.whiffBlock`，由 `buildStep` 放进当轮动态上下文的 `ChatContextSection("旧事浮现（whiff）")`，附在最后一条真实 user 后面，只随请求快照存在，不写回会话。
+- **冷却去重**：`WhiffCooldownStore` 按会话在应用私有 Preferences 里记 6 小时冷却，只存 key 和时间（往昔用条目 id、正文短哈希，引文实际显示时也记正文短哈希；云端记忆用正文短哈希），不存原文，每会话最多 600 条，会话删除时一并清理。只有真正写进 whiff 正文的条目才记冷却；6 小时内同一段旧对话或同一条记忆不在这个会话里反复浮出。补“下一条回复”时从冷却过滤前的候选里找真正的紧邻回复，若它在冷却（或本轮已排在前面显示过）就宁可这次不补，不顺延到更晚的回复。冷却在构造当轮请求时写入，之后即使网络失败也按“本轮已浮现”计。读写失败只跳过冷却，不影响召回或聊天。
 - **不触发**：私密当前会话、工具续轮、助手重生成、压缩检查点、仅通知消息和合成用户消息都不会自动召回；任一路失败静默跳过，不拖垮正常聊天。助手的“旧事浮现（whiff）”卡片在 `AssistantBasicPage` 里可随时关闭。
 
 ### 工具审批状态机
