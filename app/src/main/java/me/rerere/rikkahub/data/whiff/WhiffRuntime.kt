@@ -32,6 +32,7 @@ import me.rerere.rikkahub.data.repository.MemoryCloudClient
  *
  * 与手动工具的区别：她不需要说“你还记得吗”，先生也不用手动调 archive_search / memory_search；
  * 找回来的内容作为当轮动态上下文附在请求末尾，只给这一轮看，不写进对话记录、不污染提示词缓存。
+ * 同一段旧对话或同一条记忆浮现过以后，在 6 小时内不会在这个会话里反复浮现。
  */
 object WhiffRuntime {
     private const val TAG = "WhiffRuntime"
@@ -65,13 +66,14 @@ object WhiffRuntime {
 
         val query = WhiffPlanner.buildQuery(current, recentTexts(conversation)) ?: return null
         val cloudAllowed = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
+        val coolingKeys = WhiffCooldownStore.recentKeys(context, currentSessionId)
 
         // 两路各设上限：往昔最多 1.1s、云端记忆最多 1s；任一路慢/失败只让这一路缺席
         return coroutineScope {
             val archiveDeferred = async(Dispatchers.Default) {
                 try {
                     withTimeoutOrNull(ARCHIVE_TIMEOUT_MS) {
-                        archiveRecall(context, currentSessionId, privacy.privateChatIds, query)
+                        archiveRecall(context, currentSessionId, privacy.privateChatIds, query, coolingKeys)
                     } ?: emptyList()
                 } catch (e: CancellationException) {
                     throw e
@@ -86,7 +88,8 @@ object WhiffRuntime {
                 } else {
                     try {
                         withTimeoutOrNull(MEMORY_TIMEOUT_MS) {
-                            MemoryCloudClient.searchBrief(query, k = WhiffPlanner.MAX_MEMORIES * 2)
+                            // 先多取一些，再按冷却过滤，避免前几名刚好都在冷却里而整路空掉
+                            MemoryCloudClient.searchBrief(query, k = WhiffPlanner.MAX_MEMORIES * 4)
                         } ?: emptyList()
                     } catch (e: CancellationException) {
                         throw e
@@ -97,8 +100,19 @@ object WhiffRuntime {
                 }
             }
             val archive = archiveDeferred.await()
-            val memories = memoryDeferred.await()
-            WhiffPlanner.formatBlock(archive, memories, alreadyInContext).ifBlank { null }
+            val memories = WhiffPlanner.filterCoolingMemories(memoryDeferred.await(), coolingKeys)
+            val formatted = WhiffPlanner.formatBlockWithKeys(
+                archive = archive,
+                memories = memories,
+                alreadyInContext = alreadyInContext,
+                coolingKeys = coolingKeys,
+            )
+            if (formatted.text.isBlank()) {
+                null
+            } else {
+                WhiffCooldownStore.remember(context, currentSessionId, formatted.usedKeys)
+                formatted.text
+            }
         }
     }
 
@@ -107,14 +121,16 @@ object WhiffRuntime {
         currentSessionId: String,
         privateSessionIds: Set<String>,
         query: String,
+        coolingKeys: Set<String>,
     ): List<ArchiveEntry> {
         val state = withContext(Dispatchers.IO) { ArchiveStore.load(context) }
-        val candidates = WhiffPlanner.archiveCandidates(
+        val allCandidates = WhiffPlanner.archiveCandidates(
             entries = state.entries,
             currentSessionId = currentSessionId,
             privateSessionIds = privateSessionIds,
             now = System.currentTimeMillis(),
         )
+        val candidates = WhiffPlanner.filterCoolingArchive(allCandidates, coolingKeys)
         if (candidates.isEmpty()) return emptyList()
 
         return withContext(Dispatchers.IO) {
@@ -144,7 +160,9 @@ object WhiffRuntime {
                 limit = WhiffPlanner.MAX_ARCHIVE_ENTRIES * 2,
             )
             val picked = WhiffPlanner.pickArchive(hybrid.hits.map { it.entry })
-            val expanded = WhiffPlanner.expandWithReplies(picked, candidates)
+            // 下一条回复从“未按冷却过滤”的全量候选里找：若紧邻回复 A1 还在冷却，就宁可不补，
+            // 不能因为 A1 被滤掉而把更晚的 A2 接在她的那句话后面。
+            val expanded = WhiffPlanner.expandWithReplies(picked, allCandidates, coolingKeys)
             // 让家园记忆窗亮一下：这几条往昔刚刚自己浮上来（只亮内存，不记账）
             if (expanded.isNotEmpty()) MemoryWindowStore.litIds(expanded.map { it.id })
             expanded
