@@ -67,6 +67,7 @@ import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.BubbleChat
 import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.CheckList
+import me.rerere.hugeicons.stroke.GridView
 import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.rikkahub.data.astro.AstroFortune
@@ -77,6 +78,7 @@ import me.rerere.rikkahub.data.heartbeat.SentinelState
 import me.rerere.rikkahub.data.heartbeat.SentinelStore
 import me.rerere.rikkahub.data.home.HOME_WIDGETS_BY_ID
 import me.rerere.rikkahub.data.home.HomeWidgetDef
+import me.rerere.rikkahub.data.home.WIDGET_APPS_ID
 import me.rerere.rikkahub.data.home.WidgetSpan
 import me.rerere.rikkahub.data.jinianri.Jinianri
 import me.rerere.rikkahub.data.jinianri.JinianriStatus
@@ -91,11 +93,12 @@ import me.rerere.rikkahub.data.todo.TodoStore
 /**
  * 首页桌面小组件的真实内容（液态玻璃卡片）。
  *
- * 12 种组件读真实数据：系统时间、系统电池状态、TodoStore、JinianriStore、云端记忆（MemoryCloudClient）、
+ * 13 种组件：系统时间、系统电池状态、TodoStore、JinianriStore、云端记忆（MemoryCloudClient）、
  * AstroStore、GamePrefs、SentinelStore、BookStore；
  * 只有记忆小组件会读取云端（只读统计与最近几条），不造天气/步数，也不会在桌面上下文中自动调用模型
  * （星盘只显示今天已生成的结果，没有就去星盘页生成）。
- * 同一份 composable 也用在「添加小组件」的小预览里（preview = true 时不用 Haze，只画玻璃底色）。
+ * 另有一个「应用」入口组件（点开全功能抽屉），以及用在「添加小组件」小预览里的同一份 composable
+ * （preview = true 时不用 Haze，只画玻璃底色）。
  */
 
 private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
@@ -134,6 +137,7 @@ internal fun HomeDesktopWidget(
         "w_moment" -> actions.openTodo
         "w_sentinel" -> ({ actions.openApp("heartbeat") })
         "w_library" -> ({ actions.openApp("library") })
+        WIDGET_APPS_ID -> actions.openApps
         else -> null
     }
     val tappable = if (interactive && !preview && rootAction != null) {
@@ -155,6 +159,7 @@ internal fun HomeDesktopWidget(
             "w_month" -> MonthContent(span, skin, def)
             "w_sentinel" -> SentinelContent(span, skin, def)
             "w_library" -> LibraryContent(span, skin, def)
+            WIDGET_APPS_ID -> AppsContent(skin, def)
         }
     }
 }
@@ -1069,6 +1074,43 @@ private fun ContinueContent(span: WidgetSpan, skin: HomeSkin, def: HomeWidgetDef
         }
         Spacer(Modifier.width(2.dp))
         Icon(HugeIcons.ArrowRight01, contentDescription = null, tint = skin.gold.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+    }
+}
+
+// ——————————————————— 应用（1×1） ———————————————————
+
+/** 桌面上的一枚小玻璃按钮：点开就是首页上方的「应用」抽屉。 */
+@Composable
+private fun AppsContent(skin: HomeSkin, def: HomeWidgetDef) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(29.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(skin.pillFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = HugeIcons.GridView,
+                contentDescription = null,
+                tint = def.tint.copy(alpha = 0.95f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = def.title,
+            color = skin.textPrimary,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.5.sp,
+            maxLines = 1,
+        )
     }
 }
 
