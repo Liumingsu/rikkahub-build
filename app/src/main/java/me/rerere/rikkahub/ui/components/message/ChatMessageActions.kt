@@ -296,6 +296,7 @@ fun ChatMessageActionsSheet(
     onToggleFavorite: (() -> Unit)? = null,
     onWebViewPreview: () -> Unit,
     onQuote: (() -> Unit)? = null,
+    onFollowUp: (() -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     ModalBottomSheet(
@@ -309,6 +310,9 @@ fun ChatMessageActionsSheet(
             add(MessageSheetAction(HugeIcons.TextSelection, stringResource(R.string.select_and_copy), onClick = onSelectAndCopy))
             if (onQuote != null) {
                 add(MessageSheetAction(HugeIcons.TextSelection, "引用这条消息", onClick = onQuote))
+            }
+            if (onFollowUp != null) {
+                add(MessageSheetAction(HugeIcons.TransactionHistory, "让先生之后跟进", onClick = onFollowUp))
             }
             if (hasTextContent) {
                 add(MessageSheetAction(HugeIcons.WebDesign01, stringResource(R.string.render_with_webview), onClick = onWebViewPreview))
