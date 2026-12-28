@@ -217,6 +217,23 @@ internal fun AssistantBasicContent(
         }
 
         CardGroup {
+            switchItem(
+                checked = assistant.enableWhiff,
+                onCheckedChange = {
+                    onUpdate(
+                        assistant.copy(
+                            enableWhiff = it
+                        )
+                    )
+                },
+                supportingContent = {
+                    Text("每一轮都自动从往昔对话和云端记忆里，把和此刻有关的旧事带回来；私密会话不会触发。")
+                },
+                headlineContent = { Text("旧事浮现（whiff）") },
+            )
+        }
+
+        CardGroup {
             formItem(
                 headlineContent = { Text(stringResource(R.string.assistant_page_chat_model)) },
                 supportingContent = { Text(stringResource(R.string.assistant_page_chat_model_desc)) },
