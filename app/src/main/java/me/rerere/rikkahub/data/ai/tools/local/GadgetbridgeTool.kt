@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Emyth
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -6,9 +6,11 @@
 
 package me.rerere.rikkahub.data.ai.tools.local
 
+import android.content.Context
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,15 +19,18 @@ import kotlinx.serialization.json.putJsonObject
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.rikkahub.data.gadgetbridge.GadgetbridgeReader
+import me.rerere.rikkahub.data.gadgetbridge.HealthSource
+import me.rerere.rikkahub.data.health.HealthLoadResult
+import me.rerere.rikkahub.data.health.HealthRepository
 
-internal fun buildGadgetbridgeTool(customPath: String = ""): Tool = Tool(
-    name = "get_gadgetbridge_data",
+internal fun buildHealthTool(context: Context): Tool = Tool(
+    name = "get_health_data",
     needsApproval = { false },
-    description = "Get health and fitness data from Gadgetbridge (wearable device companion app). " +
-        "Returns step count, heart rate, sleep data, blood oxygen, stress, and calories. " +
-        "Reads from Gadgetbridge's auto-exported database. " +
-        "Requires storage permission and Gadgetbridge auto-export to be enabled.",
+    description = "Get health and fitness data from the source selected in Elowen's Health page. " +
+        "Automatic mode prefers Health Connect (system health data sharing) and falls back to the legacy " +
+        "Gadgetbridge database when Health Connect is not authorized. Returns step count, heart rate, sleep data, " +
+        "blood oxygen, stress, and calories. Health Connect needs read permissions granted in the Health page; " +
+        "the legacy source needs storage permission and Gadgetbridge auto-export.",
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
@@ -51,25 +56,40 @@ internal fun buildGadgetbridgeTool(customPath: String = ""): Tool = Tool(
         val dataType = params["data_type"]?.jsonPrimitive?.content ?: "all"
 
         try {
-            if (!GadgetbridgeReader.dbFileExists(customPath)) {
+            val health = HealthRepository.load(context)
+            val activeSource = health.activeSource
+            if (activeSource == null) {
                 return@Tool listOf(UIMessagePart.Text(
                     buildJsonObject {
                         put("success", false)
-                        put("error", "Gadgetbridge database not found. Checked: " + me.rerere.rikkahub.data.gadgetbridge.GadgetbridgeDbPath.getPossiblePaths(customPath).joinToString(", ") + ". Enable auto-export in Gadgetbridge and grant all-files access to this app.")
+                        put("error", unavailableMessage(health))
+                        put("selected_source", sourceCode(health.selectedSource))
+                        put("health_connect_available", health.healthConnectAvailable)
+                        put("health_connect_granted", health.healthConnectGrantedCount)
+                    }.toString()
+                ))
+            }
+            if (health.error != null) {
+                return@Tool listOf(UIMessagePart.Text(
+                    buildJsonObject {
+                        put("success", false)
+                        put("error", health.error)
+                        put("source", sourceCode(activeSource))
                     }.toString()
                 ))
             }
 
+            val data = health.data
+            val source = sourceCode(activeSource)
             val result = when (dataType) {
                 "steps" -> {
-                    val summaries = GadgetbridgeReader.readDailySummaries(7, customPath)
-                    val today = summaries.lastOrNull()
                     buildJsonObject {
                         put("success", true)
                         put("data_type", "steps")
-                        put("today_steps", today?.steps ?: 0)
+                        put("source", source)
+                        put("today_steps", data.todaySteps)
                         put("weekly_summaries", kotlinx.serialization.json.buildJsonArray {
-                            summaries.forEach { s ->
+                            data.dailySummaries7.forEach { s ->
                                 add(buildJsonObject {
                                     put("date", s.date.toString())
                                     put("steps", s.steps)
@@ -80,14 +100,13 @@ internal fun buildGadgetbridgeTool(customPath: String = ""): Tool = Tool(
                     }.toString()
                 }
                 "heart_rate" -> {
-                    val latest = GadgetbridgeReader.readLatestActivitySample(customPath)
-                    val summaries = GadgetbridgeReader.readDailySummaries(7, customPath)
                     buildJsonObject {
                         put("success", true)
                         put("data_type", "heart_rate")
-                        put("current_heart_rate", latest?.heartRate ?: 0)
+                        put("source", source)
+                        put("current_heart_rate", data.currentHeartRate ?: 0)
                         put("daily_summaries", kotlinx.serialization.json.buildJsonArray {
-                            summaries.forEach { s ->
+                            data.dailySummaries7.forEach { s ->
                                 add(buildJsonObject {
                                     put("date", s.date.toString())
                                     put("hr_max", s.hrMax ?: 0)
@@ -100,20 +119,21 @@ internal fun buildGadgetbridgeTool(customPath: String = ""): Tool = Tool(
                     }.toString()
                 }
                 "sleep" -> {
-                    val sleepSummaries = GadgetbridgeReader.readSleepSummaries(3, customPath)
+                    val sleepSummaries = data.sleepSummaries.take(3)
                     buildJsonObject {
                         put("success", true)
                         put("data_type", "sleep")
+                        put("source", source)
                         put("recent_sleep_list", buildSleepSessionList(sleepSummaries))
                     }.toString()
                 }
                 "daily_summary" -> {
-                    val summaries = GadgetbridgeReader.readDailySummaries(7, customPath)
                     buildJsonObject {
                         put("success", true)
                         put("data_type", "daily_summary")
+                        put("source", source)
                         put("summaries", kotlinx.serialization.json.buildJsonArray {
-                            summaries.forEach { s ->
+                            data.dailySummaries7.forEach { s ->
                                 add(buildJsonObject {
                                     put("date", s.date.toString())
                                     put("steps", s.steps)
@@ -131,26 +151,22 @@ internal fun buildGadgetbridgeTool(customPath: String = ""): Tool = Tool(
                 }
                 else -> {
                     // "all" - return combined data
-                    val latest = GadgetbridgeReader.readLatestActivitySample(customPath)
-                    val summaries = GadgetbridgeReader.readDailySummaries(7, customPath)
-                    val sleepSummaries = GadgetbridgeReader.readSleepSummaries(3, customPath)
-                    val (spo2, stress) = GadgetbridgeReader.readLatestSpo2AndStress(customPath)
-                    val today = summaries.lastOrNull()
                     buildJsonObject {
                         put("success", true)
                         put("data_type", "all")
+                        put("source", source)
                         // Current status
-                        put("current_heart_rate", latest?.heartRate ?: 0)
-                        put("current_spo2", spo2 ?: 0)
-                        put("current_stress", stress ?: 0)
+                        put("current_heart_rate", data.currentHeartRate ?: 0)
+                        put("current_spo2", data.latestSpo2 ?: 0)
+                        put("current_stress", data.latestStress ?: 0)
                         // Today's summary
-                        put("today_steps", today?.steps ?: 0)
-                        put("today_calories", today?.calories ?: 0)
+                        put("today_steps", data.todaySteps)
+                        put("today_calories", data.todayCalories ?: 0)
                         // Sleep data
-                        put("recent_sleep_list", buildSleepSessionList(sleepSummaries))
+                        put("recent_sleep_list", buildSleepSessionList(data.sleepSummaries.take(3)))
                         // Weekly summaries
                         put("weekly_summaries", kotlinx.serialization.json.buildJsonArray {
-                            summaries.forEach { s ->
+                            data.dailySummaries7.forEach { s ->
                                 add(buildJsonObject {
                                     put("date", s.date.toString())
                                     put("steps", s.steps)
@@ -168,16 +184,41 @@ internal fun buildGadgetbridgeTool(customPath: String = ""): Tool = Tool(
             }
 
             listOf(UIMessagePart.Text(result))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             listOf(UIMessagePart.Text(
                 buildJsonObject {
                     put("success", false)
-                    put("error", e.message ?: "Unknown error reading Gadgetbridge data")
+                    put("error", e.message ?: "Unknown error reading health data")
                 }.toString()
             ))
         }
     }
 )
+
+private fun sourceCode(source: HealthSource?): String = when (source) {
+    HealthSource.HEALTH_CONNECT -> "health_connect"
+    HealthSource.GADGETBRIDGE -> "gadgetbridge"
+    else -> "none"
+}
+
+private fun unavailableMessage(result: HealthLoadResult): String = when {
+    result.selectedSource == HealthSource.HEALTH_CONNECT && !result.healthConnectAvailable ->
+        "Health Connect is not available on this device. Select Automatic or the legacy Gadgetbridge source in Elowen's Health page."
+    result.selectedSource == HealthSource.HEALTH_CONNECT ->
+        "Health Connect permission is not granted. Open Elowen's Health page and tap Authorize Health Connect."
+    result.selectedSource == HealthSource.GADGETBRIDGE && !result.storagePermissionGranted ->
+        "Storage permission is required to read the legacy Gadgetbridge database. Open Elowen's Health page to grant it."
+    result.selectedSource == HealthSource.GADGETBRIDGE ->
+        "Gadgetbridge database not found. Enable auto-export in Gadgetbridge or switch to Health Connect in Elowen's Health page."
+    result.healthConnectAvailable ->
+        "No health data source is available. Open Elowen's Health page and authorize Health Connect, or enable Gadgetbridge export."
+    !result.storagePermissionGranted ->
+        "Health Connect is not available and the legacy Gadgetbridge database needs storage permission. Open Elowen's Health page to grant it."
+    else ->
+        "No health data source is available: Health Connect is unavailable and no Gadgetbridge database was found."
+}
 
 /**
  * 将睡眠摘要列表构建为 JSON 数组。
