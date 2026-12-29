@@ -66,7 +66,7 @@ fun buildLocalMemoryTool(
     now: () -> Long = { System.currentTimeMillis() },
 ): Tool = Tool(
     name = LOCAL_MEMORY_TOOL_NAME,
-    description = "本机长期记忆（仅当前助手，保存在本机、不传云端）。" +
+    description = "长期记忆（仅当前助手；本机为主，后台按助手增量同步到云端）。" +
         "用户明确让你记住某件事、偏好或约定时，用 action=store 保存；" +
         "回答前若怀疑有旧记录可先用 search（按关键词/语义）或 list 查看；" +
         "修改用 update，删除用 delete（软删，可 restore 恢复），用 history 查看版本历史。" +
@@ -248,7 +248,7 @@ private suspend fun handleStore(
         put("action", LocalMemoryAction.STORE.wire)
         put("entry", entryJson(entry))
         put("semanticIndexed", indexed)
-        put("note", "已保存到本机长期记忆（仅当前助手，不传云端），id=${entry.id}，version=${entry.version}。")
+        put("note", "已保存到本机长期记忆（仅当前助手，后台同步到云端），id=${entry.id}，version=${entry.version}。")
         if (entry.pinned) {
             put("pinHint", "置顶条目每轮以原文注入（最多 ${LocalMemoryLimits.PIN_LIMIT} 条）；如置顶较多，可取消部分置顶只保留 important。")
         }
