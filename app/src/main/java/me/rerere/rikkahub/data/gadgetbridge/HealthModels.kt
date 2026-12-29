@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Emyth
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -47,7 +47,6 @@ data class SleepSummary(
 data class HealthUiState(
     val isLoading: Boolean = true,
     val error: String? = null,
-    val dbFileExists: Boolean = true,
     val currentHeartRate: Int? = null,
     val dailySummaries7: List<DailySummary> = emptyList(),
     val dailySummaries30: List<DailySummary> = emptyList(),
@@ -57,9 +56,22 @@ data class HealthUiState(
     val todaySteps: Int = 0,
     val todayCalories: Int? = null,
     val stepsRange: StepsRange = StepsRange.SEVEN_DAYS,
+    val selectedSource: HealthSource = HealthSource.AUTO,
+    val activeSource: HealthSource? = null,
+    val healthConnectAvailable: Boolean = false,
+    val healthConnectGrantedCount: Int = 0,
+    val healthConnectTotalCount: Int = 0,
+    val storagePermissionGranted: Boolean = false,
+    val gadgetbridgeDbExists: Boolean = false,
 )
 
 enum class StepsRange {
     SEVEN_DAYS,
     THIRTY_DAYS,
+}
+
+enum class HealthSource {
+    AUTO,
+    HEALTH_CONNECT,
+    GADGETBRIDGE,
 }
