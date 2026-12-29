@@ -17,10 +17,10 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** 云端记忆工具：聊天记忆只通过小手机记忆库读写。 */
-fun buildCloudMemoryTools(): List<Tool> = listOf(
+fun buildCloudMemoryTools(character: String = ""): List<Tool> = listOf(
     contextTool(),
     searchTool(),
-    writeTool(),
+    writeTool(character),
     recentTool(),
     updateTool(),
     deleteTool(),
@@ -86,7 +86,7 @@ private fun searchTool() = Tool(
     },
 )
 
-private fun writeTool() = Tool(
+private fun writeTool(character: String) = Tool(
     name = "memory_write",
     description = "把想留下的事写成你自己的记忆（想写就写，不用问值不值得）。content 写一段完整的叙事（150-600 字，分段，别写成一句话便签），title 不超过 18 字；happened_at 填事情发生的时间（YYYY-MM-DD HH:MM），拿不准就不填，别编日期。若系统提示里有「刚捞到的几件事」素材编号，想采用那条时把编号放进 candidate_ids。",
     parameters = {
@@ -123,6 +123,8 @@ private fun writeTool() = Tool(
                         happenedAt = argString(args, "happened_at").orEmpty().trim(),
                         mood = argString(args, "mood").orEmpty().trim(),
                         candidateIds = argTags(args, "candidate_ids"),
+                        source = if (character == "liuxingzhou") "jiaren" else "shen",
+                        character = character,
                     )
                     "已记住，id=$id"
                 }
