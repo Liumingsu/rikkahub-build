@@ -85,8 +85,9 @@ object HealthConnectReader {
         val canOxygen = HealthPermission.getReadPermission(OxygenSaturationRecord::class) in granted
 
         val stepByDay = if (canSteps) {
-            aggregateDaily(client, range30, setOf(StepsRecord.COUNT_TOTAL))
-                .associate { it.startTime.toLocalDate() to it.result.intOf(StepsRecord.COUNT_TOTAL) }
+            readAll<StepsRecord>(client, range30)
+                .groupBy { it.startTime.atZone(zone).toLocalDate() }
+                .mapValues { (_, records) -> records.sumOf { it.count }.toInt() }
         } else {
             emptyMap()
         }
@@ -173,7 +174,14 @@ object HealthConnectReader {
         }
 
         val sleepSummaries = if (canSleep) {
-            readAll<SleepSessionRecord>(client, range7)
+            val sessions = readAll<SleepSessionRecord>(client, range7)
+            val staged = sessions.filter { it.stages.isNotEmpty() }
+            sessions
+                .filter { record ->
+                    record.stages.isNotEmpty() || staged.none { detailed ->
+                        record.startTime < detailed.endTime && detailed.startTime < record.endTime
+                    }
+                }
                 .sortedByDescending { it.startTime }
                 .map { record -> mapSleep(record) }
         } else {
