@@ -748,7 +748,7 @@ private fun ChatPageContent(
                         navController.navigate(Screen.History)
                     },
                     onOpenHeartbeat = {
-                        navController.navigate(Screen.HeartbeatLog)
+                        navController.navigate(Screen.HeartbeatLoop)
                     },
                     onShowOverview = {
                         selectionState.selecting = false
