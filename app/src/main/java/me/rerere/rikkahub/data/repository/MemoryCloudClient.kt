@@ -323,6 +323,8 @@ object MemoryCloudClient {
         mood: String = "",
         candidateIds: List<String> = emptyList(),
         source: String = "jiaren",
+        character: String = "",
+        pinned: Boolean = false,
     ): Long? = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/write").toHttpUrlOrNull()?.toString()
@@ -334,6 +336,8 @@ object MemoryCloudClient {
             put("tags", buildJsonArray { tags.forEach { add(it) } })
             put("importance", importance)
             put("source", source)
+            if (character.isNotBlank()) put("character", character)
+            if (pinned) put("pinned", true)
             if (happenedAt.isNotBlank()) put("happened_at", happenedAt)
             if (mood.isNotBlank()) put("mood", mood)
             if (candidateIds.isNotEmpty()) {
@@ -354,6 +358,7 @@ object MemoryCloudClient {
         importance: Int? = null,
         happenedAt: String? = null,
         mood: String? = null,
+        pinned: Boolean? = null,
         reason: String = "",
     ): Boolean = withContext(Dispatchers.IO) {
         val base = baseUrl()
@@ -368,6 +373,7 @@ object MemoryCloudClient {
             if (importance != null) put("importance", importance)
             if (happenedAt != null) put("happened_at", happenedAt)
             if (mood != null) put("mood", mood)
+            if (pinned != null) put("pinned", pinned)
             if (reason.isNotBlank()) put("reason", reason)
             put("actor", "ai")
         }
