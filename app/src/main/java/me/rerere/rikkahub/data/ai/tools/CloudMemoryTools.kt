@@ -18,10 +18,10 @@ import java.time.ZoneId
 
 /** 云端记忆工具：聊天记忆只通过小手机记忆库读写。 */
 fun buildCloudMemoryTools(character: String = ""): List<Tool> = listOf(
-    contextTool(),
-    searchTool(),
+    contextTool(character),
+    searchTool(character),
     writeTool(character),
-    recentTool(),
+    recentTool(character),
     updateTool(),
     deleteTool(),
 )
@@ -32,7 +32,7 @@ private const val DEFAULT_RECENT_LIMIT = 5
 private const val EMPTY_RESULT = "没有相关记忆。"
 private val CLOUD_WHITESPACE = Regex("\\s+")
 
-private fun contextTool() = Tool(
+private fun contextTool(character: String) = Tool(
     name = "memory_context",
     description = "从云端记忆库按话题取相关记忆，返回带 #编号、日期、层、标题的条目；不传 query 时取最近的几条。想回忆过去的事、确认某个细节时先用它。",
     parameters = {
@@ -47,12 +47,12 @@ private fun contextTool() = Tool(
         runCloudTool {
             val query = argString(args, "query").orEmpty()
             val k = (argInt(args, "k") ?: DEFAULT_CONTEXT_K).coerceAtLeast(1)
-            MemoryCloudClient.context(q = query, k = k).ifBlank { EMPTY_RESULT }
+            MemoryCloudClient.context(q = query, k = k, character = character).ifBlank { EMPTY_RESULT }
         }
     },
 )
 
-private fun searchTool() = Tool(
+private fun searchTool(character: String) = Tool(
     name = "memory_search",
     description = "在云端记忆库里按意思搜记忆，每条带 #编号、日期、层、标题和正文。想回忆过去的事、确认某个细节时先搜它再回答；没搜到就如实说没找到，别编。",
     parameters = {
@@ -71,7 +71,7 @@ private fun searchTool() = Tool(
                 "搜索失败：query 不能为空。"
             } else {
                 val k = (argInt(args, "k") ?: DEFAULT_SEARCH_K).coerceAtLeast(1)
-                val items = MemoryCloudClient.search(q = query, k = k)
+                val items = MemoryCloudClient.search(q = query, k = k, character = character)
                 if (items.isEmpty()) {
                     EMPTY_RESULT
                 } else {
@@ -133,7 +133,7 @@ private fun writeTool(character: String) = Tool(
     },
 )
 
-private fun recentTool() = Tool(
+private fun recentTool(character: String) = Tool(
     name = "memory_recent",
     description = "查看云端记忆库里最近发生的几条记忆（按发生时间倒序，带 #编号、日期、层、标题和正文）。",
     parameters = {
@@ -146,7 +146,7 @@ private fun recentTool() = Tool(
     execute = { args ->
         runCloudTool {
             val limit = (argInt(args, "limit") ?: DEFAULT_RECENT_LIMIT).coerceAtLeast(1)
-            val items = MemoryCloudClient.recent(limit = limit)
+            val items = MemoryCloudClient.recent(limit = limit, character = character)
             if (items.isEmpty()) {
                 EMPTY_RESULT
             } else {
