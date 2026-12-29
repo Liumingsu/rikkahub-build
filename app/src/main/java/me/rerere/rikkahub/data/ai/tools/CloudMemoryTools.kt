@@ -94,7 +94,7 @@ private fun writeTool() = Tool(
             properties = buildJsonObject {
                 put("content", cloudStringSchema("记忆正文（必填），150-600 字的一段叙事"))
                 put("title", cloudStringSchema("简短标题，不超过 18 字"))
-                put("layer", cloudStringSchema("记忆层：experience / deep / intimate / note / letter，默认 experience"))
+                put("layer", cloudStringSchema("记忆层：experience / deep / dream / intimate / note / letter，默认 experience"))
                 put("happened_at", cloudStringSchema("事情发生的时间 YYYY-MM-DD HH:MM；拿不准就不填"))
                 put("mood", cloudStringSchema("一个词的心情，可省略"))
                 put("tags", cloudStringSchema("标签，逗号分隔；也可传 JSON 数组字符串，如 [\"猫\",\"喜好\"]"))
@@ -167,7 +167,7 @@ private fun updateTool() = Tool(
                 put("id", cloudIntegerSchema("记忆编号（#后面的数字），必填"))
                 put("content", cloudStringSchema("新的完整正文；不改就不传"))
                 put("title", cloudStringSchema("新标题；不改就不传"))
-                put("layer", cloudStringSchema("新层级 experience / deep / intimate / note / letter"))
+                put("layer", cloudStringSchema("新层级 experience / deep / dream / intimate / note / letter"))
                 put("happened_at", cloudStringSchema("修正后的发生时间 YYYY-MM-DD HH:MM"))
                 put("mood", cloudStringSchema("一个词的心情"))
                 put("tags", cloudStringSchema("新标签，逗号分隔或 JSON 数组"))
