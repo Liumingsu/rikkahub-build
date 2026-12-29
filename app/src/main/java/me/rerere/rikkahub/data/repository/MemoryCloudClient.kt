@@ -374,6 +374,7 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
         mood: String? = null,
         pinned: Boolean? = null,
         reason: String = "",
+        character: String = "",
     ): Boolean = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/update").toHttpUrlOrNull()?.toString()
@@ -389,6 +390,7 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
             if (mood != null) put("mood", mood)
             if (pinned != null) put("pinned", pinned)
             if (reason.isNotBlank()) put("reason", reason)
+            if (character.isNotBlank()) put("character", character)
             put("actor", "ai")
         }
         val body = postJson(url, payload)
@@ -396,13 +398,14 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
     }
 
     /** 把一条云端记忆移出记忆库（软删，正文和留痕仍在，管理页可以恢复） */
-    suspend fun delete(id: Long, reason: String = ""): Boolean = withContext(Dispatchers.IO) {
+    suspend fun delete(id: Long, reason: String = "", character: String = ""): Boolean = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/delete").toHttpUrlOrNull()?.toString()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
         val payload = buildJsonObject {
             put("id", id)
             if (reason.isNotBlank()) put("reason", reason)
+            if (character.isNotBlank()) put("character", character)
             put("actor", "ai")
         }
         val body = postJson(url, payload)
