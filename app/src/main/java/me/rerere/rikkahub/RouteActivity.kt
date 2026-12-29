@@ -567,6 +567,9 @@ class RouteActivity : ComponentActivity() {
         entry<Screen.Archive> {
             me.rerere.rikkahub.ui.pages.archive.ArchivePage()
         }
+        entry<Screen.HeartbeatLog> {
+            me.rerere.rikkahub.ui.pages.heartbeat.HeartbeatArchivePage()
+        }
         entry<Screen.Netease> {
             me.rerere.rikkahub.ui.pages.netease.NeteasePage()
         }
@@ -990,6 +993,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Archive : Screen
+
+    @Serializable
+    data object HeartbeatLog : Screen
 
     @Serializable
     data object Netease : Screen
