@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,6 +69,8 @@ import me.rerere.rikkahub.data.ai.reasoning.withOptimizedReasoning
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.archive.ArchiveAutoSync
+import me.rerere.rikkahub.data.archive.ArchiveSummary
+import me.rerere.rikkahub.data.archive.ArchiveSummaryStore
 import me.rerere.rikkahub.data.whiff.WhiffCooldownStore
 import me.rerere.rikkahub.data.cipher.CipherDispatcher
 import me.rerere.rikkahub.data.cipher.CipherNotice
@@ -1350,6 +1354,38 @@ class ChatService(
             if (clearSuggestions) updated.copy(chatSuggestions = emptyList()) else updated
         }
         session.flush()
+
+        // 先生压缩出的这一轮摘要也收进独立摘要册，和往昔整理摘要一样永久可回看。
+        // 摘要已经成功替换进上下文了，记录保存失败只记日志，不能让这次压缩变成失败。
+        try {
+            withContext(NonCancellable + Dispatchers.IO) {
+                val rangeMessages = nodes.subList(checkpointIndex + 1, endIndex).map { it.currentMessage }
+                val zone = TimeZone.currentSystemDefault()
+                val times = rangeMessages.map {
+                    it.createdAt.toInstant(zone).toEpochMilliseconds()
+                }
+                val sessionId = conversation.id.toString()
+                val existing = ArchiveSummaryStore.load(context).summaries.count {
+                    it.sessionId == sessionId && it.source == ArchiveSummary.SOURCE_CONTEXT
+                }
+                val record = ArchiveSummary(
+                    id = "context-$sessionId-${nodes[endIndex - 1].id}",
+                    sessionId = sessionId,
+                    sessionTitle = conversation.title,
+                    source = ArchiveSummary.SOURCE_CONTEXT,
+                    round = existing + 1,
+                    summary = summary,
+                    coveredCount = rangeMessages.size,
+                    fromAt = times.minOrNull() ?: 0L,
+                    toAt = times.maxOrNull() ?: 0L,
+                    createdAt = System.currentTimeMillis(),
+                    modelName = turn.model.displayName.ifBlank { turn.model.modelId },
+                )
+                ArchiveSummaryStore.append(context, listOf(record))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "保存上下文压缩摘要记录失败，不影响上下文压缩", e)
+        }
     }
 
     // ---- 聊天页配置 ----
