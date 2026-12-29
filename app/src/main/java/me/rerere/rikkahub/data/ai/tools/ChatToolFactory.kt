@@ -12,9 +12,11 @@ import me.rerere.rikkahub.data.ai.tools.groups.TOOL_GROUP_DETAIL_NAME
 import me.rerere.rikkahub.data.ai.tools.groups.TOOL_GROUPS_LIST_NAME
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.localmemory.LocalMemorySync
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.repository.ConversationRepository
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.schedule.AgreementToolPolicy
@@ -67,11 +69,12 @@ class ChatToolFactory(
         workspaceCwd: String? = null,
     ): AssembledTools {
         val cloudMemory = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
+        LocalMemorySync.trigger(context, settings.assistants)
         val workspaceTools =
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
         val tools = buildList {
             if (cloudMemory) {
-                addAll(buildCloudMemoryTools())
+        addAll(buildCloudMemoryTools(CloudMemoryIdentity.characterFor(assistant)))
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))
