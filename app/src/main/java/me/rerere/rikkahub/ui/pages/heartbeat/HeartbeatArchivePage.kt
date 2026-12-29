@@ -73,7 +73,9 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatRecord
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSection
 import me.rerere.rikkahub.data.heartbeat.heartbeatPreview
 import me.rerere.rikkahub.data.heartbeat.heartbeatSections
+import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
 
 private val PARAGRAPH_BREAK = Regex("\\n\\s*\\n")
@@ -88,6 +90,7 @@ private val PARAGRAPH_BREAK = Regex("\\n\\s*\\n")
 @Composable
 fun HeartbeatArchivePage() {
     val context = LocalContext.current
+    val nav = LocalNavController.current
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { HeartbeatArchiveVM(context.applicationContext, scope) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -124,6 +127,9 @@ fun HeartbeatArchivePage() {
                     title = { Text("心跳") },
                     navigationIcon = { BackButton() },
                     actions = {
+                        IconButton(onClick = { nav.navigate(Screen.HeartbeatLoop) }) {
+                            Icon(HugeIcons.Pulse01, contentDescription = "先生自己的心跳")
+                        }
                         IconButton(
                             onClick = openImport,
                             enabled = !vm.importing,
