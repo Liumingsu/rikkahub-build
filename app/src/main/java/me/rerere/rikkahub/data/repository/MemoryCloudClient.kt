@@ -190,7 +190,11 @@ suspend fun searchPage(
      * 旧事浮现（whiff）专用的小批量检索：走较短超时的独立 client，避免每轮被挂太久。
      * 查询为空或云端记忆未配置时返回空列表；网络/超时错误交给调用方按“这轮没浮起来”处理。
      */
-    suspend fun searchBrief(q: String, k: Int = 6): List<CloudMemory> = withContext(Dispatchers.IO) {
+    suspend fun searchBrief(
+        q: String,
+        k: Int = 6,
+        character: String = "",
+    ): List<CloudMemory> = withContext(Dispatchers.IO) {
         val query = q.trim()
         if (query.isEmpty() || !isConfigured()) return@withContext emptyList<CloudMemory>()
         val base = baseUrl()
@@ -200,6 +204,7 @@ suspend fun searchPage(
             ?.apply {
                 addQueryParameter("q", query)
                 addQueryParameter("k", k.coerceIn(1, 12).toString())
+                if (character.isNotBlank()) addQueryParameter("character", character)
             }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
