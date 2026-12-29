@@ -57,6 +57,7 @@ object MemoryInjectionRuntime {
         cloudBlock: String,
         recalledIds: List<String> = emptyList(),
         now: Long = System.currentTimeMillis(),
+        character: String? = null,
     ): MemoryInjectionResult {
         val ctx = appContext(context)
         val budget = MemoryInjectionPrefs.budgetMode(ctx).budget
@@ -67,7 +68,10 @@ object MemoryInjectionRuntime {
         try {
             val local = MemoryLocalStore.load(ctx)
             if (local != null) {
-                snapshot = local.items.map { it.toInjectionRecord() }
+                // 旧快照是全云端的；注入前必须按当前助手角色过滤，不能把先生/小深的记忆混给彼此。
+                snapshot = local.items
+                    .filter { character.isNullOrBlank() || it.character == character }
+                    .map { it.toInjectionRecord() }
                 syncedAt = local.syncedAt
             } else {
                 snapshotError = "本地记忆快照尚未同步或不可用"
