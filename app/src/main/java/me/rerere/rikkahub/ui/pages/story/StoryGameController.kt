@@ -18,6 +18,7 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.story.STORY_TARGET_ALL
 import me.rerere.rikkahub.data.story.StoryBook
 import me.rerere.rikkahub.data.story.StoryChatLine
@@ -497,6 +498,7 @@ class StoryGameController(
                 tags = draft.tags,
                 importance = (draft.importance * 5f).roundToInt().coerceIn(1, 5),
                 source = "jiaren",
+                character = CloudMemoryIdentity.JIAREN,
             )
             memoryStatus = "ok"
             addLine("system", text = "📝 先生写了一条【游玩】记忆：${draft.title}")
