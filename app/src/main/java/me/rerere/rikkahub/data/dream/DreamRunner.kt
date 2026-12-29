@@ -201,7 +201,7 @@ object DreamRunner : KoinComponent {
                 } else {
                     val id = MemoryCloudClient.write(
                         content = text,
-                        layer = "experience",
+                        layer = "dream",
                         title = "梦 · ${DateTimeFormatter.ofPattern("M月d日").format(Instant.ofEpochMilli(now).atZone(zone))}",
                         tags = listOf("梦"),
                         importance = 3,
@@ -271,7 +271,7 @@ object DreamRunner : KoinComponent {
         return try {
             val id = MemoryCloudClient.write(
                 content = item.text,
-                layer = "experience",
+                layer = "dream",
                 title = "梦 · ${DateTimeFormatter.ofPattern("M月d日").format(Instant.ofEpochMilli(run.at).atZone(zone))}",
                 tags = listOf("梦"),
                 importance = 3,
