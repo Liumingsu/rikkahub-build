@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Emyth
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,14 +58,17 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.health.connect.client.PermissionController
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Pulse01
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.data.gadgetbridge.DailySummary
+import me.rerere.rikkahub.data.gadgetbridge.HealthSource
 import me.rerere.rikkahub.data.gadgetbridge.HealthUiState
 import me.rerere.rikkahub.data.gadgetbridge.SleepSummary
 import me.rerere.rikkahub.data.gadgetbridge.StepsRange
+import me.rerere.rikkahub.data.health.HealthConnectReader
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.androidx.compose.koinViewModel
@@ -78,7 +82,7 @@ fun HealthPage(vm: HealthVM = koinViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    val permissionLauncher = rememberLauncherForActivityResult(
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         vm.onPermissionResult(
@@ -86,6 +90,11 @@ fun HealthPage(vm: HealthVM = koinViewModel()) {
                 android.os.Environment.isExternalStorageManager()
             } else true
         )
+    }
+    val healthConnectLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        vm.onHealthConnectPermissionResult(granted)
     }
 
     Scaffold(
@@ -107,33 +116,24 @@ fun HealthPage(vm: HealthVM = koinViewModel()) {
                     contentAlignment = Alignment.Center
                 ) { CircularProgressIndicator() }
             }
-            !vm.hasManageStoragePermission() -> {
-                PermissionRequiredContent(
-                    modifier = Modifier.padding(padding),
-                    onRequestPermission = {
-                        vm.requestStoragePermissionIntent()?.let { permissionLauncher.launch(it) }
-                    }
-                )
-            }
-            !state.dbFileExists -> {
-                DbNotFoundContent(
-                    modifier = Modifier.padding(padding),
-                    diagnosticInfo = state.error,
-                    onRetry = { vm.checkAndLoad() }
-                )
-            }
-            state.error != null -> {
-                ErrorContent(
-                    modifier = Modifier.padding(padding),
-                    error = state.error!!,
-                    onRetry = { vm.checkAndLoad() }
-                )
-            }
             else -> {
                 HealthContent(
                     state = state,
                     padding = padding,
                     onStepsRangeChange = { vm.setStepsRange(it) },
+                    onSourceChange = { vm.setSource(it) },
+                    onRequestHealthConnect = {
+                        healthConnectLauncher.launch(HealthConnectReader.READ_PERMISSIONS)
+                    },
+                    onRequestStorage = {
+                        val intent = vm.requestStoragePermissionIntent()
+                        if (intent != null) {
+                            storagePermissionLauncher.launch(intent)
+                        } else {
+                            vm.onPermissionResult(true)
+                        }
+                    },
+                    onRefresh = { vm.checkAndLoad() },
                 )
             }
         }
@@ -240,6 +240,10 @@ private fun HealthContent(
     state: HealthUiState,
     padding: PaddingValues,
     onStepsRangeChange: (StepsRange) -> Unit,
+    onSourceChange: (HealthSource) -> Unit,
+    onRequestHealthConnect: () -> Unit,
+    onRequestStorage: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -247,48 +251,216 @@ private fun HealthContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            RealTimeHeartRateCard(
-                heartRate = state.currentHeartRate,
+            HealthSourceCard(
+                state = state,
+                onSourceChange = onSourceChange,
+                onRequestHealthConnect = onRequestHealthConnect,
+                onRequestStorage = onRequestStorage,
+                onRefresh = onRefresh,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        item {
-            TodayOverviewCard(
-                steps = state.todaySteps,
-                calories = state.todayCalories,
-                spo2 = state.latestSpo2,
-                stress = state.latestStress,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            StepsBarChartCard(
-                summaries = if (state.stepsRange == StepsRange.SEVEN_DAYS) state.dailySummaries7 else state.dailySummaries30,
-                range = state.stepsRange,
-                onRangeChange = onStepsRangeChange,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            HeartRateLineChartCard(
-                summaries = state.dailySummaries7,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            SleepSummaryCard(
-                summaries = state.sleepSummaries,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            Spo2AndStressCard(
-                spo2 = state.latestSpo2,
-                stress = state.latestStress,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        if (state.activeSource == null || state.error != null) {
+            item {
+                HealthUnavailableCard(
+                    state = state,
+                    onRequestHealthConnect = onRequestHealthConnect,
+                    onRequestStorage = onRequestStorage,
+                    onRetry = onRefresh,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            item {
+                RealTimeHeartRateCard(
+                    heartRate = state.currentHeartRate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                TodayOverviewCard(
+                    steps = state.todaySteps,
+                    calories = state.todayCalories,
+                    spo2 = state.latestSpo2,
+                    stress = state.latestStress,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                StepsBarChartCard(
+                    summaries = if (state.stepsRange == StepsRange.SEVEN_DAYS) state.dailySummaries7 else state.dailySummaries30,
+                    range = state.stepsRange,
+                    onRangeChange = onStepsRangeChange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                HeartRateLineChartCard(
+                    summaries = state.dailySummaries7,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                SleepSummaryCard(
+                    summaries = state.sleepSummaries,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                Spo2AndStressCard(
+                    spo2 = state.latestSpo2,
+                    stress = state.latestStress,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+private fun healthSourceLabel(source: HealthSource): String = when (source) {
+    HealthSource.AUTO -> "自动"
+    HealthSource.HEALTH_CONNECT -> "Health Connect"
+    HealthSource.GADGETBRIDGE -> "旧手环库"
+}
+
+@Composable
+private fun HealthSourceCard(
+    state: HealthUiState,
+    onSourceChange: (HealthSource) -> Unit,
+    onRequestHealthConnect: () -> Unit,
+    onRequestStorage: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier = modifier, colors = CustomColors.cardColorsOnSurfaceContainer) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("数据来源", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "当前：${state.activeSource?.let { healthSourceLabel(it) } ?: "未连接"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(onClick = onRefresh) { Text("刷新") }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HealthSource.entries.forEach { source ->
+                    FilterChip(
+                        selected = state.selectedSource == source,
+                        onClick = { onSourceChange(source) },
+                        label = { Text(healthSourceLabel(source)) },
+                    )
+                }
+            }
+            if (state.healthConnectAvailable) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton(onClick = onRequestHealthConnect) {
+                        Text(
+                            if (state.healthConnectGrantedCount > 0) "管理 Health Connect 授权"
+                            else "授权 Health Connect"
+                        )
+                    }
+                    Text(
+                        "${state.healthConnectGrantedCount}/${state.healthConnectTotalCount} 项",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Text(
+                    "此设备没有可用的 Health Connect",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if ((state.selectedSource == HealthSource.GADGETBRIDGE || !state.healthConnectAvailable) &&
+                !state.storagePermissionGranted
+            ) {
+                FilledTonalButton(onClick = onRequestStorage) {
+                    Text("给旧手环库授予存储权限")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthUnavailableCard(
+    state: HealthUiState,
+    onRequestHealthConnect: () -> Unit,
+    onRequestStorage: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val message = state.error ?: when {
+        state.selectedSource == HealthSource.HEALTH_CONNECT && !state.healthConnectAvailable ->
+            "此设备没有可用的 Health Connect。可以切回「自动」继续用旧手环库。"
+        state.selectedSource == HealthSource.HEALTH_CONNECT && state.healthConnectGrantedCount == 0 ->
+            "还没有授予 Health Connect 权限。点上方「授权 Health Connect」，在系统弹窗里允许读取健康数据。"
+        state.selectedSource == HealthSource.GADGETBRIDGE && !state.storagePermissionGranted ->
+            "旧手环库需要「所有文件访问」权限才能读取 /sdcard/Download/手环/Gadgetbridge.db。"
+        state.selectedSource == HealthSource.GADGETBRIDGE ->
+            "没有找到旧手环数据库。可以在 Gadgetbridge 里开启自动导出，或切换到 Health Connect。"
+        state.healthConnectAvailable ->
+            "Health Connect 还没有授权，旧手环库也暂时不可用。点上方「授权 Health Connect」开始读取。"
+        !state.storagePermissionGranted ->
+            "此设备没有可用的 Health Connect；旧手环库还需要「所有文件访问」权限。"
+        else ->
+            "Health Connect 不可用，也没有找到旧手环数据库。"
+    }
+    Card(modifier = modifier, colors = CustomColors.cardColorsOnSurfaceContainer) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = HugeIcons.Alert01,
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                if (state.error != null) "读取失败" else "还没有可用数据",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.error != null) {
+                    Button(onClick = onRetry) { Text("重试") }
+                }
+                if (state.selectedSource != HealthSource.GADGETBRIDGE &&
+                    state.healthConnectAvailable &&
+                    state.healthConnectGrantedCount == 0
+                ) {
+                    Button(onClick = onRequestHealthConnect) { Text("授权 Health Connect") }
+                }
+                if (state.selectedSource != HealthSource.HEALTH_CONNECT &&
+                    !state.storagePermissionGranted
+                ) {
+                    Button(onClick = onRequestStorage) { Text("给旧手环库授权") }
+                }
+            }
+        }
     }
 }
 
