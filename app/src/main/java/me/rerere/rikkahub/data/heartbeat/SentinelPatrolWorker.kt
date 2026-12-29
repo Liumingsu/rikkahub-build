@@ -28,6 +28,9 @@ class SentinelPatrolWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
+        if (HeartbeatLoopStore.isEnabled(context)) {
+            return Result.success(workDataOf(KEY_OUTCOME to "superseded"))
+        }
         return try {
             val outcome = SentinelPatrol.tick(context)
             Result.success(workDataOf(KEY_OUTCOME to outcome))
