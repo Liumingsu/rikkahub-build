@@ -7,10 +7,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.data.archive.ArchiveEntry
 import me.rerere.rikkahub.data.archive.LexicalSearchResult
 import me.rerere.rikkahub.data.archive.ArchiveRrf
 import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
+import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.archive.ArchiveSummaryStore
 import me.rerere.rikkahub.data.archive.ChineseLexicon
 import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingSpec
@@ -18,6 +20,9 @@ import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
 import me.rerere.rikkahub.data.heartbeat.HeartbeatArchiveStore
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadPlanner
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadStore
+import me.rerere.rikkahub.data.localmemory.LocalMemoryHit
+import me.rerere.rikkahub.data.localmemory.LocalMemoryRecall
+import me.rerere.rikkahub.data.privacy.PrivacyStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -32,17 +37,31 @@ object UnifiedRecall {
     private const val RRF_K = 60.0
     private const val SEMANTIC_WEIGHT = 0.8
     private const val KEYWORD_WEIGHT = 1.0
+    private const val LOCAL_MEMORY_WEIGHT = 0.9
+    private const val LOCAL_MEMORY_LIMIT = 8
     private const val AUTO_LIMIT = 6
     private const val AUTO_MAX_CHARS = 1_900
     private const val AUTO_PER_ITEM = 430
     private const val LEXICAL_POOL = 60
 
+    const val SOURCE_ARCHIVE_ORIGINAL = "archive_original"
     const val SOURCE_ARCHIVE_SUMMARY = "archive_summary"
     const val SOURCE_HEARTBEAT_ROUND = "heartbeat_round"
     const val SOURCE_HEARTBEAT_FINAL = "heartbeat_final"
     const val SOURCE_HEARTBEAT_RECORD = "heartbeat_record"
+    const val SOURCE_LOCAL_MEMORY = "local_memory"
 
     private val SOURCES = listOf(
+        SOURCE_ARCHIVE_ORIGINAL,
+        SOURCE_ARCHIVE_SUMMARY,
+        SOURCE_HEARTBEAT_ROUND,
+        SOURCE_HEARTBEAT_FINAL,
+        SOURCE_HEARTBEAT_RECORD,
+        SOURCE_LOCAL_MEMORY,
+    )
+
+    /** 只有这四类资料由本层落盘；往昔原文与本机记忆分别在原库维护向量。 */
+    private val INDEX_SOURCES = listOf(
         SOURCE_ARCHIVE_SUMMARY,
         SOURCE_HEARTBEAT_ROUND,
         SOURCE_HEARTBEAT_FINAL,
@@ -74,10 +93,12 @@ object UnifiedRecall {
     private var indexJob: Job? = null
 
     fun labelFor(source: String): String = when (source) {
+        SOURCE_ARCHIVE_ORIGINAL -> "往昔原文"
         SOURCE_ARCHIVE_SUMMARY -> "往昔摘要"
         SOURCE_HEARTBEAT_ROUND -> "心跳通读·分段摘要"
         SOURCE_HEARTBEAT_FINAL -> "心跳通读·总摘要"
         SOURCE_HEARTBEAT_RECORD -> "旧日心跳"
+        SOURCE_LOCAL_MEMORY -> "本机记忆"
         else -> "旧日记录"
     }
 
@@ -114,6 +135,7 @@ object UnifiedRecall {
             out += RecallDoc(
                 id = "as:${s.id}",
                 source = SOURCE_ARCHIVE_SUMMARY,
+                sessionId = s.sessionId,
                 ts = s.toAt.takeIf { it > 0L } ?: s.createdAt,
                 title = "$title · ${s.sourceLabel}第${s.round}轮",
                 text = "往昔整理摘要（${s.sourceLabel} · 第${s.round}轮）：$title\n${s.summary.trim()}",
@@ -166,7 +188,7 @@ object UnifiedRecall {
     /** 同步重建文档目录，并启动后台补向量。返回资料总数。 */
     fun rebuildIndex(context: Context): Int {
         val docs = allDocs(context)
-        for (source in SOURCES) {
+        for (source in INDEX_SOURCES) {
             RecallIndexStore.replaceSourceDocs(context, source, docs.filter { it.source == source })
         }
         startIndexing(context, docs)
@@ -227,13 +249,38 @@ object UnifiedRecall {
      * 中文关键词（ArchiveRrf 词典 BM25）+ 本地 bge-small-zh 语义余弦，RRF 融合。
      * 这两个权重只在统一召回内部用，和往昔页的排序互不影响。
      */
-    suspend fun search(context: Context, query: String, limit: Int = 8): Result {
+    suspend fun search(
+        context: Context,
+        query: String,
+        limit: Int = 8,
+        assistantId: String? = null,
+        includeLocalMemory: Boolean = true,
+    ): Result {
         val q = query.trim()
         if (q.isBlank() || limit <= 0) return Result(emptyList(), false, emptyList())
-        val docs = allDocs(context)
-        if (docs.isEmpty()) return Result(emptyList(), false, listOf("还没有可召回的摘要、心跳或往昔资料"))
+        val privacy = runCatching { PrivacyStore.load(context) }.getOrNull()
+        val docs = allDocs(context).filter {
+            it.source != SOURCE_ARCHIVE_SUMMARY || privacy == null ||
+                !PrivacyStore.isPrivateChat(privacy, it.sessionId)
+        }
+        if (docs.isEmpty()) return Result(emptyList(), false, listOf("还没有可召回的摘要或心跳"))
 
         runCatching { ChineseLexicon.ensureLoaded(context) }
+
+        data class Acc(
+            val doc: RecallDoc,
+            var fused: Double = 0.0,
+            var lexicalScore: Double? = null,
+            var semanticScore: Double? = null,
+            var lexicalRank: Int? = null,
+            var semanticRank: Int? = null,
+        )
+
+        val acc = LinkedHashMap<String, Acc>()
+        val notes = ArrayList<String>()
+        fun accFor(doc: RecallDoc): Acc = acc.getOrPut(doc.id) { Acc(doc) }
+
+        // ① 往昔摘要、心跳通读摘要、旧心跳：词法 + 落盘语义向量
         val entries = docs.map {
             ArchiveEntry(id = it.id, sessionId = it.source, at = it.ts, kind = "text", text = it.text)
         }
@@ -241,18 +288,15 @@ object UnifiedRecall {
         val lexResult = runCatching {
             ArchiveRrf.lexicalSearch(entries, q, LEXICAL_POOL)
         }.getOrElse { LexicalSearchResult(emptyList(), false, "词法检索失败", 0) }
-        val lexHits = lexResult.hits.take(LEXICAL_POOL)
-        val lexRank = HashMap<String, Int>()
-        val lexScore = HashMap<String, Double>()
-        lexHits.forEachIndexed { i, h ->
-            lexRank[h.entry.id] = i + 1
-            lexScore[h.entry.id] = h.score
+        lexResult.hits.take(LEXICAL_POOL).forEachIndexed { i, h ->
+            val d = byId[h.entry.id] ?: return@forEachIndexed
+            val a = accFor(d)
+            a.lexicalRank = i + 1
+            a.lexicalScore = h.score
+            a.fused += KEYWORD_WEIGHT / (RRF_K + i + 1)
         }
 
-        val semRank = HashMap<String, Int>()
-        val semScore = HashMap<String, Double>()
-        val notes = ArrayList<String>()
-        var semanticUsed = false
+        var summarySemanticUsed = false
         val rawSem = ArrayList<Pair<String, Double>>()
         runCatching {
             ArchiveEmbeddingRuntime.ensureStarted(context)
@@ -261,7 +305,7 @@ object UnifiedRecall {
                     val qv = enc.vector
                     val docTags = docs.associate { it.id to it.source to tagFor(documentText(it)) }
                     val seen = HashSet<String>()
-                    for (source in SOURCES) {
+                    for (source in INDEX_SOURCES) {
                         RecallIndexStore.forEachVector(context, source) { id, hash, vec ->
                             val doc = byId[id] ?: return@forEachVector
                             if (doc.source != source) return@forEachVector
@@ -271,18 +315,21 @@ object UnifiedRecall {
                             if (sim >= ArchiveSemanticSearch.LOCAL_MIN_COS) rawSem += id to sim
                         }
                     }
-                    semanticUsed = true
+                    summarySemanticUsed = true
                 }
                 is ArchiveEmbeddingRuntime.EncodeResult.Failure -> {
                     notes += "本机语义检索未参与：${enc.reason}"
                 }
             }
         }.onFailure { notes += "本机语义检索未参与：${it.message ?: "未知原因"}" }
-        if (semanticUsed) {
+        if (summarySemanticUsed) {
             rawSem.sortByDescending { it.second }
             rawSem.take(LEXICAL_POOL).forEachIndexed { i, p ->
-                semRank[p.first] = i + 1
-                semScore[p.first] = p.second
+                val d = byId[p.first] ?: return@forEachIndexed
+                val a = accFor(d)
+                a.semanticRank = i + 1
+                a.semanticScore = p.second
+                a.fused += SEMANTIC_WEIGHT / (RRF_K + i + 1)
             }
             var missingVectors = 0
             for (doc in docs) {
@@ -294,23 +341,97 @@ object UnifiedRecall {
             }
         }
 
-        val candidates = LinkedHashSet<String>()
-        candidates.addAll(lexRank.keys)
-        candidates.addAll(semRank.keys)
-        val scored = candidates.mapNotNull { id ->
-            val doc = byId[id] ?: return@mapNotNull null
-            val lr = lexRank[id]
-            val sr = semRank[id]
-            var fused = 0.0
-            if (lr != null) fused += KEYWORD_WEIGHT / (RRF_K + lr)
-            if (sr != null) fused += SEMANTIC_WEIGHT / (RRF_K + sr)
+        // ② 往昔对话原文：复用往昔自己的 BM25 + 落盘 bge-small 向量，只在非私密、未归档的条目里找。
+        var archiveSemanticUsed = false
+        val archiveEntries = runCatching { ArchiveStore.load(context) }.getOrNull()?.entries.orEmpty()
+            .filter {
+                !it.archived && it.text.isNotBlank() &&
+                    (privacy == null || !PrivacyStore.isPrivateChat(privacy, it.sessionId))
+            }
+        if (archiveEntries.isNotEmpty()) {
+            val archiveById = HashMap<String, RecallDoc>(archiveEntries.size * 2)
+            fun archiveDoc(entry: ArchiveEntry): RecallDoc {
+                val id = "ao:${entry.id}"
+                return archiveById.getOrPut(id) {
+                    val who = if (entry.kind == "user") "诉诉" else "先生"
+                    val body = entry.text.trim()
+                    RecallDoc(
+                        id = id,
+                        source = SOURCE_ARCHIVE_ORIGINAL,
+                        ts = entry.at,
+                        title = "往昔原文 · $who · ${parseDate(entry.at)}",
+                        text = if (body.length > 6_000) body.take(6_000) else body,
+                    )
+                }
+            }
+
+            val archiveLex = runCatching {
+                ArchiveRrf.lexicalSearch(archiveEntries, q, LEXICAL_POOL)
+            }.getOrElse { LexicalSearchResult(emptyList(), false, "往昔词法检索失败", 0) }
+            archiveLex.hits.take(LEXICAL_POOL).forEachIndexed { i, h ->
+                val a = accFor(archiveDoc(h.entry))
+                a.lexicalRank = i + 1
+                a.lexicalScore = h.score
+                a.fused += KEYWORD_WEIGHT / (RRF_K + i + 1)
+            }
+
+            val archiveSem = runCatching {
+                ArchiveSemanticSearch.search(context, archiveEntries, q, "", "")
+            }.getOrNull()
+            archiveSem?.notes?.take(2)?.let { notes += it }
+            val outcome = archiveSem?.outcome
+            if (outcome != null) {
+                archiveSemanticUsed = true
+                outcome.candidates.take(LEXICAL_POOL).forEachIndexed { i, c ->
+                    val a = accFor(archiveDoc(c.entry))
+                    a.semanticRank = i + 1
+                    a.semanticScore = c.score
+                    a.fused += SEMANTIC_WEIGHT / (RRF_K + i + 1)
+                }
+            }
+        }
+
+        // ③ 当前助手的本机记忆：只调 LocalMemoryRecall（它自己排除私密条目和私密会话来源）。
+        if (includeLocalMemory && !assistantId.isNullOrBlank()) {
+            val localOutcome = runCatching {
+                withTimeoutOrNull(1_500) {
+                    LocalMemoryRecall.recall(
+                        context = context,
+                        assistantId = assistantId,
+                        query = q,
+                        limit = LOCAL_MEMORY_LIMIT,
+                    )
+                }
+            }.getOrNull()
+            localOutcome?.semanticFallbackReason?.takeIf { it.isNotBlank() }?.let {
+                notes += "本机记忆语义未参与：$it"
+            }
+            localOutcome?.hits.orEmpty().forEachIndexed { i, hit: LocalMemoryHit ->
+                val entry = hit.entry
+                val a = accFor(
+                    RecallDoc(
+                        id = "lm:${entry.id}",
+                        source = SOURCE_LOCAL_MEMORY,
+                        assistantId = entry.assistantId,
+                        ts = if (entry.updatedAt > 0L) entry.updatedAt else entry.createdAt,
+                        title = "本机记忆",
+                        text = entry.content.trim(),
+                    )
+                )
+                a.semanticRank = i + 1
+                a.semanticScore = hit.fusedScore
+                a.fused += LOCAL_MEMORY_WEIGHT / (RRF_K + i + 1)
+            }
+        }
+
+        val scored = acc.values.map { a ->
             Hit(
-                doc = doc,
-                score = fused,
-                lexicalScore = lexScore[id],
-                semanticScore = semScore[id],
-                lexicalRank = lr,
-                semanticRank = sr,
+                doc = a.doc,
+                score = a.fused,
+                lexicalScore = a.lexicalScore,
+                semanticScore = a.semanticScore,
+                lexicalRank = a.lexicalRank,
+                semanticRank = a.semanticRank,
             )
         }.sortedWith(
             compareByDescending<Hit> { it.score }
@@ -318,7 +439,7 @@ object UnifiedRecall {
                 .thenByDescending { it.lexicalScore ?: 0.0 }
                 .thenByDescending { it.doc.ts }
         )
-        return Result(scored.take(limit), semanticUsed, notes)
+        return Result(scored.take(limit), summarySemanticUsed || archiveSemanticUsed, notes)
     }
 
     private fun parseDate(ms: Long): String =
