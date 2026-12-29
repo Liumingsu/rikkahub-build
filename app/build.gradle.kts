@@ -216,6 +216,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.health.connect.client)
     implementation(libs.termux.terminal.view) {
         // terminal-emulator 由仓库内的 :terminal 模块提供, 不再引入上游 aar
         exclude(group = "com.termux.termux-app", module = "terminal-emulator")
