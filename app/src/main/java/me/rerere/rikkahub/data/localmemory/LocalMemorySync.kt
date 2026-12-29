@@ -122,10 +122,19 @@ object LocalMemorySync {
                 if (link != null) {
                     val cloudItem = cloud.firstOrNull { it.id.toLongOrNull() == link.cloudId }
                     if (cloudItem != null) {
+                        // 即使本轮云端删除成功，快照里仍留着这条；标记已处理，避免下面把同一条又导入回本机。
+                        usedCloud += link.cloudId
                         val ok = runCatching { MemoryCloudClient.delete(link.cloudId, "本机已删除") }.getOrDefault(false)
-                        if (ok) deletedCloud++ else errors += "删除云端 #${link.cloudId} 失败"
+                        if (ok) {
+                            deletedCloud++
+                            links.remove(entry.id)
+                        } else {
+                            // 失败时保留映射，下次重试，不能让云端旧条目在后续导入阶段“复活”。
+                            errors += "删除云端 #${link.cloudId} 失败"
+                        }
+                    } else {
+                        links.remove(entry.id)
                     }
-                    links.remove(entry.id)
                 }
                 continue
             }
