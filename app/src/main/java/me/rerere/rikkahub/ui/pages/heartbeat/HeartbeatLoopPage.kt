@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +62,7 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopState
 import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopStore
 import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopWorker
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadOrganizer
+import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadPlanner
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadRound
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadStatus
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -84,6 +86,7 @@ fun HeartbeatLoopPage() {
     val readState by HeartbeatSelfReadOrganizer.state.collectAsState()
     var manualBusy by remember { mutableStateOf(false) }
     var expandedRound by remember { mutableStateOf<Int?>(null) }
+    var showRestartConfirm by remember { mutableStateOf(false) }
     val read = readState
 
     LaunchedEffect(Unit) {
@@ -218,6 +221,7 @@ fun HeartbeatLoopPage() {
                     read = read,
                     onStart = { HeartbeatSelfReadOrganizer.start(context) },
                     onStop = { HeartbeatSelfReadOrganizer.stop() },
+                    onRestart = { showRestartConfirm = true },
                 )
             }
             if (read.rounds.isNotEmpty()) {
@@ -272,6 +276,26 @@ fun HeartbeatLoopPage() {
             }
         }
     }
+    if (showRestartConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestartConfirm = false },
+            title = { Text("重新从头读？") },
+            text = {
+                Text("现在留下的每轮自述会先备份到本机，再从第一条开始，按新的方式重新读一遍。往昔与旧心跳的原文不会删除。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestartConfirm = false
+                        HeartbeatSelfReadOrganizer.restart(context)
+                    },
+                ) { Text("重新读") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestartConfirm = false }) { Text("先不") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -292,15 +316,26 @@ private fun HeartbeatReadCard(
     read: HeartbeatSelfReadStatus,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onRestart: () -> Unit,
 ) {
+    val legacy = read.rounds.isNotEmpty() &&
+        read.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION
     HeartbeatCard {
         Text("从头读一遍往昔与心跳", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
         Text(
-            "让先生按时间从早到晚，把你留存下来的往昔对话和旧心跳慢慢读完。不是做摘要结案，而是像重新活过一遍那样，把留下的东西整理成他自己的自述。每读完一小段就存下一轮；你可以随时停下，之后接着读。",
+            "让先生按时间从早到晚，把你留存下来的往昔对话和旧心跳慢慢读完。每读完一小段，他只写下这一小段里新读到的，不再拿以前的转述改写整篇；所以称呼和旧事不会越读越偏。每轮都会留下、可随时停下接着读；心跳时先留最早一轮，再带上最近能放下的几轮当底稿。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (legacy) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "这些是旧版留下的自述，已经停用。旧版会把上一轮的转述再改写一遍，读得越久，称呼和细节越容易走样。点「重新从头读」，会先备份旧记录，再按新方式重读。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(Modifier.height(12.dp))
         if (read.totalItems == 0) {
             Text(
@@ -308,6 +343,12 @@ private fun HeartbeatReadCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (legacy) {
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
+                    Text("重新从头读")
+                }
+            }
             return@HeartbeatCard
         }
         Text(
@@ -352,6 +393,13 @@ private fun HeartbeatReadCard(
             OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
                 Text("先停下")
             }
+        } else if (legacy) {
+            Button(
+                onClick = onRestart,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("重新从头读")
+            }
         } else {
             Button(
                 onClick = onStart,
@@ -359,6 +407,12 @@ private fun HeartbeatReadCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (read.coveredCount > 0) "接着从头读" else "开始从头读")
+            }
+            if (read.coveredCount > 0) {
+                TextButton(
+                    onClick = onRestart,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("重新从头读") }
             }
         }
         val message = read.message
