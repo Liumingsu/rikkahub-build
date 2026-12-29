@@ -4,7 +4,7 @@ package me.rerere.rikkahub.data.localmemory
  * 本机长期记忆（local_memory）数据模型。
  *
  * 与云端 memory_library.db / MemoryLocalStore（只读云端快照）完全独立：
- * 这里的数据只存在本机 local_memory.db，不上传、不镜像云端、不读取云端。
+ * 这里的数据以本机 local_memory.db 为主库，由 `LocalMemorySync` 按助手同步到云端副本；本模块自身不直接读写云端。
  */
 
 /** 条目状态：active=可召回；paused=暂停参与召回/搜索但保留；deleted=软删除（仅历史与恢复可见）。 */
