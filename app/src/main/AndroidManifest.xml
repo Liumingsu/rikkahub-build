@@ -216,10 +216,30 @@
     android:theme="@android:style/Theme.Translucent.NoTitleBar"
     android:showWhenLocked="true"
     android:turnScreenOn="true" />
+    <!-- Health Connect 要求：授权前展示数据用途说明；缺少它系统会直接关掉授权页 -->
+    <activity
+      android:name=".ui.activity.HealthConnectRationaleActivity"
+      android:exported="true"
+      android:label="健康数据使用说明"
+      android:theme="@style/Theme.Rikkahub">
+      <intent-filter>
+        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+      </intent-filter>
+    </activity>
+    <activity-alias
+      android:name=".ui.activity.ViewPermissionUsageActivity"
+      android:exported="true"
+      android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+      android:targetActivity=".ui.activity.HealthConnectRationaleActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+      </intent-filter>
+    </activity-alias>
   <service
-    android:name=".service.VoiceWakeService"
-    android:exported="false"
-    android:foregroundServiceType="microphone" />
+      android:name=".service.VoiceWakeService"
+      android:exported="false"
+      android:foregroundServiceType="microphone" />
   <receiver
       android:name=".data.heartbeat.SentinelIngressReceiver"
       android:exported="true">
