@@ -608,6 +608,38 @@ class AgentLoopTest {
         assertEquals(0, noticeHooks.calls)
         assertTrue(message.parts.none { it is UIMessagePart.Notice })
     }
+
+    @Test
+    fun `step tools replace request tools for the model and tool execution`() = runTest {
+        var executed = 0
+        val initial = tool("initial")
+        val dynamic = tool("dynamic") {
+            executed++
+            ok()
+        }
+        val dynamicHooks = object : AgentHooks by hooks {
+            override suspend fun prepareStep(messages: List<UIMessage>) = StepRequest(
+                messages = messages,
+                params = TextGenerationParams(model = model),
+                tools = listOf(dynamic),
+            )
+        }
+        provider.stream {
+            toolCall("call1", "dynamic")
+            finish()
+        }
+        provider.stream {
+            text("done")
+            finish()
+        }
+
+        val message = runToEnd(request(tools = listOf(initial)), dynamicHooks).finished().message
+
+        assertEquals(1, executed)
+        assertEquals("ok", message.tool("call1").outputText())
+        assertEquals(listOf("dynamic"), provider.requests[0].params.tools.map { it.name })
+        assertEquals(listOf("dynamic"), provider.requests[1].params.tools.map { it.name })
+    }
 }
 
 /** 按调用顺序依次返回预设的响应，并记录每次请求 */
