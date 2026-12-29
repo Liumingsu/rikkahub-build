@@ -25,6 +25,7 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.privacy.PrivacyStore
 import me.rerere.rikkahub.data.repository.CloudMemory
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 
 /**
@@ -89,7 +90,11 @@ object WhiffRuntime {
                     try {
                         withTimeoutOrNull(MEMORY_TIMEOUT_MS) {
                             // 先多取一些，再按冷却过滤，避免前几名刚好都在冷却里而整路空掉
-                            MemoryCloudClient.searchBrief(query, k = WhiffPlanner.MAX_MEMORIES * 4)
+                            MemoryCloudClient.searchBrief(
+                                q = query,
+                                k = WhiffPlanner.MAX_MEMORIES * 4,
+                                character = CloudMemoryIdentity.characterFor(assistant),
+                            )
                         } ?: emptyList()
                     } catch (e: CancellationException) {
                         throw e
