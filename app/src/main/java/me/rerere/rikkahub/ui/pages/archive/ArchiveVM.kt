@@ -17,8 +17,12 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.archive.ArchiveEntry
 import me.rerere.rikkahub.data.archive.ArchiveImporter
 import me.rerere.rikkahub.data.archive.ArchiveManualImport
+import me.rerere.rikkahub.data.archive.ArchiveOrganizerState
 import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
 import me.rerere.rikkahub.data.archive.ArchiveStore
+import me.rerere.rikkahub.data.archive.ArchiveSummary
+import me.rerere.rikkahub.data.archive.ArchiveSummaryOrganizer
+import me.rerere.rikkahub.data.archive.ArchiveSummaryStore
 import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
 import me.rerere.rikkahub.data.archive.ArchiveVersion
 import me.rerere.rikkahub.data.archive.ArchiveVersionStore
@@ -100,6 +104,18 @@ class ArchiveVM(
     var vectorMsg by mutableStateOf<String?>(null)
         private set
 
+    // 先生留下的摘要册
+    var summaries by mutableStateOf<List<ArchiveSummary>>(emptyList())
+        private set
+    var organizer by mutableStateOf(ArchiveOrganizerState())
+        private set
+    var showOrganizeConfirm by mutableStateOf(false)
+        private set
+    var showSummaries by mutableStateOf(false)
+        private set
+    var summaryDetail by mutableStateOf<ArchiveSummary?>(null)
+        private set
+
     // 详情 / 编辑 / 删除 / 版本
     var detail by mutableStateOf<ArchiveEntry?>(null)
         private set
@@ -178,6 +194,16 @@ class ArchiveVM(
         }
         // 首次进入往昔时加载列表
         refreshList()
+        refreshSummaries()
+        scope.launch {
+            ArchiveSummaryOrganizer.state.collect { next ->
+                val previous = organizer
+                organizer = next
+                if (next.running != previous.running || next.roundsCreated != previous.roundsCreated) {
+                    refreshSummaries()
+                }
+            }
+        }
         // 重开 App 后首次进入往昔时，把上次选过的向量索引从 filesDir 自动载入
         scope.launch {
             val n = withContext(Dispatchers.IO) {
@@ -336,6 +362,55 @@ class ArchiveVM(
 
     fun dismissImportMsg() {
         importMsg = null
+    }
+
+    // ---- 先生整理往昔 / 摘要册 ----
+
+    private fun refreshSummaries() {
+        scope.launch {
+            val next = withContext(Dispatchers.IO) {
+                ArchiveSummaryStore.load(appContext).summaries.sortedWith(
+                    compareByDescending<ArchiveSummary> { it.createdAt }
+                        .thenByDescending { it.id }
+                )
+            }
+            summaries = next
+        }
+    }
+
+    fun openOrganizeConfirm() {
+        if (organizer.running) return
+        showOrganizeConfirm = true
+    }
+
+    fun closeOrganizeConfirm() {
+        showOrganizeConfirm = false
+    }
+
+    fun confirmOrganize() {
+        showOrganizeConfirm = false
+        ArchiveSummaryOrganizer.start(appContext)
+    }
+
+    fun cancelOrganize() {
+        ArchiveSummaryOrganizer.cancel()
+    }
+
+    fun openSummaries() {
+        refreshSummaries()
+        showSummaries = true
+    }
+
+    fun closeSummaries() {
+        showSummaries = false
+    }
+
+    fun openSummaryDetail(summary: ArchiveSummary) {
+        summaryDetail = summary
+    }
+
+    fun closeSummaryDetail() {
+        summaryDetail = null
     }
 
     fun openClearDialog() {
