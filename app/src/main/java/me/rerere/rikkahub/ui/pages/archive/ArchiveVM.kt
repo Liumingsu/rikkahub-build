@@ -822,7 +822,7 @@ class ArchiveVM(
 
     fun confirmDeleteOfflineModel() {
         confirmDeleteOffline = false
-        ArchiveSemanticSearch.clearLocalIndex()
+        ArchiveSemanticSearch.clearLocalIndex(appContext)
         ArchiveEmbeddingRuntime.startDelete(appContext)
         offlineNotice = "正在删除模型文件…"
     }
