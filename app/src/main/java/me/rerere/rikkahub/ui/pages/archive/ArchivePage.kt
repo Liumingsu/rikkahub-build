@@ -29,6 +29,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -57,6 +58,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.rikkahub.data.archive.ArchiveEntry
+import me.rerere.rikkahub.data.archive.ArchiveSummary
 import me.rerere.rikkahub.data.archive.ArchiveVersion
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -147,6 +149,68 @@ fun ArchivePage() {
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                 )
+            }
+
+            item {
+                val organizer = vm.organizer
+                val running = organizer.running
+                CardGroup {
+                    item(
+                        onClick = { vm.openSummaries() },
+                        headlineContent = { Text("先生留下的摘要") },
+                        supportingContent = {
+                            Text(
+                                if (vm.summaries.isEmpty()) {
+                                    "还没有摘要。让先生整理往昔后，每一轮都会留在这里。"
+                                } else {
+                                    "共 ${vm.summaries.size} 轮 · 最近：" +
+                                        vm.summaries.first().summary.replace('\n', ' ').take(46) +
+                                        if (vm.summaries.first().summary.length > 46) "…" else ""
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingContent = {
+                            if (vm.summaries.isNotEmpty()) {
+                                Text(
+                                    "回看",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                    )
+                    item(
+                        onClick = {
+                            if (running) vm.cancelOrganize() else vm.openOrganizeConfirm()
+                        },
+                        headlineContent = {
+                            Text(if (running) "先生正在整理往昔…" else "让先生整理全部往昔")
+                        },
+                        supportingContent = {
+                            Text(
+                                when {
+                                    running -> organizer.message.ifBlank { "一段一段慢慢来" } +
+                                        "（点这里可以先停下）"
+                                    organizer.message.isNotBlank() -> organizer.message
+                                    else -> "原文一条都不动，先生自己决定留下什么，每一轮摘要都会收好。"
+                                },
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingContent = {
+                            if (running) {
+                                Text(
+                                    "先停下",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        },
+                    )
+                }
             }
 
             item {
@@ -987,6 +1051,116 @@ fun ArchivePage() {
             },
             dismissButton = {
                 TextButton(onClick = { vm.cancelRestore() }) { Text("再想想") }
+            },
+        )
+    }
+
+    if (vm.showOrganizeConfirm) {
+        AlertDialog(
+            onDismissRequest = { vm.closeOrganizeConfirm() },
+            title = { Text("让先生整理全部往昔？") },
+            text = {
+                Text(
+                    "先生会一段一段重新读过往，在后台把每段对话整理成摘要，一轮一轮接着往下写。" +
+                        "原来的对话一条都不会删；整理好的每一轮都会收进「先生留下的摘要」，你随时可以翻看。\n\n" +
+                        "整理时会用你现在用的聊天模型，第一次可能要多等一会儿。中途停下也没关系，已经留好的摘要会保留。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.confirmOrganize() }) { Text("开始整理") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.closeOrganizeConfirm() }) { Text("先不用") }
+            },
+        )
+    }
+
+    if (vm.showSummaries) {
+        AlertDialog(
+            onDismissRequest = { vm.closeSummaries() },
+            title = { Text("先生留下的摘要") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (vm.summaries.isEmpty()) {
+                        Text(
+                            "还没有摘要。让先生整理往昔，或者触发一次上下文压缩后，这里会留下他亲手写的每一轮。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        vm.summaries.forEachIndexed { index, summary ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { vm.openSummaryDetail(summary) }
+                                    .padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    summary.sessionTitle.ifBlank { "未命名往昔" } +
+                                        " · 第 ${summary.round} 轮",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    summary.sourceLabel + " · " +
+                                        fullFmt.format(Date(summary.createdAt)) +
+                                        if (summary.coveredCount > 0) " · 覆盖 ${summary.coveredCount} 条" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    summary.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (index < vm.summaries.lastIndex) HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.closeSummaries() }) { Text("关闭") }
+            },
+        )
+    }
+
+    val summaryDetail: ArchiveSummary? = vm.summaryDetail
+    if (summaryDetail != null) {
+        AlertDialog(
+            onDismissRequest = { vm.closeSummaryDetail() },
+            title = {
+                Text(
+                    summaryDetail.sessionTitle.ifBlank { "未命名往昔" } +
+                        " · 第 ${summaryDetail.round} 轮摘要"
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        summaryDetail.sourceLabel + " · " +
+                            fullFmt.format(Date(summaryDetail.createdAt)) +
+                            if (summaryDetail.coveredCount > 0) " · 覆盖 ${summaryDetail.coveredCount} 条" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        summaryDetail.summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.closeSummaryDetail() }) { Text("收起") }
             },
         )
     }
