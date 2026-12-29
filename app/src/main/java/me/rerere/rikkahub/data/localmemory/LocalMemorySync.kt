@@ -120,7 +120,7 @@ object LocalMemorySync {
             val link = links[entry.id]
             if (entry.status == LocalMemoryStatus.DELETED) {
                 if (link != null) {
-                    val cloudItem = cloud.firstOrNull { it.id == link.cloudId }
+                    val cloudItem = cloud.firstOrNull { it.id.toLongOrNull() == link.cloudId }
                     if (cloudItem != null) {
                         val ok = runCatching { MemoryCloudClient.delete(link.cloudId, "本机已删除") }.getOrDefault(false)
                         if (ok) deletedCloud++ else errors += "删除云端 #${link.cloudId} 失败"
@@ -129,14 +129,15 @@ object LocalMemorySync {
                 }
                 continue
             }
-            val existing = link?.let { l -> cloud.firstOrNull { it.id == l.cloudId } }
+            val existing = link?.let { l -> cloud.firstOrNull { it.id.toLongOrNull() == l.cloudId } }
             if (existing != null) {
-                usedCloud += existing.id
+                val existingId = existing.id.toLongOrNull() ?: continue
+                usedCloud += existingId
                 if (link != null && link.hash == hash) continue
                 val title = existing.title.ifBlank { entry.summary.take(18) }
                 val ok = runCatching {
                     MemoryCloudClient.update(
-                        id = existing.id,
+                        id = existingId,
                         content = entry.content,
                         title = title,
                         tags = entry.tags,
@@ -146,18 +147,22 @@ object LocalMemorySync {
                     )
                 }.getOrDefault(false)
                 if (ok) {
-                    links[entry.id] = Link(existing.id, hash)
+                    links[entry.id] = Link(existingId, hash)
                     updatedCloud++
                 } else errors += "更新云端 #${existing.id} 失败"
                 continue
             }
             // 首次对接或映射丢失：正文相同的云记忆直接认领，避免重复创建
-            val match = cloud.firstOrNull { it.id !in usedCloud && normalize(it.content) == normalize(entry.content) }
+            val match = cloud.firstOrNull {
+                val cid = it.id.toLongOrNull()
+                cid != null && cid !in usedCloud && normalize(it.content) == normalize(entry.content)
+            }
             if (match != null) {
-                usedCloud += match.id
+                val matchId = match.id.toLongOrNull() ?: continue
+                usedCloud += matchId
                 val ok = runCatching {
                     MemoryCloudClient.update(
-                        id = match.id,
+                        id = matchId,
                         content = entry.content,
                         title = entry.summary.take(18),
                         tags = entry.tags,
@@ -167,7 +172,7 @@ object LocalMemorySync {
                     )
                 }.getOrDefault(false)
                 if (ok) {
-                    links[entry.id] = Link(match.id, hash)
+                    links[entry.id] = Link(matchId, hash)
                     linked++
                 } else errors += "认领云端 #${match.id} 失败"
                 continue
@@ -193,7 +198,7 @@ object LocalMemorySync {
         links.keys.removeAll { it !in localIds }
 
         for (item in cloud) {
-            if (item.id in usedCloud || item.content.isBlank()) continue
+            if (item.id.toLongOrNull() in usedCloud || item.content.isBlank()) continue
             val created = runCatching {
                 LocalMemoryStore.create(
                     context = context,
@@ -203,14 +208,15 @@ object LocalMemorySync {
                         summary = item.title.takeIf { it.isNotBlank() },
                         tags = item.tags,
                         pinned = item.pinned,
-                        important = item.importance >= 4,
+                        important = (item.importance ?: 0) >= 4,
                     ),
                     source = LocalMemoryPolicy.SOURCE_MODEL,
                     actor = LocalMemoryPolicy.ACTOR_MODEL,
                 )
             }.getOrNull()
             if (created != null) {
-                links[created.id] = Link(item.id, entryHash(created))
+                val cloudId = item.id.toLongOrNull() ?: continue
+                links[created.id] = Link(cloudId, entryHash(created))
                 imported++
             } else errors += "导入云端 #${item.id} 失败"
         }
