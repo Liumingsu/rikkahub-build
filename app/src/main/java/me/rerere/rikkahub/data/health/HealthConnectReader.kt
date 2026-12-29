@@ -175,15 +175,32 @@ object HealthConnectReader {
 
         val sleepSummaries = if (canSleep) {
             val sessions = readAll<SleepSessionRecord>(client, range7)
-            val staged = sessions.filter { it.stages.isNotEmpty() }
+            val kept = mutableListOf<SleepSessionRecord>()
             sessions
-                .filter { record ->
-                    record.stages.isNotEmpty() || staged.none { detailed ->
-                        record.startTime < detailed.endTime && detailed.startTime < record.endTime
+                .sortedWith(
+                    compareByDescending<SleepSessionRecord> { record ->
+                        when {
+                            record.stages.any {
+                                it.stage == SleepSessionRecord.STAGE_TYPE_DEEP ||
+                                    it.stage == SleepSessionRecord.STAGE_TYPE_REM
+                            } -> 2
+                            record.stages.isNotEmpty() -> 1
+                            else -> 0
+                        }
+                    }.thenByDescending { record ->
+                        Duration.between(record.startTime, record.endTime).toMinutes()
+                    }
+                )
+                .forEach { record ->
+                    if (kept.none { keptSession ->
+                            record.startTime < keptSession.endTime &&
+                                keptSession.startTime < record.endTime
+                        }
+                    ) {
+                        kept += record
                     }
                 }
-                .sortedByDescending { it.startTime }
-                .map { record -> mapSleep(record) }
+            kept.sortedByDescending { it.startTime }.map { record -> mapSleep(record) }
         } else {
             emptyList()
         }
