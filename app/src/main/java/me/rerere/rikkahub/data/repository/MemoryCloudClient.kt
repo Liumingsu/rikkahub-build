@@ -135,41 +135,45 @@ object MemoryCloudClient {
     fun isConfigured(): Boolean =
         BuildConfig.MEMORY_CLOUD_URL.trim().isNotEmpty() && BuildConfig.MEMORY_CLOUD_TOKEN.trim().isNotEmpty()
 
-    suspend fun search(
-        q: String = "",
-        layer: String? = null,
-        source: String? = null,
-        k: Int = 120,
-        offset: Int = 0,
-    ): List<CloudMemory> = searchPage(
-        q = q,
-        layer = layer,
-        source = source,
-        k = k,
-        offset = offset,
-    ).items
+suspend fun search(
+  q: String = "",
+  layer: String? = null,
+  source: String? = null,
+  k: Int = 120,
+  offset: Int = 0,
+  character: String = "",
+  ): List<CloudMemory> = searchPage(
+  q = q,
+  layer = layer,
+  source = source,
+  k = k,
+  offset = offset,
+  character = character,
+  ).items
 
     /**
      * 分页搜索云端记忆（GET /rest/search）：返回本页 [CloudSearchPage.items] 与云端给出的命中总数 [CloudSearchPage.total]。
      * 服务端没给 total（或不是数字）时回退为本页条数；其余请求参数与错误处理同 [search]。
      * [search] 保留旧签名（默认 k=120）委托到这里，现有工具与调用方不受影响。
      */
-    suspend fun searchPage(
-        q: String = "",
-        layer: String? = null,
-        source: String? = null,
-        k: Int = 30,
-        offset: Int = 0,
-    ): CloudSearchPage = withContext(Dispatchers.IO) {
+suspend fun searchPage(
+  q: String = "",
+  layer: String? = null,
+  source: String? = null,
+  k: Int = 30,
+  offset: Int = 0,
+  character: String = "",
+  ): CloudSearchPage = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/search")
             .toHttpUrlOrNull()
             ?.newBuilder()
             ?.apply {
                 if (q.isNotBlank()) addQueryParameter("q", q)
-                if (!layer.isNullOrBlank()) addQueryParameter("layer", layer)
-                if (!source.isNullOrBlank()) addQueryParameter("source", source)
-                addQueryParameter("k", k.toString())
+  if (!layer.isNullOrBlank()) addQueryParameter("layer", layer)
+  if (!source.isNullOrBlank()) addQueryParameter("source", source)
+  if (character.isNotBlank()) addQueryParameter("character", character)
+  addQueryParameter("k", k.toString())
                 addQueryParameter("offset", offset.toString())
             }
             ?.build()
@@ -263,12 +267,13 @@ object MemoryCloudClient {
      * 取与 [q] 相关的云端记忆提示块，可同时带上最近发生的 [recent] 条与刚捞到的 [candidates] 条素材。
      * 返回服务端渲染好的 block 文本（缺省空串）。
      */
-    suspend fun context(
-        q: String = "",
-        k: Int = 6,
-        recent: Int = 0,
-        candidates: Int = 0,
-    ): String = withContext(Dispatchers.IO) {
+suspend fun context(
+  q: String = "",
+  k: Int = 6,
+  recent: Int = 0,
+  candidates: Int = 0,
+  character: String = "",
+  ): String = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/context")
             .toHttpUrlOrNull()
@@ -276,8 +281,9 @@ object MemoryCloudClient {
             ?.apply {
                 addQueryParameter("q", q)
                 addQueryParameter("k", k.toString())
-                if (recent > 0) addQueryParameter("recent", recent.toString())
-                if (candidates > 0) addQueryParameter("candidates", candidates.toString())
+  if (recent > 0) addQueryParameter("recent", recent.toString())
+  if (candidates > 0) addQueryParameter("candidates", candidates.toString())
+  if (character.isNotBlank()) addQueryParameter("character", character)
             }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
@@ -286,12 +292,15 @@ object MemoryCloudClient {
     }
 
     /** 最近发生的几条云端记忆（按发生时间倒序，服务端按天分散） */
-    suspend fun recent(limit: Int = 5): List<CloudMemory> = withContext(Dispatchers.IO) {
+suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val url = (base + "/rest/recent")
             .toHttpUrlOrNull()
             ?.newBuilder()
-            ?.apply { addQueryParameter("limit", limit.toString()) }
+    ?.apply {
+        addQueryParameter("limit", limit.toString())
+        if (character.isNotBlank()) addQueryParameter("character", character)
+    }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
         val body = getJson(url.toString(), chatClient)
