@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * 本机长期记忆存储：独立 SQLite 数据库 `local_memory.db`，与云端镜像（`memory_library.db` /
- * `MemoryLocalStore`）完全分离，不读云端、不写云端、不上传。
+ * `MemoryLocalStore`）分离；本机为主库，云端副本由 `LocalMemorySync` 按助手增量同步。
  *
  * 表：
  * - `local_memory_entries`：当前条目（按 assistant_id 隔离；软删只是 status=deleted，行保留）。
