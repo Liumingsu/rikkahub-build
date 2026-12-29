@@ -13,6 +13,7 @@ import java.security.MessageDigest
 data class RecallDoc(
     val id: String,
     val source: String,
+    val sessionId: String = "",
     val assistantId: String = "",
     val ts: Long = 0L,
     val title: String = "",
