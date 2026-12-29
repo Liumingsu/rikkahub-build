@@ -73,7 +73,7 @@ private val heartbeatTimeFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", 
 
 /**
  * 先生自己的心跳：醒来、决定说话或沉默、自己选下一次睡多久；
- * 以及“从头读一遍往昔与心跳”，每轮自述都能在这里展开查看。
+ * 以及“从头读一遍往昔与心跳”，每一段摘要和最后的压缩总摘要都能在这里查看。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -224,10 +224,37 @@ fun HeartbeatLoopPage() {
                     onRestart = { showRestartConfirm = true },
                 )
             }
+            if (read.finalSummary.isNotBlank()) {
+                item {
+                    HeartbeatCard {
+                        Text("压缩总摘要", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "他读完全部往昔与旧心跳，再把留下的 ${read.finalSummaryRoundCount} 段摘要合成的一篇自述。以后每一次心跳，他带上的就是这一篇。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (read.finalSummaryAt > 0L) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "写成于 ${formatTime(read.finalSummaryAt)}" +
+                                    if (read.finalSummaryModelName.isNotBlank()) " · ${read.finalSummaryModelName}" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SelectionContainer {
+                            Text(read.finalSummary, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
             if (read.rounds.isNotEmpty()) {
                 item {
                     Text(
-                        "他留下的自述",
+                        if (read.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION) "他留下的旧版自述"
+                        else "他留下的分段摘要",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(top = 6.dp, start = 4.dp),
                     )
@@ -281,7 +308,7 @@ fun HeartbeatLoopPage() {
             onDismissRequest = { showRestartConfirm = false },
             title = { Text("重新从头读？") },
             text = {
-                Text("现在留下的每轮自述会先备份到本机，再从第一条开始，按新的方式重新读一遍。往昔与旧心跳的原文不会删除。")
+                Text("现在留下的分段摘要会先备份到本机，再从第一条开始，按新的方式重读并合成一篇压缩总摘要。往昔与旧心跳的原文不会删除。")
             },
             confirmButton = {
                 TextButton(
@@ -324,14 +351,14 @@ private fun HeartbeatReadCard(
         Text("从头读一遍往昔与心跳", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
         Text(
-            "让先生按时间从早到晚，把你留存下来的往昔对话和旧心跳慢慢读完。每读完一小段，他只写下这一小段里新读到的，不再拿以前的转述改写整篇；所以称呼和旧事不会越读越偏。每轮都会留下、可随时停下接着读；心跳时先留最早一轮，再带上最近能放下的几轮当底稿。",
+            "让先生按时间从早到晚，把你留存下来的往昔对话和旧心跳慢慢读完。每读完一批（大概二百条，长内容会按篇幅自动拆开），他写下一段摘要，各段互不覆盖、可随时停下接着读；全部读完后，他会把留下的所有摘要再读一遍，压成一篇总摘要。以后每次心跳，他带的底稿就是这篇总摘要。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (legacy) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "这些是旧版留下的自述，已经停用。旧版会把上一轮的转述再改写一遍，读得越久，称呼和细节越容易走样。点「重新从头读」，会先备份旧记录，再按新方式重读。",
+                "这些是旧版留下的分段自述，还没有最后的压缩总摘要。点「重新从头读」，会先备份旧记录，再按新方式重读；在点重读之前，心跳仍会先用旧版自述当底稿。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -357,9 +384,21 @@ private fun HeartbeatReadCard(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "已读 ${read.coveredCount}/${read.totalItems} 条 · 留下 ${read.rounds.size} 轮自述",
+            "已读 ${read.coveredCount}/${read.totalItems} 条 · 留下 ${read.rounds.size} 段摘要",
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (!legacy && read.rounds.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (read.finalSummary.isNotBlank() && !read.needsFinalSummary) {
+                    "压缩总摘要已生成 · ${read.finalSummary.length} 字"
+                } else {
+                    "压缩总摘要还未生成"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         if (read.running) {
             LinearProgressIndicator(
@@ -371,19 +410,26 @@ private fun HeartbeatReadCard(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "正在读。可以随时停下，已经留下的轮次都会保存。",
+                if (read.remainingBatches > 0) "正在读。可以随时停下，已经留下的分段摘要都会保存。"
+                else "原文已经读完，正在把分段摘要合成压缩总摘要。可以随时停下，已经留下的摘要都会保存。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else if (read.remainingBatches > 0) {
+        } else if (!legacy && read.remainingBatches > 0) {
             Text(
-                "还没读的大概还要 ${read.remainingBatches} 轮，每轮会请当前聊天模型读一小段；需要网络，也需要一点时间。",
+                "还没读的大概还要 ${read.remainingBatches} 批，每批最多约 200 条、以 6 万字为上限；会请当前聊天模型来读，需要网络，也需要一点时间。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else {
+        } else if (!legacy && read.needsFinalSummary) {
             Text(
-                "从头读完了。以后有新出现的条目，这里会接着往后读。",
+                "原文都读完了。还要把留下的这些摘要再读一遍，写成一篇压缩总摘要。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (!legacy && read.finalSummary.isNotBlank()) {
+            Text(
+                "从头读完了。以后有新出现的条目，这里会接着往后读，并在读完后重新合成总摘要。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -403,12 +449,19 @@ private fun HeartbeatReadCard(
         } else {
             Button(
                 onClick = onStart,
-                enabled = read.remainingBatches > 0,
+                enabled = read.remainingBatches > 0 || read.needsFinalSummary,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (read.coveredCount > 0) "接着从头读" else "开始从头读")
+                Text(
+                    when {
+                        read.remainingBatches > 0 && read.coveredCount > 0 -> "接着从头读"
+                        read.remainingBatches > 0 -> "开始从头读"
+                        read.finalSummary.isNotBlank() && !read.needsFinalSummary -> "已经从头读完"
+                        else -> "生成压缩总摘要"
+                    },
+                )
             }
-            if (read.coveredCount > 0) {
+            if (read.coveredCount > 0 || read.rounds.isNotEmpty()) {
                 TextButton(
                     onClick = onRestart,
                     modifier = Modifier.fillMaxWidth(),
@@ -440,7 +493,10 @@ private fun RoundCard(
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("第 ${round.round} 轮", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "第 ${round.round} ${if (round.mode == HeartbeatSelfReadPlanner.INCREMENTAL_MODE) "轮" else "段"}",
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 Spacer(Modifier.weight(1f))
                 Text(
                     "${round.itemCount} 条 · 整理到 ${round.coveredCount} 条",
