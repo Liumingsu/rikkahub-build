@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -358,6 +359,7 @@ object HeartbeatSelfReadPlanner {
  * 下一次从还没读到的条目继续，最后一轮的自述是心跳时的底稿。
  */
 object HeartbeatSelfReadOrganizer : KoinComponent {
+    private val rateLimitWaitSeconds = listOf(60L, 120L, 180L)
     private val settingsStore: SettingsStore by inject()
     private val providerManager: ProviderManager by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -446,26 +448,46 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                     ?: error("还没有可用的聊天模型")
                 val providerSetting = model.findProvider(settings.providers)
                     ?: error("找不到模型「${model.displayName.ifBlank { model.modelId }}」所属的供应商")
-                val raw = providerManager.getProviderByType(providerSetting)
-                    .generateText(
-                        providerSetting = providerSetting,
-                        messages = listOf(
-                            UIMessage.system(HeartbeatSelfReadPlanner.systemPrompt()),
-                            UIMessage.user(
-                                HeartbeatSelfReadPlanner.buildUserPrompt(
-                                    batch = batch,
+                var attempt = 0
+                var raw = ""
+                while (true) {
+                    try {
+                        raw = providerManager.getProviderByType(providerSetting)
+                            .generateText(
+                                providerSetting = providerSetting,
+                                messages = listOf(
+                                    UIMessage.system(HeartbeatSelfReadPlanner.systemPrompt()),
+                                    UIMessage.user(
+                                        HeartbeatSelfReadPlanner.buildUserPrompt(
+                                            batch = batch,
+                                        ),
+                                    ),
                                 ),
-                            ),
-                        ),
-                        params = backgroundTextGenerationParams(
-                            model = model,
-                            sessionId = Uuid.random(),
-                            reasoningLevel = ReasoningLevel.OFF,
-                        ),
-                    )
-                    .message
-                    .toText()
-                    .trim()
+                                params = backgroundTextGenerationParams(
+                                    model = model,
+                                    sessionId = Uuid.random(),
+                                    reasoningLevel = ReasoningLevel.OFF,
+                                ),
+                            )
+                            .message
+                            .toText()
+                            .trim()
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!isRateLimited(e) || attempt >= rateLimitWaitSeconds.size) throw e
+                        val waitSeconds = rateLimitWaitSeconds[attempt]
+                        attempt += 1
+                        _state.update {
+                            it.copy(
+                                message = "模型接口限流了，先等 $waitSeconds 秒再自动接着读（已读的 ${HeartbeatSelfReadStore.load(app).rounds.size} 轮都留着）…",
+                            )
+                        }
+                        delay(waitSeconds * 1000L)
+                        _state.update { it.copy(message = null) }
+                    }
+                }
                 val summary = raw.trim()
                     .removePrefix("```text")
                     .removePrefix("```")
@@ -500,12 +522,24 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             _state.update {
                 it.copy(
                     running = false,
-                    message = "读到一半停住了：${e.message ?: e.javaClass.simpleName}。已经读过的轮次都留着。",
+                    message = "读到一半停住了：${e.message ?: e.javaClass.simpleName}。已经读过的轮次都留着，可以稍后再点「接着从头读」。",
                 )
             }
         } finally {
             _state.update { it.copy(running = false) }
         }
+    }
+
+    private fun isRateLimited(error: Throwable): Boolean {
+        val text = generateSequence(error) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" ")
+            .lowercase()
+        return text.contains("429") ||
+            text.contains("rate limit") ||
+            text.contains("too many requests") ||
+            text.contains("rpm limit") ||
+            text.contains("50601")
     }
 
     private fun buildItems(app: Context): List<HeartbeatSelfReadItem> {
