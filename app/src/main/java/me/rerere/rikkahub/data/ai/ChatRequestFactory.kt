@@ -273,7 +273,14 @@ class ChatRequestFactory(
             val recallQuery = autoRecallQuery(conversation)
             if (recallQuery != null) {
                 withTimeoutOrNull(2_000) {
-                    val result = UnifiedRecall.search(context, recallQuery, limit = 8)
+                    val result = UnifiedRecall.search(
+                        context = context,
+                        query = recallQuery,
+                        limit = 8,
+                        assistantId = assistant.id.toString(),
+                        // 本机记忆若已由专用注入块带进本轮，就不再在统一块里重复一次。
+                        includeLocalMemory = localMemoryBlock.isNullOrBlank(),
+                    )
                     UnifiedRecall.buildBlock(result)
                 }?.takeIf { it.isNotBlank() }
             } else null
