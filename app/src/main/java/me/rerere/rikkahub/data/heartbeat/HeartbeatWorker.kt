@@ -35,6 +35,8 @@ class HeartbeatWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
+        // 新的自主心跳接管期间，旧的触发式心跳与主动消息都静默让位。
+        if (HeartbeatLoopStore.isEnabled(context)) return Result.success()
         val forced = inputData.getBoolean(KEY_FORCE, false)
 
         // 有排好的规则就先按规则走（哨兵有自己的总开关）
