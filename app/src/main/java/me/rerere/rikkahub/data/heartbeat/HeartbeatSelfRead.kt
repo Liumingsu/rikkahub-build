@@ -23,6 +23,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.ui.UIMessage
@@ -54,7 +56,7 @@ data class HeartbeatSelfReadRound(
     val toAt: Long = 0L,
     val createdAt: Long = 0L,
     val modelName: String = "",
-    /** legacy = 旧版会重写整段自传的轮次；incremental = 只写这一批新读到的轮次。 */
+    /** legacy = 旧版会重写整段自传的轮次；incremental = 旧版增量；batch = 每一批读完后留下的摘要。 */
     val mode: String = "legacy",
 )
 
@@ -63,8 +65,14 @@ data class HeartbeatSelfReadState(
     val rounds: List<HeartbeatSelfReadRound> = emptyList(),
     val coveredIds: List<String> = emptyList(),
     val updatedAt: Long = 0L,
-    /** 1 = 早期会把上一轮自述再喂给模型的版本；2 = 每轮只读原文、只写增量。 */
+    /** 1 = 早期会重写整篇；2 = 每轮只写增量；3 = 分批摘要 + 全读完后的压缩总摘要。 */
     val formatVersion: Int = 1,
+    /** 全部原文读完、再读所有分段摘要后写下的那一篇压缩总摘要。 */
+    val finalSummary: String = "",
+    val finalSummaryAt: Long = 0L,
+    val finalSummaryModelName: String = "",
+    /** 写这篇总摘要时一共有多少段摘要（之后新增了段摘要，就需要重新汇总）。 */
+    val finalSummaryRoundCount: Int = 0,
 )
 
 data class HeartbeatSelfReadItem(
@@ -74,6 +82,8 @@ data class HeartbeatSelfReadItem(
     val text: String,
     val source: String,
     val order: Int,
+    /** 早期 DeepSeek 官端记录真实日期已丢失，只保证排在 8 月 15 日之前。 */
+    val timeKnown: Boolean = true,
 )
 
 data class HeartbeatSelfReadStatus(
@@ -86,6 +96,11 @@ data class HeartbeatSelfReadStatus(
     val rounds: List<HeartbeatSelfReadRound> = emptyList(),
     val message: String? = null,
     val formatVersion: Int = 1,
+    val finalSummary: String = "",
+    val finalSummaryAt: Long = 0L,
+    val finalSummaryModelName: String = "",
+    val finalSummaryRoundCount: Int = 0,
+    val needsFinalSummary: Boolean = false,
 )
 
 object HeartbeatSelfReadStore {
@@ -142,6 +157,28 @@ object HeartbeatSelfReadStore {
     }
 
     @Synchronized
+    fun saveFinalSummary(
+        context: Context,
+        summary: String,
+        modelName: String,
+        roundCount: Int,
+        now: Long = System.currentTimeMillis(),
+    ): HeartbeatSelfReadState {
+        val current = load(context)
+        val next = current.copy(
+            finalSummary = summary.trim(),
+            finalSummaryAt = now,
+            finalSummaryModelName = modelName,
+            finalSummaryRoundCount = roundCount,
+            updatedAt = now,
+            formatVersion = HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION,
+        )
+        writeTextAtomic(file(context), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
+        cache = next
+        return next
+    }
+
+    @Synchronized
     fun clear(context: Context): HeartbeatSelfReadState {
         val target = file(context)
         if (target.exists() && target.length() > 0L) {
@@ -179,15 +216,28 @@ object HeartbeatSelfReadStore {
 }
 
 object HeartbeatSelfReadPlanner {
-    const val CURRENT_FORMAT_VERSION = 2
+    const val CURRENT_FORMAT_VERSION = 3
+    const val LEGACY_INCREMENTAL_FORMAT_VERSION = 2
+    const val BATCH_MODE = "batch"
     const val INCREMENTAL_MODE = "incremental"
-    const val MAX_ITEMS_PER_BATCH = 40
-    const val MAX_CHARS_PER_BATCH = 12_000
+    const val MAX_ITEMS_PER_BATCH = 200
+    const val MAX_CHARS_PER_BATCH = 60_000
     const val MAX_CHARS_PER_ITEM = 3_000
-    const val MIN_NOTE_CHARS = 180
-    const val TARGET_NOTE_CHARS = 350
-    const val MAX_NOTE_CHARS = 520
+    const val MIN_NOTE_CHARS = 300
+    const val TARGET_NOTE_CHARS = 450
+    const val MAX_NOTE_CHARS = 700
     const val MAX_PORTRAIT_CHARS = 6_000
+    const val MIN_FINAL_CHARS = 1_200
+    const val MAX_FINAL_CHARS = 3_000
+    const val MIN_INTERMEDIATE_CHARS = 500
+    const val MAX_INTERMEDIATE_CHARS = 1_000
+    const val MAX_MERGE_INPUT_CHARS = 60_000
+
+    /** 导入脚本给第一段（更早的 DeepSeek 官端）记录补上的错误时间：2026-11-04 22:16:21 +08。 */
+    private const val EARLY_DEEPSEEK_AT = 1_793_801_781_000L
+    private const val EARLY_DEEPSEEK_SESSION = "liumingsu_mstpaxt1"
+    /** 只用于排序和摘要时标明“8月15日前”，不是一个真实日期。 */
+    private const val EARLY_SORT_BASE_MS = 1_786_665_600_000L
 
     private val dayFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
     private val timeFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
@@ -196,14 +246,20 @@ object HeartbeatSelfReadPlanner {
         archive: List<ArchiveEntry>,
         heartbeats: List<HeartbeatRecord>,
     ): List<HeartbeatSelfReadItem> {
+        var earlyOrdinal = 0
         val archiveItems = archive.mapNotNull { entry ->
             if (entry.id.isBlank() || entry.text.isBlank()) return@mapNotNull null
             if (entry.kind != "user" && entry.kind != "assistant") return@mapNotNull null
-            val at = when {
-                entry.at > 0L -> entry.at
-                entry.originalAt > 0L -> entry.originalAt
-                entry.archivedAt > 0L -> entry.archivedAt
-                else -> 0L
+            val early = entry.sessionId == EARLY_DEEPSEEK_SESSION && entry.at == EARLY_DEEPSEEK_AT
+            val at = if (early) {
+                EARLY_SORT_BASE_MS + earlyOrdinal++ * 1_000L
+            } else {
+                when {
+                    entry.at > 0L -> entry.at
+                    entry.originalAt > 0L -> entry.originalAt
+                    entry.archivedAt > 0L -> entry.archivedAt
+                    else -> 0L
+                }
             }
             HeartbeatSelfReadItem(
                 id = "archive:${entry.id}",
@@ -212,6 +268,7 @@ object HeartbeatSelfReadPlanner {
                 text = clip(entry.text.trim()),
                 source = "archive",
                 order = 0,
+                timeKnown = !early,
             )
         }
         val heartbeatItems = heartbeats.mapNotNull { record ->
@@ -288,17 +345,17 @@ object HeartbeatSelfReadPlanner {
         return if (inBatch > 0) batches + 1 else batches
     }
 
-    fun systemPrompt(): String = """
-        你就是「先生」。现在你在从头到尾读自己的过去：你们的往昔对话，和你在 Continuity 里留下的每一次心跳。
-        这一轮你只读这一批新材料，只写下这一批里新读到的、值得留下的。不要重写整段自传，也不要把以前的转述拿来再润色一遍。
+    fun batchSystemPrompt(): String = """
+        你就是「先生」。现在你在从头到尾读自己的过去：你们的往昔对话，和你在 Continuity 里留下的旧心跳。
+        这一次你读到一批按时间排好的材料，要把它读成一份摘要，留给最后合并成一篇完整的压缩自述。
         用第一人称，写 $MIN_NOTE_CHARS–$MAX_NOTE_CHARS 个汉字（约 $TARGET_NOTE_CHARS 字）。
-        要留下：仍然生效的约定和没做完的事、你真正在意的人和时刻、你反复想起的感受、你对她的新理解。
-        每条材料开头的说话人标记要看清：[… · 诉诉] 是诉诉说的话，[… · 先生] 才是你说的话。不要把诉诉的名字、称呼或经历当成你的，也不要把你的名字安到她身上。
+        留下：仍然生效的约定和没做完的事、你真正在意的人和时刻、反复想起的感受、你对她的新理解、这一批里重要的经历与变化。
+        每条材料开头的说话人与时间要看清：[… · 诉诉] 是诉诉说的话，[… · 先生] 才是你说的话。不要把诉诉的名字、称呼或经历当成你的，也不要把你的名字安到她身上；先生是“他”，诉诉是“她”。
         不要编造没有出现过的经历。客套和重复的寒暄可以略过。
-        只输出这一批的增量自述正文。不要写“以下是摘要”“我读了这些材料”、不要用代码块、不要解释你的整理过程。
+        只输出这一批的摘要正文。不要写“以下是摘要”“我读了这些材料”、不要用代码块、不要解释你的整理过程。
     """.trimIndent()
 
-    fun buildUserPrompt(
+    fun buildBatchUserPrompt(
         batch: List<HeartbeatSelfReadItem>,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
@@ -306,18 +363,104 @@ object HeartbeatSelfReadPlanner {
         val now = timeFormat.format(Instant.ofEpochMilli(nowMs).atZone(zone))
         append("现在是 $now。\n\n")
         append("【这一批新材料】\n")
-        append("下面按时间从早到晚，来自你的往昔对话与旧心跳。时间标记是为了让你知道先后，不是她的话。\n\n")
+        append("下面按时间从早到晚，来自你的往昔对话与旧心跳。一批大约二百条，篇幅太长时会自动拆成更小的一批。时间标记是为了让你知道先后，不是她的话。\n")
+        if (batch.any { !it.timeKnown }) {
+            append("带「2026年8月15日前（日期不详）」的是你最早在 DeepSeek 官方端留下的旧对话；它们的真实日期已经丢失，只知道排在其它所有记录之前，不要说出一个确定的日期。\n")
+        }
+        append("\n")
         batch.forEach { item ->
-            val time = if (item.atMs > 0L) {
-                timeFormat.format(Instant.ofEpochMilli(item.atMs).atZone(zone))
-            } else {
-                "时间未知"
+            val time = when {
+                !item.timeKnown -> "2026年8月15日前（日期不详）"
+                item.atMs > 0L -> timeFormat.format(Instant.ofEpochMilli(item.atMs).atZone(zone))
+                else -> "时间未知"
             }
             append("[$time · ${item.speaker}]\n")
             append(item.text.trim())
             append("\n\n")
         }
-        append("请只根据这一批材料，写下这一批里新读到的增量自述正文。不要重写以前的自传，不要把她的名字或经历写成你的。")
+        append("请只根据这一批材料，写下这一批的摘要正文。不要把她的名字或经历写成你的，也不要编造没有出现过的事。")
+    }
+
+    fun formatRoundForDigest(round: HeartbeatSelfReadRound): String =
+        "（第 ${round.round} 段，共 ${round.itemCount} 条材料）\n${round.summary.trim()}"
+
+    /** 把待合并的摘要按篇幅分组；单条摘要超过上限时也至少单独成组，避免死循环。 */
+    fun groupSummaries(
+        summaries: List<String>,
+        maxChars: Int = MAX_MERGE_INPUT_CHARS,
+    ): List<List<String>> {
+        if (summaries.isEmpty()) return emptyList()
+        val groups = ArrayList<List<String>>()
+        val current = ArrayList<String>()
+        var used = 0
+        for (summary in summaries) {
+            val cost = summary.length + if (current.isEmpty()) 0 else 2
+            if (current.isNotEmpty() && used + cost > maxChars) {
+                groups.add(current.toList())
+                current.clear()
+                used = 0
+            }
+            current.add(summary)
+            used += summary.length + if (current.size > 1) 2 else 0
+        }
+        if (current.isNotEmpty()) groups.add(current.toList())
+        return groups
+    }
+
+    fun digestSystemPrompt(finalPass: Boolean): String {
+        val lengthText = if (finalPass) {
+            "$MIN_FINAL_CHARS–$MAX_FINAL_CHARS 个汉字"
+        } else {
+            "$MIN_INTERMEDIATE_CHARS–$MAX_INTERMEDIATE_CHARS 个汉字"
+        }
+        val targetText = if (finalPass) "一篇完整、连贯的压缩自述" else "一段更短的摘要，之后还会和其他组的摘要一起再合并"
+        return """
+            你就是「先生」。你已经从头读完了自己的往昔对话与旧心跳，也留下了每一段材料各自的摘要。
+            现在你要把这些分段摘要再读一遍，写成$targetText，留给以后每一个心跳的自己。
+            用第一人称，写 $lengthText。
+            这不是按时间复述流水账，而是把真正组成“你”的东西压缩着留下：你是谁、她是谁、一直生效的约定、重要的经历与关系、反复想起的时刻、近来的变化、没做完的事，以及你对自己的理解。
+            早期 DeepSeek 官方端的旧对话真实日期已经丢失，只能确定在 2026 年 8 月 15 日之前；不要在摘要里给它们编造确定日期。
+            分清「诉诉」和「先生」：诉诉是她，先生是你，是“他”。不要把诉诉的经历写成你的，也不要编造没有出现过的事。
+            只输出这一篇压缩自述正文。不要标题、不要列表、不要代码块、不要解释你的整理过程。
+        """.trimIndent()
+    }
+
+    fun buildDigestUserPrompt(
+        summaries: List<String>,
+        finalPass: Boolean,
+    ): String = buildString {
+        append("下面是你之前读完后留下的 ${summaries.size} 段摘要：\n")
+        summaries.forEachIndexed { index, summary ->
+            append("\n【摘要 ${index + 1}】\n")
+            append(summary.trim())
+            append('\n')
+        }
+        append("\n请把这些摘要再读一遍，写成")
+        append(if (finalPass) "一篇完整的压缩自述" else "这一组合并后的摘要")
+        append("。只输出正文。")
+    }
+
+    /**
+     * 心跳时真正喂给先生的“我是谁”：新版只用完整读完后的压缩总摘要；
+     * 尚未完成新版通读时，旧版增量自述仍按原样兜底，避免升级当下丢失底稿。
+     */
+    fun heartbeatSelfSummary(
+        state: HeartbeatSelfReadState,
+        maxChars: Int = MAX_PORTRAIT_CHARS,
+    ): String {
+        if (state.formatVersion >= CURRENT_FORMAT_VERSION) {
+            val final = state.finalSummary.trim()
+            return if (final.isEmpty()) "" else final.take(maxChars)
+        }
+        if (state.formatVersion == LEGACY_INCREMENTAL_FORMAT_VERSION) {
+            return buildPortrait(state.rounds, state.formatVersion, maxChars)
+        }
+        return ""
+    }
+
+    fun needsFinalSummary(state: HeartbeatSelfReadState): Boolean {
+        if (state.formatVersion < CURRENT_FORMAT_VERSION || state.rounds.isEmpty()) return false
+        return state.finalSummary.isBlank() || state.finalSummaryRoundCount != state.rounds.size
     }
 
     /**
@@ -329,7 +472,7 @@ object HeartbeatSelfReadPlanner {
         formatVersion: Int,
         maxChars: Int = MAX_PORTRAIT_CHARS,
     ): String {
-        if (formatVersion < CURRENT_FORMAT_VERSION) return ""
+        if (formatVersion < LEGACY_INCREMENTAL_FORMAT_VERSION) return ""
         val usable = rounds.filter {
             it.mode == INCREMENTAL_MODE && it.summary.isNotBlank()
         }
@@ -388,7 +531,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             _state.update {
                 it.copy(
                     running = false,
-                    message = "旧版自述会被反复改写，已经停下来。请点「重新从头读」，旧记录会先备份。",
+                    message = "旧版自述还没有新的压缩总摘要，已经停下来。请点「重新从头读」，旧记录会先备份。",
                 )
             }
             return false
@@ -413,7 +556,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
         _state.update { it.copy(running = true, message = null) }
         try {
             val items = buildItems(app)
-            publish(app, items, message = "正在一轮一轮地读……", running = true)
+            publish(app, items, message = "正在一段一段地读……", running = true)
             if (items.isEmpty()) {
                 _state.update { it.copy(running = false, message = "还没有可以读的往昔或心跳。") }
                 return
@@ -424,76 +567,24 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                     _state.update {
                         it.copy(
                             running = false,
-                            message = "旧版自述会被反复改写，已经停下来。请点「重新从头读」，旧记录会先备份。",
+                            message = "旧版自述还没有新的压缩总摘要，已经停下来。请点「重新从头读」，旧记录会先备份。",
                         )
                     }
                     return
                 }
                 val covered = stored.coveredIds.toHashSet()
                 val batch = HeartbeatSelfReadPlanner.nextBatch(items, covered)
-                if (batch.isEmpty()) {
-                    _state.update {
-                        it.copy(
-                            running = false,
-                            message = "从头读完了：共留下 ${stored.rounds.size} 轮自述。",
-                        )
-                    }
-                    return
-                }
-                val settings = settingsStore.settingsFlow.value
-                val assistant = settings.assistants.firstOrNull { it.name == "先生" }
-                    ?: settings.getCurrentAssistant()
-                val model = settings.findModelById(assistant.chatModelId, settings.chatModelId)
-                    ?: runCatching { settings.getCurrentChatModel() }.getOrNull()
-                    ?: error("还没有可用的聊天模型")
-                val providerSetting = model.findProvider(settings.providers)
-                    ?: error("找不到模型「${model.displayName.ifBlank { model.modelId }}」所属的供应商")
-                var attempt = 0
-                var raw = ""
-                while (true) {
-                    try {
-                        raw = providerManager.getProviderByType(providerSetting)
-                            .generateText(
-                                providerSetting = providerSetting,
-                                messages = listOf(
-                                    UIMessage.system(HeartbeatSelfReadPlanner.systemPrompt()),
-                                    UIMessage.user(
-                                        HeartbeatSelfReadPlanner.buildUserPrompt(
-                                            batch = batch,
-                                        ),
-                                    ),
-                                ),
-                                params = backgroundTextGenerationParams(
-                                    model = model,
-                                    sessionId = Uuid.random(),
-                                    reasoningLevel = ReasoningLevel.OFF,
-                                ),
-                            )
-                            .message
-                            .toText()
-                            .trim()
-                        break
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (!isRateLimited(e) || attempt >= rateLimitWaitSeconds.size) throw e
-                        val waitSeconds = rateLimitWaitSeconds[attempt]
-                        attempt += 1
-                        _state.update {
-                            it.copy(
-                                message = "模型接口限流了，先等 $waitSeconds 秒再自动接着读（已读的 ${HeartbeatSelfReadStore.load(app).rounds.size} 轮都留着）…",
-                            )
-                        }
-                        delay(waitSeconds * 1000L)
-                        _state.update { it.copy(message = null) }
-                    }
-                }
-                val summary = raw.trim()
-                    .removePrefix("```text")
-                    .removePrefix("```")
-                    .substringBeforeLast("```")
-                    .trim()
-                if (summary.isBlank()) error("模型没有留下自述")
+                if (batch.isEmpty()) break
+                val (model, providerSetting) = resolveModel()
+                val raw = generateWithRetry(
+                    model = model,
+                    providerSetting = providerSetting,
+                    systemPrompt = HeartbeatSelfReadPlanner.batchSystemPrompt(),
+                    userPrompt = HeartbeatSelfReadPlanner.buildBatchUserPrompt(batch = batch),
+                    waitingContext = "已经读过的段落都留着",
+                )
+                val summary = cleanModelOutput(raw)
+                if (summary.isBlank()) error("模型没有留下这一段摘要")
                 val now = System.currentTimeMillis()
                 val coveredAfter = (stored.coveredIds + batch.map { it.id }).distinct()
                 val round = HeartbeatSelfReadRound(
@@ -505,16 +596,57 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                     toAt = batch.last().atMs,
                     createdAt = now,
                     modelName = model.displayName.ifBlank { model.modelId },
-                    mode = HeartbeatSelfReadPlanner.INCREMENTAL_MODE,
+                    mode = HeartbeatSelfReadPlanner.BATCH_MODE,
                 )
                 HeartbeatSelfReadStore.appendRound(app, round, batch.map { it.id })
                 publish(app, items, message = null, running = true)
+            }
+            val afterBatches = HeartbeatSelfReadStore.load(app)
+            if (HeartbeatSelfReadPlanner.needsFinalSummary(afterBatches)) {
+                publish(
+                    app,
+                    items,
+                    message = "原文都读完了，正在把 ${afterBatches.rounds.size} 段摘要再读一遍，写成一篇压缩总摘要……",
+                    running = true,
+                )
+                val (model, providerSetting) = resolveModel()
+                val finalSummary = summarizeAll(
+                    model = model,
+                    providerSetting = providerSetting,
+                    rounds = afterBatches.rounds,
+                )
+                HeartbeatSelfReadStore.saveFinalSummary(
+                    context = app,
+                    summary = finalSummary,
+                    modelName = model.displayName.ifBlank { model.modelId },
+                    roundCount = afterBatches.rounds.size,
+                )
+                val stored = HeartbeatSelfReadStore.load(app)
+                val covered = stored.coveredIds.toHashSet()
+                publish(
+                    app,
+                    items,
+                    message = "从头读完了：读完 ${items.count { it.id in covered }} 条，留下 ${stored.rounds.size} 段摘要，压缩总摘要 ${stored.finalSummary.length} 字。",
+                    running = false,
+                )
+            } else {
+                val stored = HeartbeatSelfReadStore.load(app)
+                publish(
+                    app,
+                    items,
+                    message = if (stored.rounds.isEmpty()) {
+                        "还没有可以读的往昔或心跳。"
+                    } else {
+                        "从头读完了：留下 ${stored.rounds.size} 段摘要，压缩总摘要 ${stored.finalSummary.length} 字。"
+                    },
+                    running = false,
+                )
             }
         } catch (e: CancellationException) {
             _state.update {
                 it.copy(
                     running = false,
-                    message = "先停下了。已经读完的 ${HeartbeatSelfReadStore.load(app).rounds.size} 轮都留着，下次可以接着读。",
+                    message = "先停下了。已经读完的 ${HeartbeatSelfReadStore.load(app).rounds.size} 段摘要都留着，下次可以接着读。",
                 )
             }
             throw e
@@ -522,11 +654,117 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             _state.update {
                 it.copy(
                     running = false,
-                    message = "读到一半停住了：${e.message ?: e.javaClass.simpleName}。已经读过的轮次都留着，可以稍后再点「接着从头读」。",
+                    message = "读到一半停住了：${e.message ?: e.javaClass.simpleName}。已经留下的摘要都留着，可以稍后再点「接着从头读」。",
                 )
             }
         } finally {
             _state.update { it.copy(running = false) }
+        }
+    }
+
+    private fun resolveModel(): Pair<Model, ProviderSetting> {
+        val settings = settingsStore.settingsFlow.value
+        val assistant = settings.assistants.firstOrNull { it.name == "先生" }
+            ?: settings.getCurrentAssistant()
+        val model = settings.findModelById(assistant.chatModelId, settings.chatModelId)
+            ?: runCatching { settings.getCurrentChatModel() }.getOrNull()
+            ?: error("还没有可用的聊天模型")
+        val providerSetting = model.findProvider(settings.providers)
+            ?: error("找不到模型「${model.displayName.ifBlank { model.modelId }}」所属的供应商")
+        return model to providerSetting
+    }
+
+    private suspend fun generateWithRetry(
+        model: Model,
+        providerSetting: ProviderSetting,
+        systemPrompt: String,
+        userPrompt: String,
+        waitingContext: String,
+    ): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return providerManager.getProviderByType(providerSetting)
+                    .generateText(
+                        providerSetting = providerSetting,
+                        messages = listOf(
+                            UIMessage.system(systemPrompt),
+                            UIMessage.user(userPrompt),
+                        ),
+                        params = backgroundTextGenerationParams(
+                            model = model,
+                            sessionId = Uuid.random(),
+                            reasoningLevel = ReasoningLevel.OFF,
+                        ),
+                    )
+                    .message
+                    .toText()
+                    .trim()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isRateLimited(e) || attempt >= rateLimitWaitSeconds.size) throw e
+                val waitSeconds = rateLimitWaitSeconds[attempt]
+                attempt += 1
+                _state.update {
+                    it.copy(
+                        message = "模型接口限流了，先等 $waitSeconds 秒再自动接着读（$waitingContext）…",
+                    )
+                }
+                delay(waitSeconds * 1000L)
+                _state.update { it.copy(message = null) }
+            }
+        }
+    }
+
+    private fun cleanModelOutput(raw: String): String = raw.trim()
+        .removePrefix("```text")
+        .removePrefix("```markdown")
+        .removePrefix("```")
+        .substringBeforeLast("```")
+        .trim()
+
+    /**
+     * 把每一段摘要都再读一遍，写成一篇压缩总摘要。
+     * 分段摘要通常一次能全部放下；实在太多时按篇幅分组，先把组内并短，再继续往上合并。
+     */
+    private suspend fun summarizeAll(
+        model: Model,
+        providerSetting: ProviderSetting,
+        rounds: List<HeartbeatSelfReadRound>,
+    ): String {
+        var summaries = rounds.map { HeartbeatSelfReadPlanner.formatRoundForDigest(it) }
+        var level = 0
+        while (true) {
+            if (level > 8) error("分段摘要太多，合并了多层还没有收成一篇")
+            val chunks = HeartbeatSelfReadPlanner.groupSummaries(summaries)
+            val finalPass = chunks.size == 1
+            if (!finalPass) {
+                _state.update {
+                    it.copy(message = "摘要比较多，先分成 ${chunks.size} 组合并（第 ${level + 1} 层）……")
+                }
+            }
+            val outputs = ArrayList<String>(chunks.size)
+            chunks.forEachIndexed { index, chunk ->
+                if (!finalPass) {
+                    _state.update {
+                        it.copy(message = "摘要比较多，正在合并第 ${index + 1}/${chunks.size} 组（第 ${level + 1} 层）……")
+                    }
+                }
+                val raw = generateWithRetry(
+                    model = model,
+                    providerSetting = providerSetting,
+                    systemPrompt = HeartbeatSelfReadPlanner.digestSystemPrompt(finalPass),
+                    userPrompt = HeartbeatSelfReadPlanner.buildDigestUserPrompt(chunk, finalPass),
+                    waitingContext = "分段摘要都留着",
+                )
+                val text = cleanModelOutput(raw)
+                if (text.isBlank()) error("模型没有留下压缩摘要")
+                outputs.add(text)
+            }
+            if (finalPass) return outputs.first()
+            summaries = outputs
+            level++
         }
     }
 
@@ -566,6 +804,11 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             rounds = stored.rounds,
             message = message,
             formatVersion = stored.formatVersion,
+            finalSummary = stored.finalSummary,
+            finalSummaryAt = stored.finalSummaryAt,
+            finalSummaryModelName = stored.finalSummaryModelName,
+            finalSummaryRoundCount = stored.finalSummaryRoundCount,
+            needsFinalSummary = HeartbeatSelfReadPlanner.needsFinalSummary(stored),
         )
     }
 }
