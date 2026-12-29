@@ -247,7 +247,11 @@ class ChatRequestFactory(
             }
             rawCloudMemoryBlock != null -> try {
                 // 本地预算器异常不影响聊天：退回云端原文透传（旧行为）
-                MemoryInjectionRuntime.planAndRecord(context, rawCloudMemoryBlock).block
+                MemoryInjectionRuntime.planAndRecord(
+                    context = context,
+                    cloudBlock = rawCloudMemoryBlock,
+                    character = CloudMemoryIdentity.characterFor(assistant),
+                ).block
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
