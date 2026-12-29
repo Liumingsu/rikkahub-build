@@ -45,6 +45,7 @@ import me.rerere.rikkahub.data.library.BookStore
 import me.rerere.rikkahub.data.library.Chapter
 import me.rerere.rikkahub.data.library.ChapterSplitter
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
@@ -272,6 +273,7 @@ internal fun BookSkillPage(
                     tags = listOf("读书", "技能卡", currentCard.bookTitle),
                     importance = 3,
                     source = "reader",
+                    character = CloudMemoryIdentity.JIAREN,
                 )
                 message = "已收入云端记忆：$title。之后的聊天会按需检索到它。"
             } catch (e: CancellationException) {
