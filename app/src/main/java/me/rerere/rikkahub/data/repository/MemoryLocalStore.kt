@@ -237,7 +237,8 @@ object MemoryLocalStore {
         var offset = 0
         var searchTotal: Int? = null
         while (true) {
-            val page = MemoryCloudClient.searchPage(q = "", k = PAGE_SIZE, offset = offset)
+            // 旧“记忆库”是全角色总览；用 * 让服务端返回全部角色，快照读取本身不携带任何角色语义。
+            val page = MemoryCloudClient.searchPage(q = "", k = PAGE_SIZE, offset = offset, character = "*")
             if (searchTotal == null) searchTotal = page.total
             var added = 0
             page.items.forEach { item ->
