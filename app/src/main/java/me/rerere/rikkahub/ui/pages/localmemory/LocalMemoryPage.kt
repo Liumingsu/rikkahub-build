@@ -412,7 +412,7 @@ fun LocalMemoryPage() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "本机记忆只保存在这台手机（独立于云端「记忆库」快照，不跟随账号同步，也不会和云端记忆混在一起）。助手只能读写自己名下的条目。",
+                        "本机记忆以本机为主库，后台按助手增量同步到云端；独立于云端「记忆库」旧快照。助手只能读写自己名下的条目。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
