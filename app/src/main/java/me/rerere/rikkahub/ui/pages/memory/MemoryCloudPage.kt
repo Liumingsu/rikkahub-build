@@ -163,9 +163,14 @@ private fun fmtWhen(memory: CloudMemory): String {
 
 private fun isAuto(memory: CloudMemory): Boolean = memory.source == "auto" || memory.createdBy == "ai"
 
-private fun sourceLabel(memory: CloudMemory): String = when (memory.source) {
-    "jiaren" -> "先生"
-    "user", "manual", "self", "me" -> "诉诉"
+/** jiaren 是先生手写，dream 是先生做梦写下的；两者都属于先生。 */
+private fun belongsToJiaRen(memory: CloudMemory): Boolean =
+    memory.source == "jiaren" || memory.source == "dream" ||
+        (memory.source !in setOf("user", "manual", "self", "me") && memory.character == "liuxingzhou")
+
+private fun sourceLabel(memory: CloudMemory): String = when {
+    belongsToJiaRen(memory) -> "先生"
+    memory.source in setOf("user", "manual", "self", "me") -> "诉诉"
     else -> "小深"
 }
 
@@ -210,10 +215,10 @@ private fun matchQuery(memory: CloudMemory, query: String): Boolean {
     return tokens.all { haystack.contains(it) }
 }
 
-/** 本地来源筛选，对齐小手机 memory.py：jiaren=先生（source=='jiaren'），shen=小深（其余） */
+/** 梦里写下的记忆也属于先生；来源标签不能把 dream 归到小深。 */
 private fun matchSource(memory: CloudMemory, source: String): Boolean = when (source) {
-    "jiaren" -> memory.source == "jiaren"
-    "shen" -> memory.source != "jiaren"
+    "jiaren" -> belongsToJiaRen(memory)
+    "shen" -> !belongsToJiaRen(memory)
     else -> true
 }
 
