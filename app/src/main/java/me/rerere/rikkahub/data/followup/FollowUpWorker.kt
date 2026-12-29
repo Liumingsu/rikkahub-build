@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.active.ActiveRuleStore
 import me.rerere.rikkahub.data.ai.ChatDelivery
+import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopStore
 import me.rerere.rikkahub.data.heartbeat.HeartbeatStore
 import me.rerere.rikkahub.data.schedule.AgreementGate
 import me.rerere.rikkahub.data.schedule.AgreementRepeat
@@ -130,23 +131,28 @@ class FollowUpWorker(
 ) : CoroutineWorker(appContext, params), KoinComponent {
     private val chatDelivery: ChatDelivery by inject()
 
-    override suspend fun doWork(): Result = followUpDeliverMutex.withLock {
-        val manual = inputData.getBoolean(KEY_MANUAL, false)
-        try {
-            val delivered = if (manual) deliverManual() else runAuto()
-            Result.success(workDataOf(KEY_DELIVERED to delivered))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            if (!manual) {
-                // 意外崩溃也算这一天已经醒过，避免 WorkManager 以 Success 反复立即重排、无限循环。
-                val now = System.currentTimeMillis()
-                runCatching { FollowUpStore.markAutoAttempt(applicationContext, now) }
-            }
-            Result.success(workDataOf(KEY_DELIVERED to false))
-        } finally {
-            runCatching {
-                FollowUpScheduler.reschedule(applicationContext)
+    override suspend fun doWork(): Result {
+        if (HeartbeatLoopStore.isEnabled(applicationContext)) {
+            return Result.success(workDataOf(KEY_DELIVERED to false))
+        }
+        return followUpDeliverMutex.withLock {
+            val manual = inputData.getBoolean(KEY_MANUAL, false)
+            try {
+                val delivered = if (manual) deliverManual() else runAuto()
+                Result.success(workDataOf(KEY_DELIVERED to delivered))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                if (!manual) {
+                    // 意外崩溃也算这一天已经醒过，避免 WorkManager 以 Success 反复立即重排、无限循环。
+                    val now = System.currentTimeMillis()
+                    runCatching { FollowUpStore.markAutoAttempt(applicationContext, now) }
+                }
+                Result.success(workDataOf(KEY_DELIVERED to false))
+            } finally {
+                runCatching {
+                    FollowUpScheduler.reschedule(applicationContext)
+                }
             }
         }
     }
