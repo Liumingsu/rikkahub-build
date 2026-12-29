@@ -54,6 +54,7 @@ data class CloudMemory(
     val at: Long,
     val importance: Int?,
     val source: String = "",
+    val character: String = "",
     val foreign: Boolean = false,
     val happenedAt: String = "",
     val summary: String = "",
@@ -216,6 +217,7 @@ object MemoryCloudClient {
                 at = obj["at"]?.asLong() ?: 0L,
                 importance = obj["importance"]?.asInt(),
                 source = obj.text("source") ?: "",
+                character = obj.text("character") ?: "",
                 foreign = (obj["foreign"] as? JsonPrimitive)?.content == "true",
                 happenedAt = obj.text("happened_at") ?: "",
                 summary = obj.text("summary") ?: "",
@@ -304,6 +306,7 @@ object MemoryCloudClient {
                 at = obj["at"]?.asLong() ?: 0L,
                 importance = obj["importance"]?.asInt(),
                 source = obj.text("source") ?: "",
+                character = obj.text("character") ?: "",
                 happenedAt = obj.text("happened_at") ?: "",
             )
         }
