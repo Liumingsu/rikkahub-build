@@ -17,6 +17,7 @@ import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import org.koin.core.component.KoinComponent
@@ -187,7 +188,7 @@ object DreamRunner : KoinComponent {
                 // 截到上限，尽量停在句号/句末标点
                 val text = trimEntry(rawEntry, auto.maxChars)
                 if (text.isEmpty()) return@forEach
-                if (isDuplicate(text)) {
+                if (isDuplicate(text, CloudMemoryIdentity.characterFor(assistant))) {
                     items += DreamItem(
                         text = text,
                         accepted = true,
@@ -207,6 +208,7 @@ object DreamRunner : KoinComponent {
                         importance = 3,
                         happenedAt = DateTimeFormatter.ofPattern("yyyy-MM-dd").format(Instant.ofEpochMilli(now).atZone(zone)),
                         source = "dream",
+                        character = CloudMemoryIdentity.characterFor(assistant),
                     )
                     items += DreamItem(text = text, memoryId = id, accepted = true)
                     written++
@@ -267,6 +269,9 @@ object DreamRunner : KoinComponent {
             ?: return Result.failure(IllegalStateException("找不到这一条梦。"))
         if (item.skipped) return Result.failure(IllegalStateException("这一条已经跳过了。"))
         if (item.accepted && item.memoryId != null) return Result.success(item)
+        val settings = settingsStore.settingsFlow.value
+        val assistant = settings.assistants.firstOrNull { it.name == "先生" }
+            ?: settings.getCurrentAssistant()
         val zone = ZoneId.systemDefault()
         return try {
             val id = MemoryCloudClient.write(
@@ -277,6 +282,7 @@ object DreamRunner : KoinComponent {
                 importance = 3,
                 happenedAt = DateTimeFormatter.ofPattern("yyyy-MM-dd").format(Instant.ofEpochMilli(run.at).atZone(zone)),
                 source = "dream",
+                character = CloudMemoryIdentity.characterFor(assistant),
             )
             val updated = item.copy(accepted = true, memoryId = id, error = "")
             DreamStore.updateRun(context, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
@@ -439,8 +445,8 @@ object DreamRunner : KoinComponent {
     }
 
     /** 和已有云端记忆太像就不重复写（按去标点后的二字片段算 Jaccard）。 */
-    private suspend fun isDuplicate(text: String): Boolean {
-        val existing = MemoryCloudClient.search(q = text.take(200), k = 8)
+    private suspend fun isDuplicate(text: String, character: String): Boolean {
+        val existing = MemoryCloudClient.search(q = text.take(200), k = 8, character = character)
         val mine = bigrams(text)
         if (mine.isEmpty()) return false
         return existing.any { mem ->
