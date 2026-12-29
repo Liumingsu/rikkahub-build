@@ -62,6 +62,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.localmemory.LocalMemoryInjection
 import me.rerere.rikkahub.data.memory.MemoryInjectionRuntime
 import me.rerere.rikkahub.data.recall.UnifiedRecall
@@ -196,9 +197,9 @@ class ChatRequestFactory(
                     val fetched = withTimeoutOrNull(10_000) {
                         if (noticeTurn) {
                             // 独处/心跳这类没有用户输入的轮：给最近发生的 + 刚捞到的素材
-                            MemoryCloudClient.context(q = "", k = 0, recent = 4, candidates = 6)
+                            MemoryCloudClient.context(q = "", k = 0, recent = 4, candidates = 6, character = CloudMemoryIdentity.characterFor(assistant))
                         } else {
-                            MemoryCloudClient.context(q = query.orEmpty(), k = 6, recent = 3, candidates = 3)
+                            MemoryCloudClient.context(q = query.orEmpty(), k = 6, recent = 3, candidates = 3, character = CloudMemoryIdentity.characterFor(assistant))
                         }
                     }
                     when {
