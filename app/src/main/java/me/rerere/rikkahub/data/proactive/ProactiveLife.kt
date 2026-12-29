@@ -19,6 +19,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.ChatDelivery
+import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopStore
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -291,6 +292,9 @@ class ProactiveLifeWorker(
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         val now = System.currentTimeMillis()
         val context = applicationContext
+        if (HeartbeatLoopStore.isEnabled(context)) {
+            return Result.success(workDataOf(KEY_DELIVERED to false))
+        }
         var delivered = false
         var attemptedAuto = false
         var failedAuto = false
