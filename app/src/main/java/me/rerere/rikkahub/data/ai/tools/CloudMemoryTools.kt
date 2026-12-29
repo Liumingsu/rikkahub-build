@@ -22,8 +22,8 @@ fun buildCloudMemoryTools(character: String = ""): List<Tool> = listOf(
     searchTool(character),
     writeTool(character),
     recentTool(character),
-    updateTool(),
-    deleteTool(),
+    updateTool(character),
+    deleteTool(character),
 )
 
 private const val DEFAULT_CONTEXT_K = 6
@@ -160,7 +160,7 @@ private fun recentTool(character: String) = Tool(
     },
 )
 
-private fun updateTool() = Tool(
+private fun updateTool(character: String = "") = Tool(
     name = "memory_update",
     description = "改一条已经写下的云端记忆，只传要改的字段；至少传一个要改的字段，只传 id 和 reason 不会改动任何内容。记错了、过时了、后来变了——改原来那条（#编号），别另写一条新的；旧版本会自动留在修改留痕里，可以回看和恢复。",
     parameters = {
@@ -214,6 +214,7 @@ private fun updateTool() = Tool(
                     happenedAt = happenedAt,
                     mood = mood,
                     reason = argString(args, "reason").orEmpty().trim(),
+                    character = character,
                 )
                 if (ok) "改好了（#$id），旧版本留在修改留痕里。" else "修改失败：没找到这条记忆（#$id）或没有可改的内容。"
             }
@@ -221,7 +222,7 @@ private fun updateTool() = Tool(
     },
 )
 
-private fun deleteTool() = Tool(
+private fun deleteTool(character: String = "") = Tool(
     name = "memory_delete",
     description = "把一条云端记忆移出记忆库（#编号）。只是移出去，正文和修改留痕都还在，管理页能看见也能恢复——真不想留了就移出，不用勉强留着。",
     parameters = {
@@ -239,7 +240,11 @@ private fun deleteTool() = Tool(
             if (id == null || id <= 0L) {
                 "移出失败：没给要移出的记忆 id。"
             } else {
-                val ok = MemoryCloudClient.delete(id = id, reason = argString(args, "reason").orEmpty().trim())
+                val ok = MemoryCloudClient.delete(
+                    id = id,
+                    reason = argString(args, "reason").orEmpty().trim(),
+                    character = character,
+                )
                 if (ok) "已移出记忆库（#$id），还能在管理页恢复。" else "移出失败：没找到这条记忆（#$id）或已经移出过了。"
             }
         }
