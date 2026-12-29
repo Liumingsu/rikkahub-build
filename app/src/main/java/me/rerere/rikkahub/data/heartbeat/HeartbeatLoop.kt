@@ -387,7 +387,11 @@ object HeartbeatLoopEngine : KoinComponent {
                     ?: runCatching { settings.getCurrentChatModel() }.getOrNull()
                     ?: error("还没有可用的聊天模型")
                 val transcript = buildTranscript(conversation.currentMessages)
-                val selfSummary = HeartbeatSelfReadStore.load(app).rounds.lastOrNull()?.summary.orEmpty()
+                val selfRead = HeartbeatSelfReadStore.load(app)
+                val selfSummary = HeartbeatSelfReadPlanner.buildPortrait(
+                    rounds = selfRead.rounds,
+                    formatVersion = selfRead.formatVersion,
+                )
                 val recentBeats = before.beats.take(8).joinToString("\n") { beat ->
                     val time = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
                         .format(Instant.ofEpochMilli(beat.at).atZone(ZoneId.systemDefault()))
