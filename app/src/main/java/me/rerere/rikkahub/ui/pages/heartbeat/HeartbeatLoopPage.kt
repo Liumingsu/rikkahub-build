@@ -416,7 +416,7 @@ private fun HeartbeatReadCard(
             }
         }
         val message = read.message
-        if (message != null && !read.running) {
+        if (message != null) {
             Spacer(Modifier.height(10.dp))
             Text(
                 message,
