@@ -163,15 +163,27 @@ private fun fmtWhen(memory: CloudMemory): String {
 
 private fun isAuto(memory: CloudMemory): Boolean = memory.source == "auto" || memory.createdBy == "ai"
 
-/** jiaren 是先生手写，dream 是先生做梦写下的；两者都属于先生。 */
+/** 角色归属以云端 character 为准；只有旧数据没有 character 时才回退到 source。 */
 private fun belongsToJiaRen(memory: CloudMemory): Boolean =
-    memory.source == "jiaren" || memory.source == "dream" ||
-        (memory.source !in setOf("user", "manual", "self", "me") && memory.character == "liuxingzhou")
+    if (memory.character.isNotBlank()) {
+        memory.character == "liuxingzhou"
+    } else {
+        memory.source == "jiaren" || memory.source == "dream" ||
+            memory.source !in setOf("user", "manual", "self", "me")
+    }
+
+private fun belongsToXiaoshen(memory: CloudMemory): Boolean =
+    if (memory.character.isNotBlank()) {
+        memory.character == "xiaoshen"
+    } else {
+        !belongsToJiaRen(memory)
+    }
 
 private fun sourceLabel(memory: CloudMemory): String = when {
     belongsToJiaRen(memory) -> "先生"
     memory.source in setOf("user", "manual", "self", "me") -> "诉诉"
-    else -> "小深"
+    belongsToXiaoshen(memory) -> "小深"
+    else -> "其他助手"
 }
 
 private fun decayText(memory: CloudMemory): String =
@@ -218,7 +230,7 @@ private fun matchQuery(memory: CloudMemory, query: String): Boolean {
 /** 梦里写下的记忆也属于先生；来源标签不能把 dream 归到小深。 */
 private fun matchSource(memory: CloudMemory, source: String): Boolean = when (source) {
     "jiaren" -> belongsToJiaRen(memory)
-    "shen" -> !belongsToJiaRen(memory)
+    "shen" -> belongsToXiaoshen(memory)
     else -> true
 }
 
