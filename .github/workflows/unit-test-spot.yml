@@ -1,4 +1,4 @@
-name: Unit Test Spot
+﻿name: Unit Test Spot
 
 on:
   workflow_dispatch:
@@ -56,4 +56,4 @@ jobs:
           MEMORY_CLOUD_TOKEN: ${{ secrets.MEMORY_CLOUD_TOKEN }}
         run: |
           chmod +x gradlew
-          ./gradlew testGithubDebugUnitTest --tests "me.rerere.rikkahub.data.archive.ArchiveSummaryPlannerTest" --tests "me.rerere.rikkahub.data.ai.prompts.CompressPromptTest"
+          ./gradlew testGithubReleaseUnitTest --tests "me.rerere.rikkahub.data.archive.ArchiveSummaryPlannerTest" --tests "me.rerere.rikkahub.data.ai.prompts.CompressPromptTest"
