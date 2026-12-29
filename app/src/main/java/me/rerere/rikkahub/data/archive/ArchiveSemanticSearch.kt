@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
 import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingSpec
+import me.rerere.rikkahub.data.recall.RecallIndexStore
 
 /**
  * 往昔的语义一路（余弦）。它本身不碰隐私过滤：调用方只把「允许被搜到」的候选传进来，
@@ -127,34 +128,62 @@ object ArchiveSemanticSearch {
                 )
                 is ArchiveEmbeddingRuntime.EncodeResult.Success -> {
                     val qv = encoded.vector
-                    var missing = 0
                     var compared = 0
                     val scored = ArrayList<SemanticCandidate>()
+                    val byKey = HashMap<String, Pair<ArchiveEntry, String>>(entries.size * 2)
+                    val evaluated = HashSet<String>(entries.size * 2)
+                    val scoredKeys = HashSet<String>(entries.size * 2)
                     for (e in entries) {
                         val text = documentText(e)
                         if (text.isBlank()) continue
                         val key = ArchiveRrf.keyOf(e)
                         val tag = tagFor(text)
+                        byKey[key] = e to tag
                         val vec = synchronized(localLock) {
                             localCache[key]?.takeIf { it.tag == tag }?.vector
                         }
-                        if (vec == null) {
-                            missing++
-                            continue
+                        if (vec != null) {
+                            compared++
+                            evaluated += key
+                            if (vec.size == qv.size) {
+                                val sim = cosine(qv, vec)
+                                if (sim >= LOCAL_MIN_COS) {
+                                    val norm = normalize(sim, LOCAL_MATCH_FLOOR, LOCAL_MATCH_CEIL)
+                                    scored += SemanticCandidate(e, sim, norm, ArchiveSemanticChannel.LOCAL_OFFLINE)
+                                    scoredKeys += key
+                                }
+                            }
                         }
-                        compared++
-                        if (vec.size != qv.size) continue
-                        val sim = cosine(qv, vec)
-                        if (sim < LOCAL_MIN_COS) continue
-                        val norm = normalize(sim, LOCAL_MATCH_FLOOR, LOCAL_MATCH_CEIL)
-                        scored += SemanticCandidate(e, sim, norm, ArchiveSemanticChannel.LOCAL_OFFLINE)
                     }
+                    // 内存 LRU 只保留最近的一部分；完整向量在 SQLite 里，逐条流式比对，避免重启后索引丢失。
+                    if (evaluated.size < byKey.size) {
+                        RecallIndexStore.forEachVector(
+                            context,
+                            RecallIndexStore.SOURCE_ARCHIVE,
+                        ) { id, hash, vector ->
+                            if (id in evaluated) return@forEachVector
+                            val (entry, tag) = byKey[id] ?: return@forEachVector
+                            if (hash != tag || vector.size != qv.size) return@forEachVector
+                            evaluated += id
+                            compared++
+                            if (id in scoredKeys) return@forEachVector
+                            val sim = cosine(qv, vector)
+                            if (sim < LOCAL_MIN_COS) return@forEachVector
+                            val norm = normalize(sim, LOCAL_MATCH_FLOOR, LOCAL_MATCH_CEIL)
+                            scored += SemanticCandidate(entry, sim, norm, ArchiveSemanticChannel.LOCAL_OFFLINE)
+                            scoredKeys += id
+                        }
+                    }
+                    val missing = byKey.size - evaluated.size
                     if (compared == 0) {
+                        // 还没有向量时先让后台自动补建；本次仍走词法。
+                        startLocalIndexing(context, entries)
                         return@withContext SemanticSearchAttempt(
                             null,
-                            listOf("本地离线语义未参与：索引还没建（0/${entries.size} 条，可在往昔页点「建本地语义索引」）"),
+                            listOf("本地离线语义未参与：索引还没建（0/${entries.size} 条，已开始后台自动补建，也可在往昔页手动重建）"),
                         )
                     }
+                    if (missing > 0) startLocalIndexing(context, entries)
                     scored.sortWith(
                         compareByDescending<SemanticCandidate> { it.score }
                             .thenByDescending { it.entry.at }
@@ -306,12 +335,20 @@ object ArchiveSemanticSearch {
                 if (text.isNotBlank()) {
                     val key = ArchiveRrf.keyOf(e)
                     val tag = tagFor(text)
-                    val cached = synchronized(localLock) { localCache[key]?.tag == tag }
+                    val cached = synchronized(localLock) { localCache[key]?.tag == tag } ||
+                        RecallIndexStore.vectorHash(context, RecallIndexStore.SOURCE_ARCHIVE, key) == tag
                     if (!cached) {
                         when (val r = ArchiveEmbeddingRuntime.encodeDocument(text, 8000L)) {
                             is ArchiveEmbeddingRuntime.EncodeResult.Success -> {
                                 val vector = r.vector
                                 synchronized(localLock) { localCache[key] = LocalVector(tag, vector) }
+                                RecallIndexStore.putVector(
+                                    context,
+                                    RecallIndexStore.SOURCE_ARCHIVE,
+                                    key,
+                                    tag,
+                                    vector,
+                                )
                             }
                             is ArchiveEmbeddingRuntime.EncodeResult.Failure -> {
                                 failed++
@@ -327,7 +364,9 @@ object ArchiveSemanticSearch {
             val indexed = entries.count { e ->
                 val t = documentText(e)
                 if (t.isBlank()) return@count true
-                synchronized(localLock) { localCache[ArchiveRrf.keyOf(e)]?.tag == tagFor(t) }
+                val key = ArchiveRrf.keyOf(e)
+                synchronized(localLock) { localCache[key]?.tag == tagFor(t) } ||
+                    RecallIndexStore.vectorHash(context, RecallIndexStore.SOURCE_ARCHIVE, key) == tagFor(t)
             }
             val message = when {
                 failed == 0 && indexed >= entries.size -> "本地语义索引已就绪：$indexed/${entries.size} 条"
@@ -346,9 +385,14 @@ object ArchiveSemanticSearch {
     /** 当前内存里已缓存的本地文档向量数（弹层状态用）。 */
     fun localIndexedCount(): Int = synchronized(localLock) { localCache.size }
 
-    /** 清空本地文档向量缓存（模型被删除/切换时由弹层调用；下次检索会重建）。 */
-    fun clearLocalIndex() {
+    /** 清空本地文档向量（模型被删除/切换时由弹层调用；下次检索会重建）。 */
+    fun clearLocalIndex(context: Context? = null) {
         synchronized(localLock) { localCache.clear() }
+        if (context != null) {
+            runCatching {
+                RecallIndexStore.clearSource(context, RecallIndexStore.SOURCE_ARCHIVE)
+            }
+        }
     }
 
     /**
