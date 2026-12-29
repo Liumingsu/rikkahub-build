@@ -60,5 +60,5 @@ jobs:
           rm -f app/src/test/java/me/rerere/rikkahub/data/mediagen/WorkshopPlannerTest.kt
           rm -f app/src/test/java/me/rerere/rikkahub/data/notice/NoticeQueryTest.kt
           rm -f app/src/test/java/me/rerere/rikkahub/data/usage/TurnReceiptPricingTest.kt
-          ./gradlew :ai:test --tests 'me.rerere.ai.agent.AgentLoopTest'
+          ./gradlew :ai:testDebugUnitTest --tests 'me.rerere.ai.agent.AgentLoopTest'
           ./gradlew :app:testGithubDebugUnitTest -x :app:processGithubDebugGoogleServices --tests 'me.rerere.rikkahub.data.ai.tools.groups.ToolGroupEngineTest'
