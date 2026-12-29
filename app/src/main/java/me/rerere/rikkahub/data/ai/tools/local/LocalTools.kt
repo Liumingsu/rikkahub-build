@@ -33,7 +33,7 @@ class LocalTools(
     val ttsTool by lazy { buildTextToSpeechTool(eventBus, ttsManager, settingsStore) }
 
     val healthTool by lazy {
-        buildGadgetbridgeTool()
+        buildHealthTool(context)
     }
 
     val voiceMessageTool by lazy {
@@ -168,7 +168,7 @@ class LocalTools(
                 conversationId = conversationId?.toString().orEmpty(),
             )
         )
-        // 健康：读手环数据
+        // 健康：读健康数据（自动优先 Health Connect，回退旧手环库）
         tools.add(healthTool)
         // 时间感 + 哨兵：知道现在几点，也能自己约什么时候醒
         tools.addAll(buildSentinelTools(context))
