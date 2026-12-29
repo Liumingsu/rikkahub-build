@@ -222,7 +222,7 @@ object LocalMemorySync {
         var offset = 0
         var guard = 0
         while (guard++ < 100) {
-            val page = MemoryCloudClient.searchPage(q = "", k = PAGE_SIZE, offset = offset)
+            val page = MemoryCloudClient.searchPage(q = "", k = PAGE_SIZE, offset = offset, character = character)
             if (page.items.isEmpty()) break
             out += page.items.filter { it.character == character }
             offset += page.items.size
