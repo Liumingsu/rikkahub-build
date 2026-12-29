@@ -24,6 +24,7 @@ import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
@@ -32,6 +33,8 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
+import me.rerere.rikkahub.data.ai.tools.groups.buildToolGroupCatalog
+import me.rerere.rikkahub.data.ai.tools.groups.resolveExposedTools
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
 import me.rerere.rikkahub.data.ai.transformers.InputMessageTransformer
@@ -100,6 +103,8 @@ class ChatTurnContext(
     val localMemoryBlock: String? = null,
     /** 本轮旧事浮现（whiff）块；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
     val whiffBlock: String? = null,
+    /** 普通对话按业务域延迟提供工具；约定白名单等固定工具集合的轮次为 false，原样直给。 */
+    val toolGroupingEnabled: Boolean = false,
 )
 
 /** 把会话变成发给模型的请求：系统提示词、上下文裁剪、输入输出转换都在这里 */
@@ -151,7 +156,7 @@ class ChatRequestFactory(
         val model = settings.getChatModelOf(conversation)
             ?: throw IllegalStateException("No chat model selected")
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
-        val tools = chatToolFactory.createTools(
+        val toolAssembly = chatToolFactory.createTools(
             settings = settings,
             assistant = assistant,
             model = model,
@@ -308,11 +313,12 @@ class ChatRequestFactory(
             conversationId = conversation.id,
             conversationSystemPrompt = conversation.customSystemPrompt,
             workspaceCwd = conversation.workspaceCwd,
-            tools = tools,
+            tools = toolAssembly.tools,
             cloudMemoryBlock = cloudMemoryBlock,
             archiveHandoff = archiveHandoff,
             localMemoryBlock = localMemoryBlock,
             whiffBlock = whiffBlock,
+            toolGroupingEnabled = toolAssembly.groupToolsEnabled,
         )
     }
 
@@ -335,7 +341,7 @@ class ChatRequestFactory(
             ),
             providerSetting = turn.providerSetting,
             messages = messages,
-            tools = turn.tools,
+            tools = exposedToolsForStep(turn, messages),
             stream = turn.assistant.streamOutput,
             retry = turn.settings.retryPolicy(),
         )
@@ -471,6 +477,26 @@ class ChatRequestFactory(
             .trim()
     }
 
+    /**
+     * 本步实际暴露给模型的工具。
+     *
+     * 普通对话默认按业务域分组，只暴露两个元工具，当前助手消息里成功拉取过的组再逐组追加；
+     * 新的一轮或新回复不会有可继承的助手消息，因此自动回到两个元工具。
+     * 约定白名单轮（[ChatTurnContext.toolGroupingEnabled] 为 false）保持原样直给。
+     */
+    private fun exposedToolsForStep(turn: ChatTurnContext, messages: List<UIMessage>): List<Tool> {
+        // 模型本身不支持工具调用时，连元工具也不提供；不同提供商本来也会丢弃 tools，这里提前从上下文与提示词中拿掉。
+        if (ModelAbility.TOOL !in turn.model.abilities) return emptyList()
+        if (!turn.toolGroupingEnabled) return turn.tools
+        val catalog = buildToolGroupCatalog(turn.tools)
+        if (catalog.groups.isEmpty()) return emptyList()
+        val currentAssistantMessage = messages.lastOrNull()
+            ?.takeIf { it.role == MessageRole.ASSISTANT }
+        return resolveExposedTools(catalog, currentAssistantMessage) { tool ->
+            tool.systemPrompt(turn.model, messages)
+        }
+    }
+
     /** 一步请求实际发出的消息和参数；正常对话和压缩共用，二者的请求前缀必须一致才能命中提示词缓存 */
     private suspend fun buildStep(
         turn: ChatTurnContext,
@@ -479,6 +505,7 @@ class ChatRequestFactory(
         recordSnapshot: Boolean = false,
     ): StepRequest {
         val assistant = turn.assistant
+        val stepTools = exposedToolsForStep(turn, messages)
         val systemSections = mutableListOf<ChatContextSection>()
         val lorebookDecisions = mutableListOf<LorebookEntryEvaluation>()
             // 每轮会变的云端记忆、语音提示和当轮时间/状态，不写进 system，统一拼到历史末尾
@@ -521,7 +548,7 @@ class ChatRequestFactory(
                     systemSections.add(ChatContextSection("隐私提示", privacyBlock))
                 }
                 // 工具prompt
-                turn.tools.forEach { tool ->
+                stepTools.forEach { tool ->
                     val toolPrompt = tool.systemPrompt(turn.model, messages)
                     if (toolPrompt.isNotBlank()) {
                         appendLine()
@@ -585,7 +612,7 @@ class ChatRequestFactory(
             temperature = assistant.temperature,
             topP = assistant.topP,
             maxTokens = assistant.maxTokens,
-            tools = turn.tools,
+            tools = stepTools,
             reasoningLevel = assistant.reasoningLevel,
             customHeaders = buildList {
                 addAll(assistant.customHeaders)
@@ -599,7 +626,7 @@ class ChatRequestFactory(
             deepSeekReasoningFilter = assistant.deepSeekReasoningFilter,
         )
         if (recordSnapshot) {
-            val tools = turn.tools.map { tool ->
+            val tools = stepTools.map { tool ->
                 val parameters = runCatching { tool.parameters()?.toString().orEmpty() }.getOrDefault("")
                 ChatContextTool(
                     name = tool.name,
@@ -609,7 +636,7 @@ class ChatRequestFactory(
             }
             val snapshotMessages = requestMessages.map { it.toChatContextMessage() }
             val totalChars = snapshotMessages.sumOf { it.chars } + tools.sumOf { it.chars }
-            val toolSource = turn.tools.joinToString("\n") { tool ->
+            val toolSource = stepTools.joinToString("\n") { tool ->
                 val parameters = runCatching { tool.parameters()?.toString().orEmpty() }.getOrDefault("")
                 "${tool.name}\n${tool.description}\n$parameters"
             }
@@ -645,7 +672,8 @@ class ChatRequestFactory(
             )
             _requestContexts.update { it + (turn.conversationId to snapshot) }
         }
-        return StepRequest(requestMessages, params)
+        // 工具分组后每步的声明与执行都必须用这一份工具列表；不能只写进 params 而让 AgentLoop 沿用初始列表。
+        return StepRequest(requestMessages, params, tools = stepTools)
     }
 
     /** 取出紧贴最后一条真实 user 的当轮合成注入（时间/状态/在听），并返回移走后的消息 */
