@@ -8,9 +8,8 @@ import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
-import me.rerere.rikkahub.data.ai.tools.deferred.DEFERRED_CALL_TOOL_NAME
-import me.rerere.rikkahub.data.ai.tools.deferred.DEFERRED_DISCOVER_TOOL_NAME
-import me.rerere.rikkahub.data.ai.tools.deferred.applyDeferredToolsIfEnabled
+import me.rerere.rikkahub.data.ai.tools.groups.TOOL_GROUP_DETAIL_NAME
+import me.rerere.rikkahub.data.ai.tools.groups.TOOL_GROUPS_LIST_NAME
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.files.FileFolders
@@ -33,8 +32,8 @@ private const val TOOL_OUTPUT_PREVIEW_CHARS = 4 * 1024
 // #068 discover/call 元入口承载结构化索引与工具结果，截断成文件指针会破坏 JSON 或两层截断
 private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf(
     "search_web",
-    DEFERRED_DISCOVER_TOOL_NAME,
-    DEFERRED_CALL_TOOL_NAME,
+    TOOL_GROUPS_LIST_NAME,
+    TOOL_GROUP_DETAIL_NAME,
 )
 
 internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boolean {
@@ -43,6 +42,12 @@ internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boo
 
 class InvalidMcpServerNamesException(val names: List<String>) :
     IllegalStateException("Invalid MCP server names: ${names.joinToString(", ")}")
+
+/** 一次请求装配出的完整工具，以及是否允许套工具分组（约定白名单轮保持原样直给）。 */
+class AssembledTools(
+    val tools: List<Tool>,
+    val groupToolsEnabled: Boolean = true,
+)
 
 /** Creates the complete tool set for one generation run, including approval resumption. */
 class ChatToolFactory(
@@ -60,7 +65,7 @@ class ChatToolFactory(
         model: Model,
         conversationId: Uuid,
         workspaceCwd: String? = null,
-    ): List<Tool> {
+    ): AssembledTools {
         val cloudMemory = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
         val workspaceTools =
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
@@ -124,13 +129,10 @@ class ChatToolFactory(
         }
         val permittedTools = AgreementToolPolicy.filterTools(agreementPolicy, orderedTools)
         val effectiveTools = if (canReadToolOutputs) permittedTools.map(::withOutputTruncation) else permittedTools
-        // #068 工具延迟发现与调用：按助手灰度；关闭（默认）或无按需工具时原样返回，约定白名单轮跳过折叠。
-        // 先套输出截断再折叠，使被收纳工具经 elowen_tool_call 执行时仍保留原有输出截断行为。
-        return applyDeferredToolsIfEnabled(
-            context = context,
-            assistantId = assistant.id,
+        // 工具按业务域分组在请求组装时按需进行；约定白名单轮保持原样直给，避免改变白名单语义。
+        return AssembledTools(
             tools = effectiveTools,
-            agreementActive = agreementPolicy != null,
+            groupToolsEnabled = agreementPolicy == null,
         )
     }
 
