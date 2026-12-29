@@ -308,7 +308,7 @@ private fun AssistantLocalToolContent(
                 icon = HugeIcons.Idea01,
                 title = { Text("本机长期记忆") },
                 description = {
-                    Text("按助手隔离保存在本机的长期记忆，不传云端。自动回忆与写入默认关闭；写入需到「设置 → 本机记忆」为本助手打开。")
+                    Text("按助手隔离的长期记忆，本机为主、后台增量同步到云端。自动回忆与写入默认关闭；写入需到「设置 → 本机记忆」为本助手打开。")
                 },
             )
             toolItem(
