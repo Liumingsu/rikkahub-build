@@ -64,6 +64,7 @@ import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.localmemory.LocalMemoryInjection
 import me.rerere.rikkahub.data.memory.MemoryInjectionRuntime
+import me.rerere.rikkahub.data.recall.UnifiedRecall
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.usage.TurnReceiptRecorder
 import me.rerere.rikkahub.data.voice.VoiceModeRuntime
@@ -103,6 +104,8 @@ class ChatTurnContext(
     val localMemoryBlock: String? = null,
     /** 本轮旧事浮现（whiff）块；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
     val whiffBlock: String? = null,
+    /** 本轮统一召回块：往昔摘要、心跳分段/总摘要、旧心跳原文；按当前话题自动浮现 */
+    val unifiedRecallBlock: String? = null,
     /** 普通对话按业务域延迟提供工具；约定白名单等固定工具集合的轮次为 false，原样直给。 */
     val toolGroupingEnabled: Boolean = false,
 )
@@ -265,6 +268,15 @@ class ChatRequestFactory(
                 }?.takeIf { it.isNotBlank() }
             } else null
         } else null
+        val unifiedRecallBlock: String? = if (autoRecallAllowed && !privateConversation) {
+            val recallQuery = autoRecallQuery(conversation)
+            if (recallQuery != null) {
+                withTimeoutOrNull(2_000) {
+                    val result = UnifiedRecall.search(context, recallQuery, limit = 8)
+                    UnifiedRecall.buildBlock(result)
+                }?.takeIf { it.isNotBlank() }
+            } else null
+        } else null
         // 新窗开头几轮：把往昔里最近一段对话的最后几轮原样带进请求，接上之前的语气和内容
         val ownMessageCount = conversation.currentMessages.count {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) && !it.isNoticeOnly
@@ -281,6 +293,7 @@ class ChatRequestFactory(
         val alreadyInContext = buildString {
             cloudMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
             localMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+            unifiedRecallBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
             archiveHandoff.forEach { message ->
                 message.parts.filterIsInstance<UIMessagePart.Text>().forEach { part ->
                     append(part.text).append('\n')
@@ -318,6 +331,7 @@ class ChatRequestFactory(
             archiveHandoff = archiveHandoff,
             localMemoryBlock = localMemoryBlock,
             whiffBlock = whiffBlock,
+            unifiedRecallBlock = unifiedRecallBlock,
             toolGroupingEnabled = toolAssembly.groupToolsEnabled,
         )
     }
@@ -518,6 +532,9 @@ class ChatRequestFactory(
             }
             turn.localMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
                 add(ChatContextSection("本机历史资料", block))
+            }
+            turn.unifiedRecallBlock?.takeIf { it.isNotBlank() }?.let { block ->
+                add(ChatContextSection("旧日记录（统一召回）", block))
             }
             turn.whiffBlock?.takeIf { it.isNotBlank() }?.let { block ->
                 add(ChatContextSection("旧事浮现（whiff）", block))
