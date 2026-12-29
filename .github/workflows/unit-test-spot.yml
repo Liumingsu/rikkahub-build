@@ -56,4 +56,4 @@ jobs:
           MEMORY_CLOUD_TOKEN: ${{ secrets.MEMORY_CLOUD_TOKEN }}
         run: |
           chmod +x gradlew
-          ./gradlew testGithubReleaseUnitTest --tests "me.rerere.rikkahub.data.archive.ArchiveSummaryPlannerTest" --tests "me.rerere.rikkahub.data.ai.prompts.CompressPromptTest"
+          ./gradlew :app:testGithubDebugUnitTest -x :app:processGithubDebugGoogleServices --tests "me.rerere.rikkahub.data.archive.ArchiveSummaryPlannerTest" --tests "me.rerere.rikkahub.data.ai.prompts.CompressPromptTest"
