@@ -64,6 +64,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.screen.ScreenCaptureBus
 import me.rerere.rikkahub.data.screen.ScreenCaptureEvent
@@ -969,6 +970,7 @@ private suspend fun saveSummaryToMemory(
         tags = listOf("一起看屏幕"),
         importance = 3,
         source = "screen-together",
+        character = CloudMemoryIdentity.characterFor(assistant),
     )
     return MemorySaveOutcome(
         saved = true,
