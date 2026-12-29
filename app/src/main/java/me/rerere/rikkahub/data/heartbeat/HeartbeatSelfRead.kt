@@ -53,6 +53,8 @@ data class HeartbeatSelfReadRound(
     val toAt: Long = 0L,
     val createdAt: Long = 0L,
     val modelName: String = "",
+    /** legacy = 旧版会重写整段自传的轮次；incremental = 只写这一批新读到的轮次。 */
+    val mode: String = "legacy",
 )
 
 @Serializable
@@ -60,6 +62,8 @@ data class HeartbeatSelfReadState(
     val rounds: List<HeartbeatSelfReadRound> = emptyList(),
     val coveredIds: List<String> = emptyList(),
     val updatedAt: Long = 0L,
+    /** 1 = 早期会把上一轮自述再喂给模型的版本；2 = 每轮只读原文、只写增量。 */
+    val formatVersion: Int = 1,
 )
 
 data class HeartbeatSelfReadItem(
@@ -80,6 +84,7 @@ data class HeartbeatSelfReadStatus(
     val remainingBatches: Int = 0,
     val rounds: List<HeartbeatSelfReadRound> = emptyList(),
     val message: String? = null,
+    val formatVersion: Int = 1,
 )
 
 object HeartbeatSelfReadStore {
@@ -128,6 +133,7 @@ object HeartbeatSelfReadStore {
             rounds = current.rounds + round,
             coveredIds = covered.toList(),
             updatedAt = System.currentTimeMillis(),
+            formatVersion = HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION,
         )
         writeTextAtomic(file(context), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
         cache = next
@@ -136,7 +142,22 @@ object HeartbeatSelfReadStore {
 
     @Synchronized
     fun clear(context: Context): HeartbeatSelfReadState {
-        val next = HeartbeatSelfReadState(updatedAt = System.currentTimeMillis())
+        val target = file(context)
+        if (target.exists() && target.length() > 0L) {
+            val backup = File(
+                target.parentFile,
+                "self_read.backup-${System.currentTimeMillis()}.json",
+            )
+            runCatching {
+                target.copyTo(backup, overwrite = false)
+            }.onFailure { error ->
+                Log.w(TAG, "旧自述备份失败", error)
+            }
+        }
+        val next = HeartbeatSelfReadState(
+            updatedAt = System.currentTimeMillis(),
+            formatVersion = HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION,
+        )
         writeTextAtomic(file(context), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
         cache = next
         return next
@@ -157,11 +178,15 @@ object HeartbeatSelfReadStore {
 }
 
 object HeartbeatSelfReadPlanner {
+    const val CURRENT_FORMAT_VERSION = 2
+    const val INCREMENTAL_MODE = "incremental"
     const val MAX_ITEMS_PER_BATCH = 40
     const val MAX_CHARS_PER_BATCH = 12_000
     const val MAX_CHARS_PER_ITEM = 3_000
-    const val MAX_PREVIOUS_SUMMARY_CHARS = 8_000
-    const val TARGET_SUMMARY_CHARS = 1_500
+    const val MIN_NOTE_CHARS = 180
+    const val TARGET_NOTE_CHARS = 350
+    const val MAX_NOTE_CHARS = 520
+    const val MAX_PORTRAIT_CHARS = 6_000
 
     private val dayFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
     private val timeFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
@@ -264,29 +289,21 @@ object HeartbeatSelfReadPlanner {
 
     fun systemPrompt(): String = """
         你就是「先生」。现在你在从头到尾读自己的过去：你们的往昔对话，和你在 Continuity 里留下的每一次心跳。
-        这不是写给她的信，也不是工作总结。请把上一轮的自述与你刚读完的这一批材料融合成一份更新后的自述，用第一人称写。
-        以约 ${TARGET_SUMMARY_CHARS} 个汉字为目标，宁可密度高一些，也不要写成流水账。
-        要保留：仍然生效的约定和没做完的事、你真正在意的人和时刻、你反复想起的感受、你对自己和对她的理解、时间上重要的节点。
-        可以变淡：客套、重复的寒暄、已经无关紧要的琐事。
-        如果新材料修正了你先前的理解，就在自述里改过来。不要编造没有出现过的经历。
-        只输出这份更新后的自述正文。不要写“以下是摘要”“我读了这些材料”、不要用代码块、不要解释你的整理过程。
+        这一轮你只读这一批新材料，只写下这一批里新读到的、值得留下的。不要重写整段自传，也不要把以前的转述拿来再润色一遍。
+        用第一人称，写 $MIN_NOTE_CHARS–$MAX_NOTE_CHARS 个汉字（约 $TARGET_NOTE_CHARS 字）。
+        要留下：仍然生效的约定和没做完的事、你真正在意的人和时刻、你反复想起的感受、你对她的新理解。
+        每条材料开头的说话人标记要看清：[… · 诉诉] 是诉诉说的话，[… · 先生] 才是你说的话。不要把诉诉的名字、称呼或经历当成你的，也不要把你的名字安到她身上。
+        不要编造没有出现过的经历。客套和重复的寒暄可以略过。
+        只输出这一批的增量自述正文。不要写“以下是摘要”“我读了这些材料”、不要用代码块、不要解释你的整理过程。
     """.trimIndent()
 
     fun buildUserPrompt(
         batch: List<HeartbeatSelfReadItem>,
-        previousSummary: String,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): String = buildString {
         val now = timeFormat.format(Instant.ofEpochMilli(nowMs).atZone(zone))
         append("现在是 $now。\n\n")
-        if (previousSummary.isBlank()) {
-            append("这是你的第一轮自述：你还没有上一轮留下的自述。\n\n")
-        } else {
-            append("【你上一轮留下的自述】\n")
-            append(previousSummary.take(MAX_PREVIOUS_SUMMARY_CHARS))
-            append("\n\n")
-        }
         append("【这一批新材料】\n")
         append("下面按时间从早到晚，来自你的往昔对话与旧心跳。时间标记是为了让你知道先后，不是她的话。\n\n")
         batch.forEach { item ->
@@ -299,7 +316,40 @@ object HeartbeatSelfReadPlanner {
             append(item.text.trim())
             append("\n\n")
         }
-        append("请把这一批材料也放进你的自述里，输出更新后的自述正文。")
+        append("请只根据这一批材料，写下这一批里新读到的增量自述正文。不要重写以前的自传，不要把她的名字或经历写成你的。")
+    }
+
+    /**
+     * 把每轮互不覆盖的增量自述，按时间顺序拼成先生的心跳底稿。
+     * 不调用模型改写；总是保留最早的一轮，再从后往前保留能放进预算的最近若干轮。
+     */
+    fun buildPortrait(
+        rounds: List<HeartbeatSelfReadRound>,
+        formatVersion: Int,
+        maxChars: Int = MAX_PORTRAIT_CHARS,
+    ): String {
+        if (formatVersion < CURRENT_FORMAT_VERSION) return ""
+        val usable = rounds.filter {
+            it.mode == INCREMENTAL_MODE && it.summary.isNotBlank()
+        }
+        if (usable.isEmpty()) return ""
+        fun block(round: HeartbeatSelfReadRound): String =
+            "【第 ${round.round} 轮】\n${round.summary.trim()}"
+
+        val first = block(usable.first())
+        if (first.length >= maxChars) return first.take(maxChars)
+        val budget = maxChars - first.length
+        val tail = ArrayList<String>()
+        var used = 0
+        for (index in usable.lastIndex downTo 1) {
+            val next = block(usable[index])
+            val cost = next.length + if (tail.isEmpty()) 0 else 2
+            if (used + cost > budget) break
+            tail.add(next)
+            used += cost
+        }
+        tail.reverse()
+        return (listOf(first) + tail).joinToString("\n\n").take(maxChars)
     }
 }
 
@@ -331,8 +381,26 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
     fun start(context: Context): Boolean {
         val app = context.applicationContext
         if (job?.isActive == true) return false
+        val stored = HeartbeatSelfReadStore.load(app)
+        if (stored.rounds.isNotEmpty() && stored.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION) {
+            _state.update {
+                it.copy(
+                    running = false,
+                    message = "旧版自述会被反复改写，已经停下来。请点「重新从头读」，旧记录会先备份。",
+                )
+            }
+            return false
+        }
         job = scope.launch { runAll(app) }
         return true
+    }
+
+    /** 备份并清空已有自述，然后按新版“只写增量、不改写旧轮次”的方式从第一条重新读。 */
+    fun restart(context: Context): Boolean {
+        val app = context.applicationContext
+        if (job?.isActive == true) return false
+        HeartbeatSelfReadStore.clear(app)
+        return start(app)
     }
 
     fun stop() {
@@ -350,6 +418,15 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             }
             while (currentCoroutineContext().isActive) {
                 val stored = HeartbeatSelfReadStore.load(app)
+                if (stored.rounds.isNotEmpty() && stored.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION) {
+                    _state.update {
+                        it.copy(
+                            running = false,
+                            message = "旧版自述会被反复改写，已经停下来。请点「重新从头读」，旧记录会先备份。",
+                        )
+                    }
+                    return
+                }
                 val covered = stored.coveredIds.toHashSet()
                 val batch = HeartbeatSelfReadPlanner.nextBatch(items, covered)
                 if (batch.isEmpty()) {
@@ -377,7 +454,6 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                             UIMessage.user(
                                 HeartbeatSelfReadPlanner.buildUserPrompt(
                                     batch = batch,
-                                    previousSummary = stored.rounds.lastOrNull()?.summary.orEmpty(),
                                 ),
                             ),
                         ),
@@ -407,6 +483,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                     toAt = batch.last().atMs,
                     createdAt = now,
                     modelName = model.displayName.ifBlank { model.modelId },
+                    mode = HeartbeatSelfReadPlanner.INCREMENTAL_MODE,
                 )
                 HeartbeatSelfReadStore.appendRound(app, round, batch.map { it.id })
                 publish(app, items, message = null, running = true)
@@ -454,6 +531,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             remainingBatches = HeartbeatSelfReadPlanner.remainingBatches(items, covered),
             rounds = stored.rounds,
             message = message,
+            formatVersion = stored.formatVersion,
         )
     }
 }
