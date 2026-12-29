@@ -422,7 +422,7 @@ object HeartbeatLoopEngine : KoinComponent {
                         key = "heartbeat-loop:$now",
                         notice = UIMessagePart.Notice(
                             title = assistant.name,
-                            body = HeartbeatLoopPlanner.buildNoticeInstruction(assistant.name, decision.message),
+                            text = HeartbeatLoopPlanner.buildNoticeInstruction(assistant.name, decision.message),
                         ),
                     )
                 }
