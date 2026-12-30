@@ -105,9 +105,9 @@ class ChatTurnContext(
     val archiveHandoff: List<UIMessage> = emptyList(),
     /** 本轮本机长期记忆注入块；自动回忆开关关闭/非正常用户轮次/无命中时为 null */
     val localMemoryBlock: String? = null,
-    /** 本轮旧事浮现（whiff）块；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
+    /** 本轮旧事浮现（whiff）块：往昔原文、云端记忆、摘要/心跳、本机记忆；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
     val whiffBlock: String? = null,
-    /** 本轮统一召回块：往昔摘要、心跳分段/总摘要、旧心跳原文；按当前话题自动浮现 */
+    /** 本轮独立统一召回块；仅在助手关闭 whiff 时使用（开启时并入 whiffBlock） */
     val unifiedRecallBlock: String? = null,
     /** 先生读完全部往昔与旧心跳后留下的压缩总摘要；只在先生的对话里固定带上 */
     val selfSummaryBlock: String? = null,
@@ -293,7 +293,11 @@ class ChatRequestFactory(
                 }?.takeIf { it.isNotBlank() }
             } else null
         } else null
-        val unifiedRecallBlock: String? = if (autoRecallAllowed && !privateConversation) {
+        // whiff 开启时，摘要/心跳的统一召回并入“旧事浮现（whiff）”，不再单独再注入一遍；
+        // 关闭 whiff 的助手仍保留原来的独立统一召回块。
+        val unifiedRecallBlock: String? = if (
+            autoRecallAllowed && !privateConversation && !assistant.enableWhiff
+        ) {
             val recallQuery = autoRecallQuery(conversation)
             if (recallQuery != null) {
                 withTimeoutOrNull(2_000) {
@@ -323,18 +327,19 @@ class ChatRequestFactory(
         } else {
             emptyList()
         }
-        // 本轮请求里已经带上的云端记忆/往昔交接，不再让 whiff 重复说一遍
+        // 本轮请求里已经带上的云端记忆、本机记忆、旧日摘要或往昔交接，不再让 whiff 重复说一遍
         val alreadyInContext = buildString {
             cloudMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
             localMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
             unifiedRecallBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+            selfSummaryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
             archiveHandoff.forEach { message ->
                 message.parts.filterIsInstance<UIMessagePart.Text>().forEach { part ->
                     append(part.text).append('\n')
                 }
             }
         }
-        // 旧事浮现（whiff）：每轮自动把往昔对话和云端记忆里相关的旧事带回请求；失败静默跳过
+        // 旧事浮现（whiff）：每轮自动把往昔、云端记忆、摘要/心跳和本机记忆里相关的旧事带回请求；失败静默跳过
         val whiffBlock: String? = if (assistant.enableWhiff) {
             try {
                 WhiffRuntime.recall(
@@ -344,6 +349,8 @@ class ChatRequestFactory(
                     conversation = conversation,
                     autoRecallAllowed = autoRecallAllowed,
                     alreadyInContext = alreadyInContext,
+                    // 本机记忆若已由专用注入块带进本轮，就不再在 whiff 里重复一次。
+                    includeLocalMemory = localMemoryBlock.isNullOrBlank(),
                 )
             } catch (e: CancellationException) {
                 throw e
