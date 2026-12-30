@@ -8,16 +8,19 @@ import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
+import me.rerere.rikkahub.data.ai.tools.continuity.buildContinuityBaseTools
+import me.rerere.rikkahub.data.ai.tools.continuity.buildContinuityMemoryTools
 import me.rerere.rikkahub.data.ai.tools.groups.TOOL_GROUP_DETAIL_NAME
 import me.rerere.rikkahub.data.ai.tools.groups.TOOL_GROUPS_LIST_NAME
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
+import me.rerere.rikkahub.data.continuity.ContinuityMemoryLegacy
+import me.rerere.rikkahub.data.continuity.ContinuityMemorySync
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.localmemory.LocalMemorySync
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
-import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.schedule.AgreementToolPolicy
 import me.rerere.rikkahub.data.skills.SkillManager
@@ -68,15 +71,26 @@ class ChatToolFactory(
         conversationId: Uuid,
         workspaceCwd: String? = null,
     ): AssembledTools {
-        val cloudMemory = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
-        LocalMemorySync.trigger(context, settings.assistants)
+        val character = CloudMemoryIdentity.characterFor(assistant)
+        val continuityMemoryEnabled = settings.cloudMemoryEnabled ||
+            LocalToolOption.LocalMemory in assistant.localTools
+        if (continuityMemoryEnabled) {
+            runCatching {
+                ContinuityMemoryLegacy.ensureMigrated(
+                    context = context,
+                    character = character,
+                    legacyAssistantId = assistant.id.toString(),
+                )
+            }.onFailure { Log.w(TAG, "legacy memory migration failed", it) }
+            ContinuityMemorySync.trigger(context, character)
+        }
         val workspaceTools =
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
         val tools = buildList {
-            if (cloudMemory) {
-                addAll(buildCloudMemoryTools(CloudMemoryIdentity.characterFor(assistant)))
-            }
-            if (assistant.enableWhiff) {
+            if (continuityMemoryEnabled) {
+                addAll(buildContinuityMemoryTools(context, character, conversationId.toString()))
+                addAll(buildContinuityBaseTools(context, assistant, conversationId))
+            } else if (assistant.enableWhiff) {
                 addAll(buildWhiffRecallTools(context, conversationId))
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
