@@ -165,7 +165,7 @@ internal fun toolGroupIdFor(toolName: String): String {
     }
 }
 
-private val MEMORY_EXTRA_TOOLS = setOf("archive_search", "recent_chats", "conversation_search")
+private val MEMORY_EXTRA_TOOLS = setOf("archive_search", "recent_chats", "conversation_search", "catch_whiff")
 private val WEB_TOOL_NAMES = setOf("search_web", "scrape_web", "use_skill", "eval_javascript")
 private val DEVICE_TOOL_NAMES = setOf(
     "ask_user", "phone_use", "remote_phone", "clipboard_tool", "app_lock",
