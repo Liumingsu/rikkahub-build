@@ -87,14 +87,14 @@ private const val TOOL_RECEIPT_OUTPUT_CHARS = 360
 /** 最近已经执行过的工具回执，供完整历史被压缩后继续作为动态层带给模型。 */
 private fun buildToolReceiptLines(messages: List<UIMessage>): List<String> {
     val lines = mutableListOf<String>()
-    messages.forEach { message ->
-        message.parts.filterIsInstance<UIMessagePart.Tool>().forEach { tool ->
-            if (!tool.isExecuted || tool.toolName.isBlank()) return@forEach
+    for (message in messages) {
+        for (tool in message.parts.filterIsInstance<UIMessagePart.Tool>()) {
+            if (!tool.isExecuted || tool.toolName.isBlank()) continue
             val output = tool.output.filterIsInstance<UIMessagePart.Text>()
                 .joinToString(" ") { it.text }
                 .replace(Regex("\\s+"), " ")
                 .trim()
-            if (output.isBlank()) return@forEach
+            if (output.isBlank()) continue
             val input = tool.input.replace(Regex("\\s+"), " ").trim().take(120)
             val line = buildString {
                 append("- ")
