@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.ui.pages.privacy
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,7 +19,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,23 +32,10 @@ import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.db.dao.ConversationDAO
-import me.rerere.rikkahub.data.db.entity.ConversationEntity
-import me.rerere.rikkahub.data.garden.GardenEntry
-import me.rerere.rikkahub.data.garden.GardenStore
-import me.rerere.rikkahub.data.privacy.PrivacyState
-import me.rerere.rikkahub.data.privacy.PrivacyStore
-import me.rerere.rikkahub.data.privacy.ProbeItem
-import me.rerere.rikkahub.data.privacy.ProbeLevel
-import me.rerere.rikkahub.data.privacy.SettingChanges
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.CustomColors
-import org.koin.compose.koinInject
 
 private fun formatTime(millis: Long): String =
     SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
@@ -63,28 +48,16 @@ private fun formatTime(millis: Long): String =
 @Composable
 fun PrivacyPage() {
     val context = LocalContext.current
-    val conversationDao: ConversationDAO = koinInject()
-
-    var state by remember(context) { mutableStateOf(PrivacyStore.load(context)) }
-    val persist: ((PrivacyState) -> PrivacyState) -> Unit = { transform ->
-        state = PrivacyStore.update(context, transform)
-    }
+    val scope = rememberCoroutineScope()
+    val vm = remember(context, scope) { PrivacyVM(context.applicationContext, scope) }
 
     var noteDialog by remember { mutableStateOf(false) }
-    var noteDraft by remember { mutableStateOf(state.boundaryNote) }
+    var noteDraft by remember { mutableStateOf(vm.boundaryNote) }
 
-    var chats by remember { mutableStateOf<List<ConversationEntity>>(emptyList()) }
-    var chatsLoading by remember { mutableStateOf(true) }
     var chatLimit by remember { mutableStateOf(30) }
 
-    var gardenEntries by remember { mutableStateOf<List<GardenEntry>>(emptyList()) }
-
-    LaunchedEffect(Unit) {
-        chats = runCatching { conversationDao.getAll().first() }
-            .getOrElse { emptyList() }
-            .sortedByDescending { it.updateAt }
-        chatsLoading = false
-        gardenEntries = runCatching { GardenStore.all(context) }.getOrElse { emptyList() }
+    LaunchedEffect(vm) {
+        vm.load()
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -123,18 +96,18 @@ fun PrivacyPage() {
             item {
                 CardGroup(title = { Text("边界与拒绝的权利") }) {
                     switchItem(
-                        checked = state.boundaryEnabled,
-                        onCheckedChange = { checked -> persist { it.copy(boundaryEnabled = checked) } },
+                        checked = vm.boundaryEnabled,
+                        onCheckedChange = { checked -> vm.setBoundaryEnabled(checked) },
                         headlineContent = { Text("把「我有权不说」告诉助手") },
                         supportingContent = { Text("打开后，助手每次对话都会看到这段边界说明。") },
                     )
                     item(
                         onClick = {
-                            noteDraft = state.boundaryNote
+                            noteDraft = vm.boundaryNote
                             noteDialog = true
                         },
                         headlineContent = { Text("边界说明") },
-                        supportingContent = { Text(state.boundaryNote, maxLines = 3) },
+                        supportingContent = { Text(vm.boundaryNote, maxLines = 3) },
                     )
                 }
             }
@@ -151,19 +124,14 @@ fun PrivacyPage() {
             item {
                 CardGroup {
                     when {
-                        chatsLoading -> item(headlineContent = { Text("正在读取本机聊天…") })
-                        chats.isEmpty() -> item(headlineContent = { Text("还没有聊天记录。") })
+                        vm.chatsLoading -> item(headlineContent = { Text("正在读取本机聊天…") })
+                        vm.chats.isEmpty() -> item(headlineContent = { Text("还没有聊天记录。") })
                         else -> {
-                            chats.take(chatLimit).forEach { chat ->
+                            vm.chats.take(chatLimit).forEach { chat ->
                                 switchItem(
-                                    checked = PrivacyStore.isPrivateChat(state, chat.id),
+                                    checked = vm.isPrivateChat(chat.id),
                                     onCheckedChange = { checked ->
-                                        persist { s ->
-                                            s.copy(
-                                                privateChatIds = if (checked) s.privateChatIds + chat.id
-                                                else s.privateChatIds - chat.id
-                                            )
-                                        }
+                                        vm.setPrivateChat(chat.id, checked)
                                     },
                                     headlineContent = {
                                         Text(chat.title.ifBlank { "未命名聊天" }, maxLines = 1)
@@ -171,11 +139,11 @@ fun PrivacyPage() {
                                     supportingContent = { Text("最近更新：${formatTime(chat.updateAt)}") },
                                 )
                             }
-                            if (chats.size > chatLimit) {
+                            if (vm.chats.size > chatLimit) {
                                 item(
                                     onClick = { chatLimit += 50 },
                                     headlineContent = {
-                                        Text("显示更多（还有 ${chats.size - chatLimit} 个）")
+                                        Text("显示更多（还有 ${vm.chats.size - chatLimit} 个）")
                                     },
                                 )
                             }
@@ -195,22 +163,17 @@ fun PrivacyPage() {
             }
             item {
                 CardGroup {
-                    if (gardenEntries.isEmpty()) {
+                    if (vm.gardenEntries.isEmpty()) {
                         item(headlineContent = { Text("后花园里还没有内容。") })
                     } else {
-                        gardenEntries.forEach { entry ->
+                        vm.gardenEntries.forEach { entry ->
                             switchItem(
-                                checked = PrivacyStore.isPrivateGarden(state, entry.id),
+                                checked = vm.isPrivateGarden(entry.id),
                                 onCheckedChange = { checked ->
-                                    persist { s ->
-                                        s.copy(
-                                            privateGardenIds = if (checked) s.privateGardenIds + entry.id
-                                            else s.privateGardenIds - entry.id
-                                        )
-                                    }
+                                    vm.setPrivateGarden(entry.id, checked)
                                 },
                                 headlineContent = { Text(entry.title.ifBlank { "未命名" }, maxLines = 1) },
-                                supportingContent = { Text(entry.kind.label) },
+                                supportingContent = { Text(entry.kindLabel) },
                             )
                         }
                     }
@@ -233,14 +196,14 @@ fun PrivacyPage() {
                         minLines = 4,
                         shape = RoundedCornerShape(16.dp),
                     )
-                    TextButton(onClick = { noteDraft = PrivacyStore.DEFAULT_BOUNDARY_NOTE }) {
+                    TextButton(onClick = { noteDraft = vm.defaultBoundaryNote }) {
                         Text("恢复默认句子")
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    persist { it.copy(boundaryNote = noteDraft) }
+                    vm.saveBoundaryNote(noteDraft)
                     noteDialog = false
                 }) { Text("保存") }
             },
@@ -259,34 +222,8 @@ fun PrivacyPage() {
 @Composable
 fun SettingChangesPage() {
     val context = LocalContext.current
-    val settingsStore: SettingsStore = koinInject()
-    val settings by settingsStore.settingsFlow.collectAsState()
     val scope = rememberCoroutineScope()
-
-    var log by remember(context) { mutableStateOf(SettingChanges.load(context)) }
-    var undoingId by remember { mutableStateOf<String?>(null) }
-    var probeNonce by remember { mutableStateOf(0) }
-
-    val probes = remember(settings, probeNonce) { SettingChanges.probe(settings) }
-    val entryLines = remember(log) {
-        log.entries.associate { it.id to SettingChanges.describeEntry(it) }
-    }
-
-    val undo: (String) -> Unit = { entryId ->
-        if (undoingId == null) {
-            undoingId = entryId
-            scope.launch {
-                val result = SettingChanges.undo(
-                    context = context,
-                    entryId = entryId,
-                    settingsStore = settingsStore,
-                )
-                log = SettingChanges.load(context)
-                undoingId = null
-                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
+    val vm = remember(context, scope) { SettingChangesVM(context.applicationContext, scope) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -327,10 +264,10 @@ fun SettingChangesPage() {
                         headlineContent = { Text("看看哪里可能让助手不干活") },
                         supportingContent = { Text("只检查，不会改任何东西。") },
                         trailingContent = {
-                            OutlinedButton(onClick = { probeNonce += 1 }) { Text("重新自检") }
+                            OutlinedButton(onClick = { vm.refreshProbes() }) { Text("重新自检") }
                         },
                     )
-                    probes.forEach { probe ->
+                    vm.probes.forEach { probe ->
                         item(
                             headlineContent = { Text(probe.text) },
                             leadingContent = {
@@ -348,15 +285,14 @@ fun SettingChangesPage() {
             // 修改记录
             item {
                 CardGroup(title = { Text("修改记录（可撤销）") }) {
-                    if (log.entries.isEmpty()) {
+                    if (vm.entries.isEmpty()) {
                         item(
                             headlineContent = {
                                 Text("还没有可撤销的修改。设置小助手改完之后，这里会出现一条记录。")
                             },
                         )
                     } else {
-                        log.entries.forEach { entry ->
-                            val lines = entryLines[entry.id].orEmpty()
+                        vm.entries.forEach { entry ->
                             item(
                                 headlineContent = { Text(entry.title.ifBlank { "改设置" }) },
                                 supportingContent = {
@@ -366,7 +302,7 @@ fun SettingChangesPage() {
                                                 if (entry.undone) "已撤销" else "可撤销",
                                             style = MaterialTheme.typography.labelMedium,
                                         )
-                                        lines.forEach { line ->
+                                        entry.lines.forEach { line ->
                                             Text(line, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
@@ -374,10 +310,10 @@ fun SettingChangesPage() {
                                 trailingContent = if (entry.undone) null else {
                                     {
                                         OutlinedButton(
-                                            onClick = { undo(entry.id) },
-                                            enabled = undoingId == null,
+                                            onClick = { vm.undo(entry.id) },
+                                            enabled = vm.undoingId == null,
                                         ) {
-                                            Text(if (undoingId == entry.id) "正在撤销…" else "撤销")
+                                            Text(if (vm.undoingId == entry.id) "正在撤销…" else "撤销")
                                         }
                                     }
                                 },
@@ -390,15 +326,15 @@ fun SettingChangesPage() {
     }
 }
 
-private fun probeLevelLabel(level: ProbeLevel): String = when (level) {
-    ProbeLevel.OK -> "正常"
-    ProbeLevel.INFO -> "提示"
-    ProbeLevel.WARN -> "注意"
+private fun probeLevelLabel(level: ProbeLevelUi): String = when (level) {
+    ProbeLevelUi.OK -> "正常"
+    ProbeLevelUi.INFO -> "提示"
+    ProbeLevelUi.WARN -> "注意"
 }
 
 @Composable
-private fun probeLevelColor(level: ProbeLevel): Color = when (level) {
-    ProbeLevel.OK -> MaterialTheme.colorScheme.primary
-    ProbeLevel.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
-    ProbeLevel.WARN -> MaterialTheme.colorScheme.error
+private fun probeLevelColor(level: ProbeLevelUi): Color = when (level) {
+    ProbeLevelUi.OK -> MaterialTheme.colorScheme.primary
+    ProbeLevelUi.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
+    ProbeLevelUi.WARN -> MaterialTheme.colorScheme.error
 }
