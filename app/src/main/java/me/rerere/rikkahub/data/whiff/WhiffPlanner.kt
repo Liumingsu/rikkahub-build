@@ -14,6 +14,19 @@ data class WhiffFormatted(
 )
 
 /**
+ * 统一召回层递交给 whiff 的一条旧日资料（往昔摘要、心跳分段摘要、旧日心跳或本机记忆）。
+ * 只带本轮要读的文字和来源标签，不依赖 Android，方便单元测试。
+ */
+data class WhiffRecallNote(
+    val id: String,
+    val source: String = "",
+    val label: String = "",
+    val title: String = "",
+    val text: String = "",
+    val ts: Long = 0L,
+)
+
+/**
  * 旧事浮现（whiff）的纯逻辑：查询词、候选过滤、挑选、以及真正放进请求的文本。
  *
  * 这里不碰 Android 和网络，方便把“什么能浮上来、浮上来写成什么样”直接放进单元测试。
@@ -25,6 +38,9 @@ object WhiffPlanner {
     const val MAX_ARCHIVE_TEXT_CHARS = 180
     const val MAX_ARCHIVE_QUOTE_CHARS = 100
     const val MAX_MEMORY_CONTENT_CHARS = 150
+    const val MAX_RECALL_NOTES = 3
+    const val MAX_RECALL_TEXT_CHARS = 220
+    const val MAX_RECALL_TITLE_CHARS = 60
     const val MAX_QUERY_CHARS = 320
     private const val MAX_PER_SESSION = 2
     private const val SHORT_QUERY_CHARS = 6
@@ -107,6 +123,54 @@ object WhiffPlanner {
         if (coolingKeys.isEmpty()) memories
         else memories.filterNot { memoryCooldownKey(it) in coolingKeys }
 
+    /** 统一召回结果的冷却 key；文档 id 自带来源前缀（as:/hsr:/hb:/lm:），不会互相撞车。 */
+    fun recallCooldownKey(note: WhiffRecallNote): String =
+        "recall:" + note.id.replace(WHITESPACE, "_").trim()
+
+    /** 同一段摘要/记忆换了 id 或来源，正文重复也不重复浮出。 */
+    fun recallTextCooldownKey(text: String): String =
+        "recall-text:" + shortHash(flatten(text))
+
+    /**
+     * 从统一召回候选里挑出最多 [MAX_RECALL_NOTES] 条摘要/心跳/本机记忆：
+     * 先去掉冷却中的和正文重复的；第一轮尽量让每个来源各露一面，第二轮再按得分补满。
+     */
+    fun pickRecallNotes(
+        notes: List<WhiffRecallNote>,
+        coolingKeys: Set<String> = emptySet(),
+    ): List<WhiffRecallNote> {
+        val picked = ArrayList<WhiffRecallNote>(MAX_RECALL_NOTES)
+        val seen = HashSet<String>()
+        val usedSources = HashSet<String>()
+
+        fun take(note: WhiffRecallNote, requireNewSource: Boolean): Boolean {
+            if (picked.size >= MAX_RECALL_NOTES) return false
+            val content = flatten(note.text)
+            if (content.isEmpty()) return false
+            if (recallCooldownKey(note) in coolingKeys ||
+                recallTextCooldownKey(content) in coolingKeys
+            ) return false
+            val key = content.lowercase(Locale.ROOT).take(64)
+            if (key.isEmpty() || key in seen) return false
+            val source = note.source.ifBlank { note.label }
+            if (requireNewSource && source in usedSources) return false
+            seen += key
+            usedSources += source
+            picked += note
+            return true
+        }
+
+        for (note in notes) {
+            if (picked.size >= MAX_RECALL_NOTES) break
+            take(note, requireNewSource = true)
+        }
+        for (note in notes) {
+            if (picked.size >= MAX_RECALL_NOTES) break
+            take(note, requireNewSource = false)
+        }
+        return picked
+    }
+
     /** 按名次挑出最多 [limit] 条；同一段对话最多两条，并去掉正文重复的条目。 */
     fun pickArchive(
         ranked: List<ArchiveEntry>,
@@ -186,7 +250,15 @@ object WhiffPlanner {
         archive: List<ArchiveEntry>,
         memories: List<CloudMemory>,
         alreadyInContext: String = "",
-    ): String = formatBlockWithKeys(archive, memories, alreadyInContext).text
+        coolingKeys: Set<String> = emptySet(),
+        recallNotes: List<WhiffRecallNote> = emptyList(),
+    ): String = formatBlockWithKeys(
+        archive = archive,
+        memories = memories,
+        alreadyInContext = alreadyInContext,
+        coolingKeys = coolingKeys,
+        recallNotes = recallNotes,
+    ).text
 
     /**
      * 同 [formatBlock]，并带回这次真正写进正文的冷却 key，供调用方记冷却。
@@ -197,18 +269,25 @@ object WhiffPlanner {
         memories: List<CloudMemory>,
         alreadyInContext: String = "",
         coolingKeys: Set<String> = emptySet(),
+        recallNotes: List<WhiffRecallNote> = emptyList(),
     ): WhiffFormatted {
         val existing = flatten(alreadyInContext)
         val pickedArchive = archive.filterNot { entry -> alreadyKnown(entry.text, existing) }
         val pickedMemories = pickMemories(memories.filterNot { alreadyKnown(it.content, existing) })
-        if (pickedArchive.isEmpty() && pickedMemories.isEmpty()) return WhiffFormatted("")
+        val pickedNotes = pickRecallNotes(
+            recallNotes.filterNot { note -> alreadyKnown(note.text, existing) },
+            coolingKeys,
+        )
+        if (pickedArchive.isEmpty() && pickedMemories.isEmpty() && pickedNotes.isEmpty()) {
+            return WhiffFormatted("")
+        }
 
         val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
         val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val out = StringBuilder()
         val usedKeys = LinkedHashSet<String>()
         val emittedTextKeys = HashSet<String>()
-        out.append("下面不是诉诉这轮新说的话，而是你此刻自己浮上来的旧事（whiff）——从你们往昔真实说过的话、和你记得的事里想起来的。")
+        out.append("下面不是诉诉这轮新说的话，而是你此刻自己浮上来的旧事（whiff）——从你们往昔真实说过的话、你记得的事、和旧日摘要里想起来的。")
 
         if (pickedArchive.isNotEmpty()) {
             out.append("\n\n往昔说过的话：")
@@ -253,6 +332,35 @@ object WhiffPlanner {
                     out.append("【").append(clip(rawTitle, 40)).append("】")
                 }
                 out.append(content)
+            }
+        }
+
+        if (pickedNotes.isNotEmpty()) {
+            out.append("\n\n翻到的旧日记录、摘要与记忆：")
+            pickedNotes.forEach { note ->
+                val rawText = flatten(note.text)
+                if (rawText.isEmpty()) return@forEach
+                // 和已经浮出的往昔原文/记忆正文重复时，不再换个出处重复说一遍。
+                if (alreadyKnown(note.text, out.toString())) return@forEach
+                val rawTitle = flatten(note.title)
+                val bodyKey = recallTextCooldownKey(rawText)
+                if (bodyKey in emittedTextKeys) return@forEach
+                usedKeys += recallCooldownKey(note)
+                usedKeys += bodyKey
+                emittedTextKeys += bodyKey
+                out.append("\n- ")
+                if (note.ts > 0L) {
+                    out.append("（").append(dayFormat.format(Date(note.ts))).append("）")
+                }
+                val label = flatten(note.label).ifEmpty { "旧日记录" }
+                out.append("[").append(label).append("]")
+                val title = clip(rawTitle, MAX_RECALL_TITLE_CHARS)
+                if (title.isNotEmpty() && title != flatten(label) && !rawText.startsWith(title)) {
+                    out.append(title).append("：")
+                } else {
+                    out.append("：")
+                }
+                out.append(clip(rawText, MAX_RECALL_TEXT_CHARS))
             }
         }
 
