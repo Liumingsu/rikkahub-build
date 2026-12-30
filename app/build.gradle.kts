@@ -93,7 +93,10 @@ android {
         isShrinkResources = true
         // ONNX Runtime 的 Android AAR 没有携带 consumer keep 规则，JNI 会按名字
         // 找 ai.onnxruntime 里的包级私有构造器，必须由 App 显式保留。
-        proguardFiles("proguard-rules.pro")
+        proguardFiles(
+            getDefaultProguardFile("proguard-android-optimize.txt"),
+            "proguard-rules.pro",
+        )
             optimization {
                 enable = false
             }
