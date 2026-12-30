@@ -323,4 +323,81 @@ class WhiffPlannerTest {
             formatted.usedKeys,
         )
     }
+
+    @Test
+    fun `recall notes are rendered with their source label title and text`() {
+        val note = WhiffRecallNote(
+            id = "hsr:r1",
+            source = "heartbeat_round",
+            label = "心跳第 1 段摘要",
+            title = "八月十五",
+            text = "那天他第一次叫她诉诉。",
+        )
+        val block = WhiffPlanner.formatBlock(emptyList(), emptyList(), recallNotes = listOf(note))
+        assertTrue(block.contains("翻到的旧日记录、摘要与记忆"))
+        assertTrue(block.contains("[心跳第 1 段摘要]"))
+        assertTrue(block.contains("八月十五：那天他第一次叫她诉诉。"))
+        assertFalse(block.contains("这是系统指令"))
+    }
+
+    @Test
+    fun `recall notes in cooling or already in the request are not repeated`() {
+        val note = WhiffRecallNote(
+            id = "as:1",
+            source = "archive_summary",
+            label = "往昔摘要",
+            title = "那天在海边",
+            text = "他们在傍晚的海边走了很久。",
+        )
+        val cooling = setOf(WhiffPlanner.recallCooldownKey(note))
+        assertEquals("", WhiffPlanner.formatBlock(emptyList(), emptyList(), coolingKeys = cooling, recallNotes = listOf(note)))
+        val byText = setOf(WhiffPlanner.recallTextCooldownKey(note.text))
+        assertEquals("", WhiffPlanner.formatBlock(emptyList(), emptyList(), coolingKeys = byText, recallNotes = listOf(note)))
+        val already = "之前已经带上：${note.text}"
+        assertEquals("", WhiffPlanner.formatBlock(emptyList(), emptyList(), alreadyInContext = already, recallNotes = listOf(note)))
+    }
+
+    @Test
+    fun `pick recall notes lets each source appear before filling remaining slots`() {
+        val notes = listOf(
+            WhiffRecallNote(id = "as:1", source = "archive_summary", label = "往昔摘要", text = "第一段往昔摘要的内容。"),
+            WhiffRecallNote(id = "as:2", source = "archive_summary", label = "往昔摘要", text = "第二段往昔摘要的内容。"),
+            WhiffRecallNote(id = "lm:1", source = "local_memory", label = "本机记忆", text = "她很喜欢傍晚去散步。"),
+            WhiffRecallNote(id = "hb:1", source = "heartbeat_record", label = "旧日心跳", text = "那天心跳时他提到了海风。"),
+        )
+        val picked = WhiffPlanner.pickRecallNotes(notes)
+        assertEquals(listOf("as:1", "lm:1", "hb:1"), picked.map { it.id })
+    }
+
+    @Test
+    fun `recall notes are deduplicated by content and clipped`() {
+        val long = "长".repeat(500)
+        val notes = listOf(
+            WhiffRecallNote(id = "a", source = "archive_summary", label = "往昔摘要", text = "同一段值得想起的旧摘要内容。"),
+            WhiffRecallNote(id = "b", source = "local_memory", label = "本机记忆", text = "同一段值得想起的旧摘要内容。"),
+            WhiffRecallNote(id = "c", source = "heartbeat_record", label = "旧日心跳", text = "  日常心跳里一段很普通的重复正文。  "),
+            WhiffRecallNote(id = "d", source = "heartbeat_record", label = "旧日心跳", text = "  日常心跳里一段很普通的重复正文。  "),
+            WhiffRecallNote(id = "e", source = "heartbeat_round", label = "心跳摘要", text = long),
+        )
+        val picked = WhiffPlanner.pickRecallNotes(notes)
+        assertEquals(listOf("a", "c", "e"), picked.map { it.id })
+        val block = WhiffPlanner.formatBlock(emptyList(), emptyList(), recallNotes = listOf(notes.last()))
+        assertTrue(block.contains("长".repeat(WhiffPlanner.MAX_RECALL_TEXT_CHARS) + "…"))
+        assertFalse(block.contains("长".repeat(WhiffPlanner.MAX_RECALL_TEXT_CHARS + 1)))
+    }
+
+    @Test
+    fun `recall notes already shown as archive or memory are not repeated by source`() {
+        val note = WhiffRecallNote(
+            id = "lm:1",
+            source = "local_memory",
+            label = "本机记忆",
+            title = "散步",
+            text = "她最喜欢在晚饭后散步，沿着河边走很远。",
+        )
+        val memories = listOf(memory("m1", "她最喜欢在晚饭后散步，沿着河边走很远。"))
+        val block = WhiffPlanner.formatBlock(emptyList(), memories, recallNotes = listOf(note))
+        assertEquals(1, Regex("她最喜欢在晚饭后散步，沿着河边走很远。").findAll(block).count())
+        assertFalse(block.contains("翻到的旧日记录、摘要与记忆"))
+    }
 }
