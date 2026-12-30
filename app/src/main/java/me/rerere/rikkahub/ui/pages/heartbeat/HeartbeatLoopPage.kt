@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +27,7 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -74,6 +77,8 @@ fun HeartbeatLoopPage() {
     val manualBusy = vm.manualBusy
     var expandedRound by remember { mutableStateOf<Int?>(null) }
     var showRestartConfirm by remember { mutableStateOf(false) }
+    var intervalInput by remember(state.intervalMinutes) { mutableStateOf(state.intervalMinutes.toString()) }
+    var maxWakesInput by remember(state.maxConsecutiveWakes) { mutableStateOf(state.maxConsecutiveWakes.toString()) }
 
     LaunchedEffect(Unit) {
         vm.onEnter()
@@ -159,6 +164,44 @@ fun HeartbeatLoopPage() {
                             enabled = state.intervalMinutes < state.maxIntervalMinutes,
                         ) { Text("+ 5") }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = intervalInput,
+                            onValueChange = { value -> intervalInput = value.filter { it.isDigit() } },
+                            label = { Text("默认间隔（分钟）") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = maxWakesInput,
+                            onValueChange = { value -> maxWakesInput = value.filter { it.isDigit() } },
+                            label = { Text("连续上限（次）") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "可以自己填时间和次数。没收到你回应时，连续醒到上限就停下，等你说下一句话再重新起算；这一次已经连续醒了 ${state.consecutiveWakes} 次。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            vm.setSchedule(
+                                intervalMinutes = intervalInput.toIntOrNull() ?: state.intervalMinutes,
+                                maxConsecutiveWakes = maxWakesInput.toIntOrNull() ?: state.maxConsecutiveWakes,
+                            )
+                            intervalInput = vm.state.intervalMinutes.toString()
+                            maxWakesInput = vm.state.maxConsecutiveWakes.toString()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("保存时间与次数") }
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = {
