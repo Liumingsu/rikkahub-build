@@ -1,12 +1,5 @@
 package me.rerere.rikkahub.service
 
-enum class NewWindowCompressionMode {
-    /** 把旧窗全部对话压成一份新摘要 */
-    ALL,
-    /** 从上一个压缩检查点之后继续，与旧摘要合并成新摘要 */
-    CONTINUE,
-}
-
 import android.app.Application
 import android.util.Log
 import androidx.annotation.StringRes
@@ -131,6 +124,13 @@ import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
+
+enum class NewWindowCompressionMode {
+    /** 把旧窗全部对话压成一份新摘要 */
+    ALL,
+    /** 从上一个压缩检查点之后继续，与旧摘要合并成新摘要 */
+    CONTINUE,
+}
 
 // 一轮回复里连续调用工具可以跑很久，每隔这么久把已经执行完的步骤落一次库
 private val TurnCheckpointInterval = 30.seconds
