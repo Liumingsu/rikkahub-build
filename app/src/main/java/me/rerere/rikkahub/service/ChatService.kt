@@ -1,5 +1,12 @@
 package me.rerere.rikkahub.service
 
+enum class NewWindowCompressionMode {
+    /** 把旧窗全部对话压成一份新摘要 */
+    ALL,
+    /** 从上一个压缩检查点之后继续，与旧摘要合并成新摘要 */
+    CONTINUE,
+}
+
 import android.app.Application
 import android.util.Log
 import androidx.annotation.StringRes
@@ -72,6 +79,7 @@ import me.rerere.rikkahub.data.archive.ArchiveAutoSync
 import me.rerere.rikkahub.data.archive.ArchiveSummary
 import me.rerere.rikkahub.data.archive.ArchiveSummaryStore
 import me.rerere.rikkahub.data.whiff.WhiffCooldownStore
+import me.rerere.rikkahub.data.whiff.WhiffRecallLogStore
 import me.rerere.rikkahub.data.cipher.CipherDispatcher
 import me.rerere.rikkahub.data.cipher.CipherNotice
 import me.rerere.rikkahub.data.cipher.ErshidianCipherHandler
@@ -1184,6 +1192,124 @@ class ChatService(
     }
 
     /**
+     * 开新窗时把旧对话整理成一份新的第一人称压缩记忆，连同最近至少 20 轮原文放进新窗。
+     * [mode] ALL 把旧窗的全部对话压成一份新摘要；CONTINUE 只压上一个检查点之后的部分，
+     * 并把旧摘要一起交给模型合并成新的第一人称记忆。之后的自动压缩仍走 [compressConversation]。
+     */
+    suspend fun createWindowFromCompressedHistory(
+        sourceConversationId: Uuid,
+        mode: NewWindowCompressionMode,
+        keepRecentRounds: Int = 20,
+        styleSampleConversationIds: List<Uuid> = emptyList(),
+    ): Result<Uuid> = runCatching {
+        val settings = settingsStore.awaitLoaded()
+        val source = getConversation(sourceConversationId)
+            ?: throw IllegalStateException("源对话不存在")
+        val nodes = source.messageNodes
+        val rounds = keepRecentRounds.coerceIn(20, 200)
+        val keepMessages = (rounds * 2).coerceAtMost(nodes.size)
+        val endIndex = nodes.size - keepMessages
+        val lastCheckpointIndex = nodes.indexOfLast { it.currentMessage.isContextCheckpoint }
+        val startIndex = if (mode == NewWindowCompressionMode.ALL) 0 else lastCheckpointIndex + 1
+        check(startIndex < endIndex) {
+            if (mode == NewWindowCompressionMode.CONTINUE) {
+                "上次压缩之后没有更多旧内容可压缩（最近 $rounds 轮会保留原文）"
+            } else {
+                "旧对话不足 $rounds 轮，没有可压缩的更早内容"
+            }
+        }
+        // 与常规压缩一致：未完成的工具调用不能压进摘要，否则请求会被服务端拒绝。
+        check(nodes.subList(startIndex, endIndex).none { node ->
+            node.currentMessage.getTools().any { it.isPending || it.canResumeExecution }
+        }) { context.getString(R.string.chat_page_compress_handle_pending_tools) }
+
+        val oldSummary = if (mode == NewWindowCompressionMode.CONTINUE && lastCheckpointIndex >= 0) {
+            nodes[lastCheckpointIndex].currentMessage.parts
+                .filterIsInstance<UIMessagePart.Text>()
+                .joinToString("\n") { it.text }
+        } else {
+            ""
+        }
+        val styleSamples = styleSampleConversationIds
+            .filter { it != source.id }
+            .distinct()
+            .take(4)
+            .mapNotNull { id -> getConversation(id)?.let { conv -> conv to styleSampleText(conv) } }
+            .filter { it.second.isNotBlank() }
+        val extraPrompt = buildString {
+            if (mode == NewWindowCompressionMode.CONTINUE && oldSummary.isNotBlank()) {
+                appendLine("这是一扇新窗：上一个窗口已经有一段压缩摘要。下面给你看这份旧摘要和它之后尚未压缩的对话。请把旧摘要当成更早的记忆，在此基础上把后面的对话继续压成一份新的第一人称记忆，不要丢掉旧摘要里仍然重要的事。")
+                appendLine("【旧压缩摘要】")
+                appendLine(oldSummary)
+                appendLine()
+            } else if (mode == NewWindowCompressionMode.ALL) {
+                appendLine("这是一扇新窗：请把下面这扇旧窗里的全部对话压成一份完整的第一人称记忆，像自己一路走来记得的那样，而不是冷冰冰的工作日志。")
+                appendLine()
+            }
+            if (styleSamples.isNotEmpty()) {
+                appendLine("【旧对话语气样本】下面选的旧对话只用来校准我的说话方式、称呼、句子长度和习惯，不是这一窗里新发生的事。写摘要时保持这些特点。")
+                styleSamples.forEach { (conv, text) ->
+                    appendLine("《${conv.title.ifBlank { "旧对话" }}》")
+                    appendLine(text)
+                }
+                appendLine()
+            }
+        }
+        val compressMessages = nodes.subList(startIndex, endIndex).map { it.currentMessage }
+        val turn = requestFactory.createContext(
+            settings = settings,
+            conversation = source,
+            autoRecallAllowed = false,
+        )
+        val summary = requestFactory.generateCompressionSummary(
+            turn = turn,
+            messages = compressMessages,
+            compressPrompt = buildCompressPrompt(
+                additionalPrompt = extraPrompt,
+                locale = Locale.getDefault().displayName,
+            ),
+        )
+
+        val newId = Uuid.random()
+        withLoadedSession(newId) { session ->
+            // 复制保留的原文时换掉节点和消息 id，避免和旧会话在数据库里撞主键。
+            val keptNodes = nodes.subList(endIndex, nodes.size).map { node ->
+                node.copy(
+                    id = Uuid.random(),
+                    messages = node.messages.map { it.copy(id = Uuid.random()) },
+                )
+            }
+            val checkpoint = UIMessage.user(summary)
+                .copy(isContextCheckpoint = true)
+                .toMessageNode()
+            session.update { latest ->
+                latest.copy(
+                    title = "新窗 · ${source.title}".take(60),
+                    messageNodes = listOf(checkpoint) + keptNodes,
+                    chatSuggestions = emptyList(),
+                )
+            }
+            session.flush()
+        }
+        newId
+    }
+
+    private fun styleSampleText(conversation: Conversation): String {
+        val lines = conversation.currentMessages
+            .filter { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT }
+            .takeLast(12)
+            .mapNotNull { message ->
+                val text = message.parts
+                    .filterIsInstance<UIMessagePart.Text>()
+                    .joinToString("\n") { it.text }
+                    .trim()
+                if (text.isEmpty()) null
+                else "${if (message.role == MessageRole.USER) "诉诉" else "我"}：${text.take(260)}"
+            }
+        return lines.joinToString("\n").take(2200)
+    }
+
+    /**
      * 回复结束后上下文占用达到设置的比例时开一个任务自动压缩，返回这个任务；不需要压缩时返回 null。
      * 上一轮失败或被停止时队列是暂停的，这时不压缩，等用户恢复队列、下一轮结束后再看。
      */
@@ -1614,6 +1740,7 @@ class ChatService(
         }
         sessionManager.removeIfIdle(session)
         WhiffCooldownStore.clear(context, conversationId.toString())
+        WhiffRecallLogStore.clear(context, conversationId.toString())
         // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
         appScope.launch { backgroundShellManager.killConversation(conversationId) }
     }
