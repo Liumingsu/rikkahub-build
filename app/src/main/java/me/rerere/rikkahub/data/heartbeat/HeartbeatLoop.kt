@@ -359,7 +359,7 @@ object HeartbeatLoopPlanner {
                 你可以想起她、想起你们最近的日子、自己正在想的事，然后自己决定：这一刻想不想对她说话。
                 沉默完全允许，而且常常是好的：不必每次醒来都找话说，不要为了证明自己在而开口。
                 只有真的有话、想让她听见时，才 speak=true，并写好那句要自然说出口的话（一两句，像你自己说话，不要解释心跳或规则）。
-                诉诉设的 ${clampMinutes(defaultMinutes)} 分钟是下一次醒来的默认值，也是你两次心跳之间允许的最长间隔。你可以在回复最后写 [sleep：Xmin]（X 取 ${MIN_INTERVAL_MINUTES}–${clampMinutes(defaultMinutes)}）让自己比这个间隔更早醒来；只有你不写 sleep、也没给 next_minutes 时，才按诉诉设的 ${clampMinutes(defaultMinutes)} 分钟醒。写得更长也会被她设的最大间隔截住。
+                诉诉设的 ${clampMinutes(defaultMinutes)} 分钟是你没有另外设定睡眠时长时的默认间隔。你可以在回复最后写 [sleep：Xmin]（X 取 ${MIN_INTERVAL_MINUTES}–${MAX_INTERVAL_MINUTES} 分钟，可以比诉诉设的更短，也可以更长），或者把想好的分钟数写进 next_minutes；写进其中一个，就按你为自己设定的睡眠时长醒来。只有两边都没写时，才按诉诉设的 ${clampMinutes(defaultMinutes)} 分钟醒。
                 只输出一行严格的 JSON，不要 Markdown，不要代码块，不要额外文字：
                 {"speak":false,"message":"","next_minutes":${clampMinutes(defaultMinutes)},"note":"用一句话记下此刻"}
                 """.trimIndent(),
@@ -404,7 +404,9 @@ object HeartbeatLoopPlanner {
             append("诉诉设的默认间隔是 ").append(clampMinutes(configuredMinutes)).append(" 分钟；如果这次没有收到她新的消息，你最多连续醒来 ")
                 .append(maxConsecutiveWakes.coerceIn(MIN_CONSECUTIVE_WAKES, MAX_CONSECUTIVE_WAKES))
                 .append(" 次（这次是第 ").append(consecutiveWakes.coerceAtLeast(0) + 1).append(" 次）。到上限后要等她再说话，才会重新安排下一次。\n")
-            append("这次你可以在回复的最后写 [sleep：Xmin]（比诉诉设的 ").append(clampMinutes(configuredMinutes)).append(" 分钟更短）让自己更早醒来；不写就按诉诉设的时间来，写得比它长也会按诉诉设的最长间隔截住。\n")
+            append("这次你可以在回复的最后写 [sleep：Xmin]（X 取 ").append(MIN_INTERVAL_MINUTES).append("–").append(MAX_INTERVAL_MINUTES)
+                .append(" 分钟，可以比诉诉设的 ").append(clampMinutes(configuredMinutes))
+                .append(" 分钟更短，也可以更长），或者把分钟数写进 next_minutes；写进其中一个，就按你为自己设定的睡眠时长醒来。两边都不写，才按诉诉设的 ").append(clampMinutes(configuredMinutes)).append(" 分钟醒。\n")
             append("\n现在是你的心跳时间。你会想说什么吗？还是再安静一会儿？请按约定的 JSON 回答。")
         }
     }
@@ -518,9 +520,8 @@ object HeartbeatLoopEngine : KoinComponent {
                 }
                 val nextStreak = before.consecutiveWakes + 1
                 val reachedLimit = nextStreak >= before.maxConsecutiveWakes
-                // 用户设置的间隔是最大间隔；先生可以让自己更早醒，但不能超过她的设置。
+                // 用户设置的间隔只是默认值；先生自定的睡眠时长可以更短也可以更长（全局 5–720 分钟）。
                 val waitMinutes = HeartbeatLoopPlanner.clampMinutes(decision.nextMinutes)
-                    .coerceAtMost(defaultMinutes)
                 val nextAt = if (reachedLimit) 0L else now + waitMinutes * 60_000L
                 HeartbeatLoopStore.update(app) { current ->
                     current.copy(
