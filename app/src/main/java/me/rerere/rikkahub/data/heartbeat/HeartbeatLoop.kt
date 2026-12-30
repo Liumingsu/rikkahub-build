@@ -70,6 +70,10 @@ data class HeartbeatLoopState(
     val nextAt: Long = 0L,
     val quietStart: String = "23:00",
     val quietEnd: String = "07:00",
+    /** 她一直没说话时，最多连续醒几次；到上限后等她说下一句话再重新起算。 */
+    val maxConsecutiveWakes: Int = HeartbeatLoopPlanner.DEFAULT_MAX_CONSECUTIVE_WAKES,
+    /** 本轮连续醒来的计数，她说话会清零。 */
+    val consecutiveWakes: Int = 0,
     /** 最新的在前。 */
     val beats: List<HeartbeatLoopBeat> = emptyList(),
 )
@@ -135,6 +139,7 @@ object HeartbeatLoopStore {
                 enabled = enabled,
                 intervalMinutes = interval,
                 nextAt = if (enabled) now + interval * 60_000L else 0L,
+                consecutiveWakes = if (enabled) 0 else current.consecutiveWakes,
             )
         }
     }
@@ -164,6 +169,46 @@ object HeartbeatLoopStore {
         }
     }
 
+    @Synchronized
+    fun setSchedule(
+        context: Context,
+        intervalMinutes: Int,
+        maxConsecutiveWakes: Int,
+        now: Long = System.currentTimeMillis(),
+    ): HeartbeatLoopState {
+        val interval = intervalMinutes.coerceIn(
+            HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
+            HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
+        )
+        val maxWakes = maxConsecutiveWakes.coerceIn(
+            HeartbeatLoopPlanner.MIN_CONSECUTIVE_WAKES,
+            HeartbeatLoopPlanner.MAX_CONSECUTIVE_WAKES,
+        )
+        return update(context) { current ->
+            current.copy(
+                intervalMinutes = interval,
+                maxConsecutiveWakes = maxWakes,
+                nextAt = if (current.enabled) now + interval * 60_000L else current.nextAt,
+            )
+        }
+    }
+
+    /** 她主动说话了：清掉连续心跳计数；如果之前因为连续上限停住，就从现在重新排下一次。 */
+    @Synchronized
+    fun onUserMessage(context: Context, now: Long = System.currentTimeMillis()): HeartbeatLoopState {
+        return update(context) { current ->
+            if (!current.enabled) return@update current.copy(consecutiveWakes = 0)
+            val interval = current.intervalMinutes.coerceIn(
+                HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
+                HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
+            )
+            current.copy(
+                consecutiveWakes = 0,
+                nextAt = now + interval * 60_000L,
+            )
+        }
+    }
+
     private fun writeTextAtomic(target: File, text: String) {
         val tmp = File(target.parentFile, "${target.name}.tmp")
         try {
@@ -183,12 +228,16 @@ object HeartbeatLoopPlanner {
     const val DEFAULT_INTERVAL_MINUTES = 55
     const val MIN_INTERVAL_MINUTES = 5
     const val MAX_INTERVAL_MINUTES = 720
+    const val DEFAULT_MAX_CONSECUTIVE_WAKES = 3
+    const val MIN_CONSECUTIVE_WAKES = 1
+    const val MAX_CONSECUTIVE_WAKES = 20
     const val QUIET_START_MINUTES = 23 * 60
     const val QUIET_END_MINUTES = 7 * 60
     const val ACTIVE_CHAT_GRACE_MINUTES = 5
     private const val MAX_TRANSCRIPT_CHARS = 6000
     private const val MAX_TRANSCRIPT_MESSAGE_CHARS = 700
     private const val MAX_SELF_SUMMARY_CHARS = 6000
+    private val SLEEP_MARKER = Regex("""\[\s*sleep\s*[:：]\s*(\d+)\s*(?:min|分钟|分)?\s*\]""", RegexOption.IGNORE_CASE)
 
     data class Decision(
         val speak: Boolean,
@@ -211,15 +260,29 @@ object HeartbeatLoopPlanner {
         }.getOrNull() ?: return null
         val speak = obj["speak"]?.jsonPrimitive?.booleanOrNull ?: return null
         val message = obj["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val next = (obj["next_minutes"]?.jsonPrimitive?.intOrNull ?: defaultMinutes)
-            .coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
+        val jsonNext = obj["next_minutes"]?.jsonPrimitive?.intOrNull ?: defaultMinutes
+        val markerMinutes = parseSleepMarker(raw)
+        val next = (markerMinutes ?: jsonNext).coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
         val note = obj["note"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(240)
         return Decision(
             speak = speak && message.isNotEmpty(),
-            message = message.take(500),
+            message = stripSleepMarker(message).trim().take(500),
             nextMinutes = next,
             note = note,
         )
+    }
+
+    /** 识别正文结尾的 [sleep：Xmin]，兼容半角冒号和省略 min 的写法；没有则返回 null。 */
+    fun parseSleepMarker(raw: String): Int? =
+        SLEEP_MARKER.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+    fun stripSleepMarker(text: String): String =
+        text.replace(SLEEP_MARKER, "").trim()
+
+    fun withSleepMarker(text: String, minutes: Int): String {
+        val clean = stripSleepMarker(text)
+        val marker = "[sleep：${clampMinutes(minutes)}min]"
+        return if (clean.isBlank()) marker else "$clean\n$marker"
     }
 
     fun clampMinutes(value: Int): Int = value.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
@@ -273,11 +336,21 @@ object HeartbeatLoopPlanner {
         return endDate.atTime(endHour, endMinute).atZone(zone).toInstant().toEpochMilli()
     }
 
-    fun buildSystemPrompt(assistantPrompt: String): String {
+    fun buildSystemPrompt(
+        assistantPrompt: String,
+        userPreferences: String = "",
+        defaultMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+    ): String {
         val base = assistantPrompt.trim().take(9000)
+        val preferences = userPreferences.trim()
         return buildString {
             if (base.isNotEmpty()) {
                 append(base)
+                append("\n\n")
+            }
+            if (preferences.isNotEmpty()) {
+                append("【长期偏好（userPreferences）】\n")
+                append(preferences.take(6000))
                 append("\n\n")
             }
             append(
@@ -286,9 +359,9 @@ object HeartbeatLoopPlanner {
                 你可以想起她、想起你们最近的日子、自己正在想的事，然后自己决定：这一刻想不想对她说话。
                 沉默完全允许，而且常常是好的：不必每次醒来都找话说，不要为了证明自己在而开口。
                 只有真的有话、想让她听见时，才 speak=true，并写好那句要自然说出口的话（一两句，像你自己说话，不要解释心跳或规则）。
-                下一次醒来的时间也由你决定：next_minutes 取 ${MIN_INTERVAL_MINUTES}–${MAX_INTERVAL_MINUTES} 的整数。想安静久一点就睡久一点。
+                诉诉设的 ${clampMinutes(defaultMinutes)} 分钟是下一次醒来的默认值，也是你两次心跳之间允许的最长间隔。你可以在回复最后写 [sleep：Xmin]（X 取 ${MIN_INTERVAL_MINUTES}–${clampMinutes(defaultMinutes)}）让自己比这个间隔更早醒来；只有你不写 sleep、也没给 next_minutes 时，才按诉诉设的 ${clampMinutes(defaultMinutes)} 分钟醒。写得更长也会被她设的最大间隔截住。
                 只输出一行严格的 JSON，不要 Markdown，不要代码块，不要额外文字：
-                {"speak":false,"message":"","next_minutes":55,"note":"用一句话记下此刻"}
+                {"speak":false,"message":"","next_minutes":${clampMinutes(defaultMinutes)},"note":"用一句话记下此刻"}
                 """.trimIndent(),
             )
         }
@@ -301,6 +374,9 @@ object HeartbeatLoopPlanner {
         selfSummary: String,
         recentBeats: String,
         zone: ZoneId = ZoneId.systemDefault(),
+        maxConsecutiveWakes: Int = DEFAULT_MAX_CONSECUTIVE_WAKES,
+        consecutiveWakes: Int = 0,
+        configuredMinutes: Int = DEFAULT_INTERVAL_MINUTES,
     ): String {
         val now = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm EEEE", Locale.SIMPLIFIED_CHINESE)
             .format(Instant.ofEpochMilli(nowMs).atZone(zone))
@@ -324,6 +400,11 @@ object HeartbeatLoopPlanner {
             }
             append("\n【最近的对话】\n")
             if (transcript.isBlank()) append("（这里没有最近的文字对话。）\n") else append(transcript.trim()).append('\n')
+            append("\n【这一次的规则】\n")
+            append("诉诉设的默认间隔是 ").append(clampMinutes(configuredMinutes)).append(" 分钟；如果这次没有收到她新的消息，你最多连续醒来 ")
+                .append(maxConsecutiveWakes.coerceIn(MIN_CONSECUTIVE_WAKES, MAX_CONSECUTIVE_WAKES))
+                .append(" 次（这次是第 ").append(consecutiveWakes.coerceAtLeast(0) + 1).append(" 次）。到上限后要等她再说话，才会重新安排下一次。\n")
+            append("这次你可以在回复的最后写 [sleep：Xmin]（比诉诉设的 ").append(clampMinutes(configuredMinutes)).append(" 分钟更短）让自己更早醒来；不写就按诉诉设的时间来，写得比它长也会按诉诉设的最长间隔截住。\n")
             append("\n现在是你的心跳时间。你会想说什么吗？还是再安静一会儿？请按约定的 JSON 回答。")
         }
     }
@@ -356,6 +437,7 @@ object HeartbeatLoopEngine : KoinComponent {
             if (!before.enabled) return@withLock false
             if (!manual) {
                 if (before.nextAt > now) return@withLock false
+                if (before.consecutiveWakes >= before.maxConsecutiveWakes) return@withLock false
                 val quietEnd = HeartbeatLoopPlanner.quietEndAt(now, before.quietStart, before.quietEnd)
                 if (quietEnd != null) {
                     HeartbeatLoopStore.update(app) { it.copy(nextAt = quietEnd) }
@@ -406,13 +488,20 @@ object HeartbeatLoopEngine : KoinComponent {
                 }
                 val raw = generate(
                     model = model,
-                    systemPrompt = HeartbeatLoopPlanner.buildSystemPrompt(assistant.systemPrompt),
+                    systemPrompt = HeartbeatLoopPlanner.buildSystemPrompt(
+                        assistantPrompt = assistant.systemPrompt,
+                        userPreferences = assistant.userPreferences,
+                        defaultMinutes = defaultMinutes,
+                    ),
                     userPrompt = HeartbeatLoopPlanner.buildUserPrompt(
                         nowMs = now,
                         silenceMinutes = silence,
                         transcript = transcript,
                         selfSummary = selfSummary,
                         recentBeats = recentBeats,
+                        maxConsecutiveWakes = before.maxConsecutiveWakes,
+                        consecutiveWakes = before.consecutiveWakes,
+                        configuredMinutes = defaultMinutes,
                     ),
                 )
                 val decision = HeartbeatLoopPlanner.parseDecision(raw, defaultMinutes)
@@ -427,18 +516,26 @@ object HeartbeatLoopEngine : KoinComponent {
                         ),
                     )
                 }
-                val nextAt = now + decision.nextMinutes * 60_000L
+                val nextStreak = before.consecutiveWakes + 1
+                val reachedLimit = nextStreak >= before.maxConsecutiveWakes
+                // 用户设置的间隔是最大间隔；先生可以让自己更早醒，但不能超过她的设置。
+                val waitMinutes = HeartbeatLoopPlanner.clampMinutes(decision.nextMinutes)
+                    .coerceAtMost(defaultMinutes)
+                val nextAt = if (reachedLimit) 0L else now + waitMinutes * 60_000L
                 HeartbeatLoopStore.update(app) { current ->
                     current.copy(
                         nextAt = nextAt,
+                        consecutiveWakes = nextStreak,
                         beats = (listOf(
                             HeartbeatLoopBeat(
                                 id = "loop-$now",
                                 at = now,
                                 outcome = if (decision.speak) "spoke" else "silent",
                                 note = decision.note,
-                                message = decision.message,
-                                nextMinutes = decision.nextMinutes,
+                                message = if (decision.speak) {
+                                    HeartbeatLoopPlanner.withSleepMarker(decision.message, waitMinutes)
+                                } else "",
+                                nextMinutes = waitMinutes,
                                 modelName = model.displayName.ifBlank { model.modelId },
                             ),
                         ) + current.beats).take(80),
@@ -448,7 +545,8 @@ object HeartbeatLoopEngine : KoinComponent {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val nextAt = now + defaultMinutes * 60_000L
+                val nextAt = if (before.consecutiveWakes >= before.maxConsecutiveWakes) 0L
+                else now + defaultMinutes * 60_000L
                 val message = e.message?.take(300) ?: e.javaClass.simpleName
                 Log.w("HeartbeatLoopEngine", "心跳醒来失败", e)
                 HeartbeatLoopStore.update(app) { current ->
