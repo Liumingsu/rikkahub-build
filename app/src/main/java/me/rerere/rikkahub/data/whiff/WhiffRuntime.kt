@@ -21,25 +21,37 @@ import me.rerere.rikkahub.data.archive.ChineseLexicon
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
 import me.rerere.rikkahub.data.homestead.MemoryWindowStore
+import me.rerere.rikkahub.data.localmemory.LocalMemoryRecall
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.privacy.PrivacyStore
+import me.rerere.rikkahub.data.recall.UnifiedRecall
 import me.rerere.rikkahub.data.repository.CloudMemory
 import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 
 /**
- * 旧事浮现（whiff）：每一轮普通对话开始前，自己去往昔和云端记忆里把和此刻有关的旧事带回来。
+ * 旧事浮现（whiff）：每一轮普通对话开始前，自己去往昔、记忆和旧日摘要里把和此刻有关的旧事带回来。
  *
  * 与手动工具的区别：她不需要说“你还记得吗”，先生也不用手动调 archive_search / memory_search；
  * 找回来的内容作为当轮动态上下文附在请求末尾，只给这一轮看，不写进对话记录、不污染提示词缓存。
- * 同一段旧对话或同一条记忆浮现过以后，在 6 小时内不会在这个会话里反复浮现。
+ * 来源四路并行：往昔对话原文、云端记忆、统一召回里的摘要/心跳、本机记忆；
+ * 同一段旧对话、记忆或摘要浮现过以后，在 6 小时内不会在这个会话里反复浮现。
  */
 object WhiffRuntime {
     private const val TAG = "WhiffRuntime"
     private const val ARCHIVE_TIMEOUT_MS = 1_100L
     private const val MEMORY_TIMEOUT_MS = 1_000L
     private const val SEMANTIC_BUDGET_MS = 450L
+    private const val RECALL_TIMEOUT_MS = 1_300L
+    private const val LOCAL_MEMORY_TIMEOUT_MS = 1_500L
+    private const val RECALL_FETCH_LIMIT = 12
+    private const val LOCAL_MEMORY_FETCH_LIMIT = 12
+    private val RECALL_SOURCES = setOf(
+        UnifiedRecall.SOURCE_ARCHIVE_SUMMARY,
+        UnifiedRecall.SOURCE_HEARTBEAT_ROUND,
+        UnifiedRecall.SOURCE_HEARTBEAT_RECORD,
+    )
 
     /**
      * 取回这一轮的 whiff 文本；没有命中、关闭、私密会话或本轮不是普通用户轮次时返回 null。
@@ -52,6 +64,7 @@ object WhiffRuntime {
         conversation: Conversation,
         autoRecallAllowed: Boolean,
         alreadyInContext: String = "",
+        includeLocalMemory: Boolean = true,
     ): String? {
         if (!autoRecallAllowed || !assistant.enableWhiff) return null
         val current = autoRecallQuery(conversation) ?: return null
@@ -69,7 +82,8 @@ object WhiffRuntime {
         val cloudAllowed = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured()
         val coolingKeys = WhiffCooldownStore.recentKeys(context, currentSessionId)
 
-        // 两路各设上限：往昔最多 1.1s、云端记忆最多 1s；任一路慢/失败只让这一路缺席
+        // 四路各设上限：往昔最多 1.1s、云端记忆最多 1s、摘要/心跳最多 1.3s、本机记忆最多 1.5s；
+        // 任一路慢/失败只让这一路缺席，不影响其他来源
         return coroutineScope {
             val archiveDeferred = async(Dispatchers.Default) {
                 try {
@@ -104,13 +118,77 @@ object WhiffRuntime {
                     }
                 }
             }
+            val summaryDeferred = async {
+                try {
+                    withTimeoutOrNull(RECALL_TIMEOUT_MS) {
+                        UnifiedRecall.search(
+                            context = context,
+                            query = query,
+                            limit = RECALL_FETCH_LIMIT,
+                            assistantId = assistant.id.toString(),
+                            includeLocalMemory = false,
+                            includeHeartbeatFinal = false,
+                            allowedSources = RECALL_SOURCES,
+                        ).hits
+                    } ?: emptyList()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "summary/heartbeat whiff failed", e)
+                    emptyList()
+                }
+            }
+            val localMemoryDeferred = async {
+                if (!includeLocalMemory) {
+                    emptyList<WhiffRecallNote>()
+                } else {
+                    try {
+                        withTimeoutOrNull(LOCAL_MEMORY_TIMEOUT_MS) {
+                            LocalMemoryRecall.recall(
+                                context = context,
+                                assistantId = assistant.id.toString(),
+                                query = query,
+                                limit = LOCAL_MEMORY_FETCH_LIMIT,
+                                privateChatIds = privacy.privateChatIds,
+                            ).hits.map { hit ->
+                                val entry = hit.entry
+                                WhiffRecallNote(
+                                    id = "lm:${entry.id}",
+                                    source = UnifiedRecall.SOURCE_LOCAL_MEMORY,
+                                    label = "本机记忆",
+                                    title = entry.summary.trim(),
+                                    text = entry.content.trim(),
+                                    ts = if (entry.updatedAt > 0L) entry.updatedAt else entry.createdAt,
+                                )
+                            }
+                        } ?: emptyList()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "local memory whiff failed", e)
+                        emptyList()
+                    }
+                }
+            }
             val archive = archiveDeferred.await()
             val memories = WhiffPlanner.filterCoolingMemories(memoryDeferred.await(), coolingKeys)
+            val recallNotes = summaryDeferred.await().map { hit ->
+                val doc = hit.doc
+                WhiffRecallNote(
+                    id = doc.id,
+                    source = doc.source,
+                    label = hit.sourceLabel,
+                    title = doc.title,
+                    text = doc.text,
+                    ts = doc.ts,
+                )
+            } + localMemoryDeferred.await()
             val formatted = WhiffPlanner.formatBlockWithKeys(
                 archive = archive,
                 memories = memories,
                 alreadyInContext = alreadyInContext,
                 coolingKeys = coolingKeys,
+                recallNotes = recallNotes,
             )
             if (formatted.text.isBlank()) {
                 null
