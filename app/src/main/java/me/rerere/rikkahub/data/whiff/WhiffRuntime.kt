@@ -188,12 +188,20 @@ object WhiffRuntime {
                 memories = memories,
                 alreadyInContext = alreadyInContext,
                 coolingKeys = coolingKeys,
-                recallNotes = recallNotes,
+                recallNotes = WhiffPlanner.filterRelevantNotes(query, recallNotes),
             )
             if (formatted.text.isBlank()) {
                 null
             } else {
                 WhiffCooldownStore.remember(context, currentSessionId, formatted.usedKeys)
+                // 留一份只供本会话回看的日志：catch_whiff 能看到当时真正浮上来并注入的旧事，
+                // 不等于重新搜索，也不会写进记忆库。
+                WhiffRecallLogStore.append(
+                    context = context,
+                    conversationId = currentSessionId,
+                    query = query,
+                    text = formatted.text,
+                )
                 formatted.text
             }
         }
