@@ -74,7 +74,10 @@ class ChatToolFactory(
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
         val tools = buildList {
             if (cloudMemory) {
-        addAll(buildCloudMemoryTools(CloudMemoryIdentity.characterFor(assistant)))
+                addAll(buildCloudMemoryTools(CloudMemoryIdentity.characterFor(assistant)))
+            }
+            if (assistant.enableWhiff) {
+                addAll(buildWhiffRecallTools(context, conversationId))
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))
