@@ -148,9 +148,6 @@ class LocalTools(
         if (options.contains(LocalToolOption.ArchiveSearch)) {
             tools.add(archiveSearchTool)
         }
-        if (options.contains(LocalToolOption.LocalMemory)) {
-            tools.add(buildLocalMemoryTool(context, assistant?.id?.toString(), conversationId?.toString()))
-        }
         // 应用锁工具始终可用：小机被明确要求时才锁
         tools.add(appLockTool)
         // 产品知识手册：常驻，遇到不确定的功能、入口或工具用法时查
