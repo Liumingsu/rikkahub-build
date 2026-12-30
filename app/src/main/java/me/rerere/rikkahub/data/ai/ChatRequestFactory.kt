@@ -65,13 +65,10 @@ import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
-import me.rerere.rikkahub.data.localmemory.LocalMemoryInjection
 import me.rerere.rikkahub.data.memory.MemoryInjectionRuntime
-import me.rerere.rikkahub.data.recall.UnifiedRecall
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.usage.TurnReceiptRecorder
 import me.rerere.rikkahub.data.voice.VoiceModeRuntime
-import me.rerere.rikkahub.data.whiff.WhiffRuntime
 import java.security.MessageDigest
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -81,40 +78,6 @@ private const val CLOUD_MEMORY_FALLBACK =
     "【本次没取到记忆】（云端记忆暂时没取到，别当成没有；想回忆什么可以先用 memory_search 或 memory_context 查一下）"
 private const val MEMORY_USAGE_HINT =
     "（以上记忆来自小手机云端记忆库；记忆库是你自己的，写不写由你定：想留就用 memory_write，记错了用 memory_update 改原来那条，不想留了用 memory_delete 移出。诉诉让你记住、提醒或安排事情时，也先写一条记忆，再视需要调待办或未来指令工具。）"
-private const val MAX_TOOL_RECEIPTS = 6
-private const val TOOL_RECEIPT_OUTPUT_CHARS = 360
-
-/** 最近已经执行过的工具回执，供完整历史被压缩后继续作为动态层带给模型。 */
-private fun buildToolReceiptLines(messages: List<UIMessage>): List<String> {
-    val lines = mutableListOf<String>()
-    for (message in messages) {
-        for (tool in message.parts.filterIsInstance<UIMessagePart.Tool>()) {
-            if (!tool.isExecuted || tool.toolName.isBlank()) continue
-            val output = tool.output.filterIsInstance<UIMessagePart.Text>()
-                .joinToString(" ") { it.text }
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            if (output.isBlank()) continue
-            val input = tool.input.replace(Regex("\\s+"), " ").trim().take(120)
-            val line = buildString {
-                append("- ")
-                append(tool.toolName)
-                if (input.isNotBlank() && input != "{}") {
-                    append("（").append(input).append("）")
-                }
-                append(" → ")
-                append(output.take(TOOL_RECEIPT_OUTPUT_CHARS))
-                if (output.length > TOOL_RECEIPT_OUTPUT_CHARS) append("…")
-            }
-            lines += line
-        }
-    }
-    return lines.distinct().takeLast(MAX_TOOL_RECEIPTS)
-}
-
-private fun buildToolReceiptBlock(lines: List<String>): String =
-    "以下是你之前调用工具留下的回执（历史动作，不是本轮新动作；只是提醒你之前做过/知道什么，需要细节或重新确认时再用工具查原始来源）：\n" +
-        lines.joinToString("\n")
 
 /**
  * 一轮对话的请求上下文，按会话固定的配置解析一次。
@@ -131,19 +94,19 @@ class ChatTurnContext(
     val conversationSystemPrompt: String?,
     val workspaceCwd: String?,
     val tools: List<Tool>,
-    /** 本轮从云端记忆库取回的提示块；云端记忆未启用或本轮无正常用户消息时为 null */
+    /** 仅「独处/心跳通知轮」沿用的云端记忆块；普通聊天轮不再自动注入长期记忆，恒为 null */
     val cloudMemoryBlock: String? = null,
     /** 新窗第一轮：从往昔带过来的最近几轮对话（内部消息，只进请求不进对话记录） */
     val archiveHandoff: List<UIMessage> = emptyList(),
-    /** 本轮本机长期记忆注入块；自动回忆开关关闭/非正常用户轮次/无命中时为 null */
+    /** 已停用：普通聊天与通知轮都不再自动注入本机长期记忆（需要时由模型主动用工具查）；保留字段仅为兼容既有构造点 */
     val localMemoryBlock: String? = null,
-    /** 完整对话里最近已经执行的工具回执（不含尚未执行的调用）。 */
+    /** 已停用：工具回执不再作为额外动态层重塞（真实工具调用/结果仍随历史消息原样发送）；保留字段仅为兼容既有构造点 */
     val toolReceiptLines: List<String> = emptyList(),
-    /** 本轮旧事浮现（whiff）块：往昔原文、云端记忆、摘要/心跳、本机记忆；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
+    /** 已停用：whiff 不再自动注入（保留 catch_whiff 工具由模型主动调用）；保留字段仅为兼容既有构造点 */
     val whiffBlock: String? = null,
-    /** 本轮独立统一召回块；仅在助手关闭 whiff 时使用（开启时并入 whiffBlock） */
+    /** 已停用：统一召回不再自动注入；保留字段仅为兼容既有构造点 */
     val unifiedRecallBlock: String? = null,
-    /** 先生读完全部往昔与旧心跳后留下的压缩总摘要；只在先生的对话里固定带上 */
+    /** 仅「独处/心跳通知轮」沿用的先生压缩总摘要；普通聊天轮不再自动注入，恒为 null */
     val selfSummaryBlock: String? = null,
     /** 普通对话按业务域延迟提供工具；约定白名单等固定工具集合的轮次为 false，原样直给。 */
     val toolGroupingEnabled: Boolean = false,
@@ -183,10 +146,11 @@ class ChatRequestFactory(
     )
 
     /**
-     * 解析本轮的助手、模型、云端记忆和工具；MCP 服务名不合法时抛出 InvalidMcpServerNamesException。
+     * 解析本轮的助手、模型和工具；MCP 服务名不合法时抛出 InvalidMcpServerNamesException。
      *
-     * [autoRecallAllowed] 默认 true；上下文压缩、助手重新生成轮显式传 false，跳过云端记忆注入。
-     * 工具结果续轮、仅通知轮、助手重新生成轮（末条为 ASSISTANT）由 [autoRecallQuery] 根据会话末尾消息自行排除。
+     * 普通聊天轮只组装固定的系统提示、对话历史、往昔新窗交接与轻量时间/状态层，不再自动注入长期记忆；
+     * 只有「独处/心跳通知轮」（没有用户输入、末条是 notice）仍沿用压缩总摘要与云端记忆，保证心跳/独处不断档。
+     * [autoRecallAllowed] 默认 true；上下文压缩、助手重新生成轮显式传 false，通知轮因此也不再注入。
      */
     suspend fun createContext(
         settings: Settings,
@@ -205,40 +169,30 @@ class ChatRequestFactory(
             conversationId = conversation.id,
             workspaceCwd = conversation.workspaceCwd,
         )
-        // #217 × #220：当前会话若在「隐私室」标为私密，不自动向云端请求记忆（避免把私密会话的 query 发出去）；
-        // 与本地长期记忆的隐私门槛同口径（conversation.id.toString()）；主动工具 memory_search 不受影响。
-        val privateConversation = runCatching {
-            conversation.id.toString() in PrivacyStore.load(context).privateChatIds
-        }.getOrDefault(false)
-        val cloudActive = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured() && !privateConversation
-        /** 本轮云端记忆为何没走本地预算器（null = 正常拿到原文块，或本轮不适用 / 本来就没启用）。 */
-        var cloudMemoryFallbackReason: String? = null
-        // #220：云端召回仍走原路径（k/recent/candidates、10s 超时、失败静默回退），只把拿到的 block 交给本地预算器
-        // 做「固定类型顺序 + 分层预算 + 摘要优先 + 必带不截断」；超时/失败/空块仍返回原 CLOUD_MEMORY_FALLBACK 文案。
-        val rawCloudMemoryBlock: String? = if (cloudActive) {
-            val query = if (autoRecallAllowed) autoRecallQuery(conversation) else null
-            val lastNode = conversation.messageNodes.lastOrNull()
-            val lastMessage = lastNode?.messages?.getOrNull(lastNode.selectIndex)
-            val noticeTurn = query == null &&
-                lastMessage?.role == MessageRole.USER && lastMessage.isNoticeOnly
-            if (query == null && !noticeTurn) {
-                Log.i(TAG, "cloud memory skipped: no normal user turn")
-                runCatching {
-                    MemoryInjectionRuntime.recordSkipped(
-                        context,
-                        "本轮不是普通用户轮次（工具续轮 / 仅通知 / 重生成等），未请求云端记忆",
-                    )
-                }.onFailure { Log.w(TAG, "record memory skipped trace failed", it) }
-                null
-            } else {
+        // 本轮是否「独处/心跳通知轮」（没有用户输入、只有一条 notice 消息）。这类轮次沿用原来的自动记忆注入，
+        // 保证心跳/独处对话不断档；普通聊天轮不再自动塞入任何长期记忆（压缩总摘要、云端/本机记忆、
+        // 统一召回、whiff、工具回执），需要回忆时由模型通过 retrieve / catch_whiff 等工具主动查询。
+        val lastNode = conversation.messageNodes.lastOrNull()
+        val lastMessage = lastNode?.messages?.getOrNull(lastNode.selectIndex)
+        val noticeTurn = autoRecallAllowed &&
+            autoRecallQuery(conversation) == null &&
+            lastMessage?.role == MessageRole.USER && lastMessage.isNoticeOnly
+        val cloudMemoryBlock: String? = if (noticeTurn) {
+            // #217 × #220：当前会话若在「隐私室」标为私密，不自动向云端请求记忆（避免把私密会话的 query 发出去）；
+            // 与本地长期记忆的隐私门槛同口径（conversation.id.toString()）；主动工具 memory_search 不受影响。
+            val privateConversation = runCatching {
+                conversation.id.toString() in PrivacyStore.load(context).privateChatIds
+            }.getOrDefault(false)
+            val cloudActive = settings.cloudMemoryEnabled && MemoryCloudClient.isConfigured() && !privateConversation
+            /** 本轮云端记忆为何没走本地预算器（null = 正常拿到原文块，或本轮不适用 / 本来就没启用）。 */
+            var cloudMemoryFallbackReason: String? = null
+            // #220：云端召回仍走原路径（k/recent/candidates、10s 超时、失败静默回退），只把拿到的 block 交给本地预算器
+            // 做「固定类型顺序 + 分层预算 + 摘要优先 + 必带不截断」；超时/失败/空块仍返回原 CLOUD_MEMORY_FALLBACK 文案。
+            val rawCloudMemoryBlock: String? = if (cloudActive) {
                 try {
+                    // 独处/心跳这类没有用户输入的轮：给最近发生的 + 刚捞到的素材
                     val fetched = withTimeoutOrNull(10_000) {
-                        if (noticeTurn) {
-                            // 独处/心跳这类没有用户输入的轮：给最近发生的 + 刚捞到的素材
-                            MemoryCloudClient.context(q = "", k = 0, recent = 4, candidates = 6, character = CloudMemoryIdentity.characterFor(assistant))
-                        } else {
-                            MemoryCloudClient.context(q = query.orEmpty(), k = 6, recent = 3, candidates = 3, character = CloudMemoryIdentity.characterFor(assistant))
-                        }
+                        MemoryCloudClient.context(q = "", k = 0, recent = 4, candidates = 6, character = CloudMemoryIdentity.characterFor(assistant))
                     }
                     when {
                         fetched == null -> {
@@ -258,28 +212,50 @@ class ChatRequestFactory(
                     cloudMemoryFallbackReason = "云端记忆请求失败（${e.javaClass.simpleName}），沿用原回退文案；聊天照常发出"
                     null
                 }
-            }
-        } else {
-            if (privateConversation) {
-                runCatching {
-                    MemoryInjectionRuntime.recordSkipped(
-                        context,
-                        "当前会话已标为私密（隐私室），默认不自动注入云端记忆；需要时可用 memory_search 按需取回",
-                    )
-                }.onFailure { Log.w(TAG, "record memory privacy skipped trace failed", it) }
-            } else if (!settings.cloudMemoryEnabled) {
-                runCatching { MemoryInjectionRuntime.recordDisabled(context, "设置里「聊天使用云端记忆」总开关已关闭") }
-                    .onFailure { Log.w(TAG, "record memory disabled trace failed", it) }
             } else {
-                runCatching { MemoryInjectionRuntime.recordDisabled(context, "云端记忆地址或口令未配置（BuildConfig）") }
-                    .onFailure { Log.w(TAG, "record memory disabled trace failed", it) }
+                if (privateConversation) {
+                    runCatching {
+                        MemoryInjectionRuntime.recordSkipped(
+                            context,
+                            "当前会话已标为私密（隐私室），默认不自动注入云端记忆；需要时可用 memory_search 按需取回",
+                        )
+                    }.onFailure { Log.w(TAG, "record memory privacy skipped trace failed", it) }
+                } else if (!settings.cloudMemoryEnabled) {
+                    runCatching { MemoryInjectionRuntime.recordDisabled(context, "设置里「聊天使用云端记忆」总开关已关闭") }
+                        .onFailure { Log.w(TAG, "record memory disabled trace failed", it) }
+                } else {
+                    runCatching { MemoryInjectionRuntime.recordDisabled(context, "云端记忆地址或口令未配置（BuildConfig）") }
+                        .onFailure { Log.w(TAG, "record memory disabled trace failed", it) }
+                }
+                null
             }
-            null
-        }
-        // 先生每轮固定带上他读完往昔后留下的压缩总摘要；这是“他自己是谁”的底稿，不靠话题碰巧命中。
-        // 总摘要只属于先生（liuxingzhou）；统一召回不再返回它，避免重复或串给别的助手。
+            when {
+                cloudMemoryFallbackReason != null -> {
+                    val reason = cloudMemoryFallbackReason.orEmpty()
+                    runCatching { MemoryInjectionRuntime.recordFallback(context, reason) }
+                        .onFailure { Log.w(TAG, "record memory fallback trace failed", it) }
+                    CLOUD_MEMORY_FALLBACK
+                }
+                rawCloudMemoryBlock != null -> try {
+                    // 本地预算器异常不影响聊天：退回云端原文透传（旧行为）
+                    MemoryInjectionRuntime.planAndRecord(
+                        context = context,
+                        cloudBlock = rawCloudMemoryBlock,
+                        character = CloudMemoryIdentity.characterFor(assistant),
+                    ).block
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "cloud memory injection planner failed; pass raw cloud block", e)
+                    rawCloudMemoryBlock
+                }
+                else -> null
+            }
+        } else null
+        // 独处/心跳通知轮沿用原行为：先生读完往昔后留下的压缩总摘要，作为“他自己是谁”的底稿。
+        // 普通聊天轮不再自动注入任何总摘要；总摘要只属于先生（liuxingzhou），不串给别的助手。
         val selfSummaryBlock: String? = if (
-            CloudMemoryIdentity.characterFor(assistant) == CloudMemoryIdentity.JIAREN
+            noticeTurn && CloudMemoryIdentity.characterFor(assistant) == CloudMemoryIdentity.JIAREN
         ) {
             runCatching {
                 val read = HeartbeatSelfReadStore.load(context)
@@ -292,66 +268,8 @@ class ChatRequestFactory(
         } else {
             null
         }
-        val cloudMemoryBlock: String? = when {
-            cloudMemoryFallbackReason != null -> {
-                val reason = cloudMemoryFallbackReason.orEmpty()
-                runCatching { MemoryInjectionRuntime.recordFallback(context, reason) }
-                    .onFailure { Log.w(TAG, "record memory fallback trace failed", it) }
-                CLOUD_MEMORY_FALLBACK
-            }
-            rawCloudMemoryBlock != null -> try {
-                // 本地预算器异常不影响聊天：退回云端原文透传（旧行为）
-                MemoryInjectionRuntime.planAndRecord(
-                    context = context,
-                    cloudBlock = rawCloudMemoryBlock,
-                    character = CloudMemoryIdentity.characterFor(assistant),
-                ).block
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "cloud memory injection planner failed; pass raw cloud block", e)
-                rawCloudMemoryBlock
-            }
-            else -> null
-        }
-        val localMemoryBlock: String? = if (autoRecallAllowed) {
-            val localQuery = autoRecallQuery(conversation)
-            if (localQuery != null) {
-                withTimeoutOrNull(2_500) {
-                    LocalMemoryInjection.buildBlock(
-                        context = context,
-                        assistantId = assistant.id.toString(),
-                        conversationId = conversation.id.toString(),
-                        query = localQuery,
-                    )
-                }?.takeIf { it.isNotBlank() }
-            } else null
-        } else null
-        // 最近执行过的工具回执：被压缩/裁出窗口之后，仍作为动态层让模型知道自己做过什么。
-        val toolReceiptLines = buildToolReceiptLines(conversation.currentMessages)
-        // whiff 开启时，摘要/心跳的统一召回并入“旧事浮现（whiff）”，不再单独再注入一遍；
-        // 关闭 whiff 的助手仍保留原来的独立统一召回块。
-        val unifiedRecallBlock: String? = if (
-            autoRecallAllowed && !privateConversation && !assistant.enableWhiff
-        ) {
-            val recallQuery = autoRecallQuery(conversation)
-            if (recallQuery != null) {
-                withTimeoutOrNull(2_000) {
-                    val result = UnifiedRecall.search(
-                        context = context,
-                        query = recallQuery,
-                        limit = 8,
-                        assistantId = assistant.id.toString(),
-                        // 本机记忆若已由专用注入块带进本轮，就不再在统一块里重复一次。
-                        includeLocalMemory = localMemoryBlock.isNullOrBlank(),
-                        // 总摘要已固定注入先生对话；不再让统一召回重复带回，也不向别的助手返回先生的自述。
-                        includeHeartbeatFinal = false,
-                    )
-                    UnifiedRecall.buildBlock(result)
-                }?.takeIf { it.isNotBlank() }
-            } else null
-        } else null
-        // 新窗开头几轮：把往昔里最近一段对话的最后几轮原样带进请求，接上之前的语气和内容
+        // 新窗开头几轮：把往昔里最近一段对话的最后几轮原样带进请求，接上之前的语气和内容。
+        // 这是「最近聊过的对话原文」，不是摘要/召回，也不算记忆块；聊过十来轮后新窗有自己的历史就不再带。
         val ownMessageCount = conversation.currentMessages.count {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) && !it.isNoticeOnly
         }
@@ -363,38 +281,6 @@ class ChatRequestFactory(
         } else {
             emptyList()
         }
-        // 本轮请求里已经带上的云端记忆、本机记忆、旧日摘要或往昔交接，不再让 whiff 重复说一遍
-        val alreadyInContext = buildString {
-            cloudMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
-            localMemoryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
-            unifiedRecallBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
-            selfSummaryBlock?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
-            archiveHandoff.forEach { message ->
-                message.parts.filterIsInstance<UIMessagePart.Text>().forEach { part ->
-                    append(part.text).append('\n')
-                }
-            }
-        }
-        // 旧事浮现（whiff）：每轮自动把往昔、云端记忆、摘要/心跳和本机记忆里相关的旧事带回请求；失败静默跳过
-        val whiffBlock: String? = if (assistant.enableWhiff) {
-            try {
-                WhiffRuntime.recall(
-                    context = context,
-                    settings = settings,
-                    assistant = assistant,
-                    conversation = conversation,
-                    autoRecallAllowed = autoRecallAllowed,
-                    alreadyInContext = alreadyInContext,
-                    // 本机记忆若已由专用注入块带进本轮，就不再在 whiff 里重复一次。
-                    includeLocalMemory = localMemoryBlock.isNullOrBlank(),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "whiff recall failed", e)
-                null
-            }
-        } else null
         return ChatTurnContext(
             settings = settings,
             assistant = assistant,
@@ -406,10 +292,12 @@ class ChatRequestFactory(
             tools = toolAssembly.tools,
             cloudMemoryBlock = cloudMemoryBlock,
             archiveHandoff = archiveHandoff,
-            localMemoryBlock = localMemoryBlock,
-            toolReceiptLines = toolReceiptLines,
-            whiffBlock = whiffBlock,
-            unifiedRecallBlock = unifiedRecallBlock,
+            // 普通聊天轮不再自动注入本机记忆、whiff、统一召回和工具回执；真实工具调用/结果仍随历史消息原样发送。
+            // 字段保留默认值以兼容既有构造点，需要记忆时由模型主动调用 retrieve / catch_whiff 等工具。
+            localMemoryBlock = null,
+            toolReceiptLines = emptyList(),
+            whiffBlock = null,
+            unifiedRecallBlock = null,
             selfSummaryBlock = selfSummaryBlock,
             toolGroupingEnabled = toolAssembly.groupToolsEnabled,
         )
@@ -601,8 +489,9 @@ class ChatRequestFactory(
         val stepTools = exposedToolsForStep(turn, messages)
         val systemSections = mutableListOf<ChatContextSection>()
         val lorebookDecisions = mutableListOf<LorebookEntryEvaluation>()
-        // 每轮会变的自我记忆、云端记忆、本机记忆、自动回想、语音提示和当轮时间/状态，
+        // 每轮会变的语音提示、当轮时间/状态，以及仅通知轮沿用的总摘要/云端记忆，
         // 不写进 system（避免破坏提示词缓存），统一声明为动态层后拼到历史末尾。
+        // 长期记忆（本机记忆、统一召回、whiff、工具回执）不再自动注入：普通聊天轮的对应字段恒为空。
         val runtimeLayers = mutableListOf<ContextLayer>().apply {
             turn.selfSummaryBlock?.takeIf { it.isNotBlank() }?.let { block ->
                 add(ContextLayer(ContextLayerKind.SELF_MEMORY, block))
@@ -612,21 +501,6 @@ class ChatRequestFactory(
                 if (block != CLOUD_MEMORY_FALLBACK) {
                     add(ContextLayer(ContextLayerKind.MEMORY_GUIDE, MEMORY_USAGE_HINT))
                 }
-            }
-            val receipts = (turn.toolReceiptLines + buildToolReceiptLines(messages))
-                .distinct()
-                .takeLast(MAX_TOOL_RECEIPTS)
-            if (receipts.isNotEmpty()) {
-                add(ContextLayer(ContextLayerKind.TOOL_RECEIPTS, buildToolReceiptBlock(receipts)))
-            }
-            turn.localMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ContextLayer(ContextLayerKind.LOCAL_MEMORY, block))
-            }
-            turn.unifiedRecallBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ContextLayer(ContextLayerKind.UNIFIED_RECALL, block))
-            }
-            turn.whiffBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ContextLayer(ContextLayerKind.WHIFF, block))
             }
             VoiceModeRuntime.promptFor(turn.conversationId)?.takeIf { it.isNotBlank() }?.let { prompt ->
                 add(ContextLayer(ContextLayerKind.VOICE, prompt))
