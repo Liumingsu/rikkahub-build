@@ -35,6 +35,10 @@ data class HeartbeatLoopUiState(
     val intervalMinutes: Int = HeartbeatLoopPlanner.DEFAULT_INTERVAL_MINUTES,
     val minIntervalMinutes: Int = HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
     val maxIntervalMinutes: Int = HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
+    val maxConsecutiveWakes: Int = HeartbeatLoopPlanner.DEFAULT_MAX_CONSECUTIVE_WAKES,
+    val minConsecutiveWakes: Int = HeartbeatLoopPlanner.MIN_CONSECUTIVE_WAKES,
+    val maxConsecutiveWakesLimit: Int = HeartbeatLoopPlanner.MAX_CONSECUTIVE_WAKES,
+    val consecutiveWakes: Int = 0,
     val nextAt: Long = 0L,
     val beats: List<HeartbeatBeatItem> = emptyList(),
 )
@@ -120,6 +124,14 @@ class HeartbeatLoopVM(
         HeartbeatLoopWorker.ensureScheduled(appContext)
     }
 
+    /** 默认间隔和连续醒来上限一起改；用户填多少就按合法范围落盘，下一次从改完的默认间隔排起。 */
+    fun setSchedule(intervalMinutes: Int, maxConsecutiveWakes: Int) {
+        state = HeartbeatLoopStore
+            .setSchedule(appContext, intervalMinutes, maxConsecutiveWakes)
+            .toUi()
+        if (state.enabled) HeartbeatLoopWorker.ensureScheduled(appContext)
+    }
+
     /** 「现在醒一次」：在 IO 线程叫醒，结束（含异常）后重新读状态并收起忙碌标记。 */
     fun tickNow() {
         scope.launch {
@@ -151,6 +163,8 @@ class HeartbeatLoopVM(
 private fun HeartbeatLoopState.toUi(): HeartbeatLoopUiState = HeartbeatLoopUiState(
     enabled = enabled,
     intervalMinutes = intervalMinutes,
+    maxConsecutiveWakes = maxConsecutiveWakes,
+    consecutiveWakes = consecutiveWakes,
     nextAt = nextAt,
     beats = beats.map { it.toUi() },
 )
