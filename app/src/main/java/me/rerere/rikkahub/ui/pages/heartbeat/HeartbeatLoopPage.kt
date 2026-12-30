@@ -186,7 +186,7 @@ fun HeartbeatLoopPage() {
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "可以自己填时间和次数。没收到你回应时，连续醒到上限就停下，等你说下一句话再重新起算；这一次已经连续醒了 ${state.consecutiveWakes} 次。",
+                        "可以自己填默认间隔和连续上限。先生可以自己设定下一次醒来的睡眠时长，设了（更短或更长都行）就按他的来；他没设才按这里的默认间隔。没收到你回应时，连续醒到上限就停下，等你说下一句话再重新起算；这一次已经连续醒了 ${state.consecutiveWakes} 次。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
