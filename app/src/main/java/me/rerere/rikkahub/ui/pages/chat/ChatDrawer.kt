@@ -99,6 +99,8 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
+import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.service.NewWindowCompressionMode
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
@@ -284,6 +286,43 @@ private fun ChatDrawerContentImpl(
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val repo = koinInject<ConversationRepository>()
+    val chatService = koinInject<ChatService>()
+
+    var showNewWindowDialog by remember { mutableStateOf(false) }
+    var newWindowBusy by remember { mutableStateOf(false) }
+    var sampleConversations by remember { mutableStateOf<List<Conversation>>(emptyList()) }
+    var selectedSampleId by remember { mutableStateOf<Uuid?>(null) }
+    LaunchedEffect(showNewWindowDialog) {
+        if (showNewWindowDialog && !newWindowBusy) {
+            selectedSampleId = null
+            sampleConversations = runCatching {
+                repo.getRecentConversations(current.assistantId, 5)
+            }.getOrDefault(emptyList()).filter { it.id != current.id }.take(4)
+        }
+    }
+    val openCompressedWindow: (NewWindowCompressionMode) -> Unit = { mode ->
+        if (!newWindowBusy) {
+            newWindowBusy = true
+            scope.launch {
+                val result = chatService.createWindowFromCompressedHistory(
+                    sourceConversationId = current.id,
+                    mode = mode,
+                    keepRecentRounds = 20,
+                    styleSampleConversationIds = listOfNotNull(selectedSampleId),
+                )
+                newWindowBusy = false
+                result.onSuccess { newId ->
+                    showNewWindowDialog = false
+                    navigateToChatPage(navController, newId)
+                }.onFailure { error ->
+                    toaster.show(
+                        error.message?.takeIf { it.isNotBlank() } ?: "整理旧窗记忆失败",
+                        type = ToastType.Error,
+                    )
+                }
+            }
+        }
+    }
 
     val activity = context as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
@@ -435,7 +474,78 @@ private fun ChatDrawerContentImpl(
                 }
             }
 
-            DrawerActions(navController = navController, skin = skin)
+            DrawerActions(
+                navController = navController,
+                skin = skin,
+                onNewChat = { showNewWindowDialog = true },
+            )
+
+            if (showNewWindowDialog) {
+                AlertDialog(
+                    onDismissRequest = { if (!newWindowBusy) showNewWindowDialog = false },
+                    title = { Text("怎么开这扇新窗？") },
+                    text = {
+                        if (newWindowBusy) {
+                            Text("先生正在整理旧窗的记忆，整理好就会带进新窗……")
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "普通新开就是一张白纸。也可以让先生把旧窗里的记忆整理好，再带进新窗：",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                TextButton(onClick = { openCompressedWindow(NewWindowCompressionMode.ALL) }) {
+                                    Text("压缩全部往昔后新开")
+                                }
+                                TextButton(onClick = { openCompressedWindow(NewWindowCompressionMode.CONTINUE) }) {
+                                    Text("从上一次压缩后继续，带进新窗")
+                                }
+                                Text(
+                                    "两种都会保留最近 20 轮原文；之后的对话照常走 Elowen 的自动压缩。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (sampleConversations.isNotEmpty()) {
+                                    Text(
+                                        "可选：带一份旧对话作说话方式样本（只校准语气，不算新内容）",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    sampleConversations.forEach { conv ->
+                                        val selected = selectedSampleId == conv.id
+                                        Text(
+                                            text = "${if (selected) "✓ " else ""}${conv.title.ifBlank { "未命名旧对话" }}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    selectedSampleId = if (selected) null else conv.id
+                                                }
+                                                .padding(vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !newWindowBusy,
+                            onClick = {
+                                showNewWindowDialog = false
+                                navigateToChatPage(navController)
+                            },
+                        ) {
+                            Text("普通新开")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            enabled = !newWindowBusy,
+                            onClick = { showNewWindowDialog = false },
+                        ) {
+                            Text("取消")
+                        }
+                    },
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -1046,7 +1156,11 @@ private fun Modifier.glassActionTileFace(shape: Shape, skin: HomeSkin): Modifier
 }
 
 @Composable
-private fun DrawerActions(navController: Navigator, skin: HomeSkin) {
+private fun DrawerActions(
+    navController: Navigator,
+    skin: HomeSkin,
+    onNewChat: () -> Unit,
+) {
     // 顶部四个入口直接落在抽屉面板的玻璃上：不再给每行套独立的玻璃气泡/描边，只在按下时叠一层很淡的圆角高光。
     // 关掉 Material3 的 48dp 最小交互尺寸，行高由 DrawerEntry 自己控制（视觉 48dp、整行热区 48dp），不再被撑成胖胶囊。
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
@@ -1056,7 +1170,7 @@ private fun DrawerActions(navController: Navigator, skin: HomeSkin) {
                 skin = skin,
                 icon = HugeIcons.Add01,
                 text = "新建对话",
-                onClick = { navigateToChatPage(navController) },
+                onClick = onNewChat,
             )
             // 参考 B 端菜单的分组层级：小号、低 alpha、字距略宽的分组标题，让四条扁平入口有归属。
             Text(
