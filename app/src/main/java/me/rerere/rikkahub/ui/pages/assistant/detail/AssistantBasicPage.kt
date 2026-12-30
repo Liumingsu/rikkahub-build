@@ -217,6 +217,29 @@ internal fun AssistantBasicContent(
         }
 
         CardGroup {
+            formItem(
+                headlineContent = { Text("长期偏好（userPreferences）") },
+                supportingContent = {
+                    Text("跨对话一直生效的语气、格式和相处偏好，不是记忆条目。它和助手提示词一起放在固定系统层；只写长期有效的部分，不用写“记住”。")
+                },
+            ) {
+                OutlinedTextField(
+                    value = assistant.userPreferences,
+                    onValueChange = {
+                        onUpdate(
+                            assistant.copy(
+                                userPreferences = it
+                            )
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 8,
+                )
+            }
+        }
+
+        CardGroup {
             switchItem(
                 checked = assistant.enableWhiff,
                 onCheckedChange = {
@@ -227,7 +250,7 @@ internal fun AssistantBasicContent(
                     )
                 },
                 supportingContent = {
-                    Text("每一轮都自动从往昔对话、云端记忆、往昔/心跳摘要和本机记忆里，把和此刻有关的旧事带回来；私密会话不会触发。")
+                    Text("每一轮都自动从往昔对话、云端记忆、往昔/心跳摘要和本机记忆里，把和此刻有关的旧事带回来；私密会话不会触发。自动回想的最近几次记录可以用 catch_whiff 回看。")
                 },
                 headlineContent = { Text("旧事浮现（whiff）") },
             )
