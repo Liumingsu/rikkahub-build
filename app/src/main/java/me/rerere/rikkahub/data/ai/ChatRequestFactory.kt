@@ -81,8 +81,40 @@ private const val CLOUD_MEMORY_FALLBACK =
     "【本次没取到记忆】（云端记忆暂时没取到，别当成没有；想回忆什么可以先用 memory_search 或 memory_context 查一下）"
 private const val MEMORY_USAGE_HINT =
     "（以上记忆来自小手机云端记忆库；记忆库是你自己的，写不写由你定：想留就用 memory_write，记错了用 memory_update 改原来那条，不想留了用 memory_delete 移出。诉诉让你记住、提醒或安排事情时，也先写一条记忆，再视需要调待办或未来指令工具。）"
-private const val DYNAMIC_CONTEXT_HEADER =
-    "【本轮附加上下文】以下是系统为本轮附带的背景信息，不是诉诉的新消息；请仍然回应上一条用户消息，不要直接回复本段。"
+private const val MAX_TOOL_RECEIPTS = 6
+private const val TOOL_RECEIPT_OUTPUT_CHARS = 360
+
+/** 最近已经执行过的工具回执，供完整历史被压缩后继续作为动态层带给模型。 */
+private fun buildToolReceiptLines(messages: List<UIMessage>): List<String> {
+    val lines = mutableListOf<String>()
+    messages.forEach { message ->
+        message.parts.filterIsInstance<UIMessagePart.Tool>().forEach { tool ->
+            if (!tool.isExecuted || tool.toolName.isBlank()) return@forEach
+            val output = tool.output.filterIsInstance<UIMessagePart.Text>()
+                .joinToString(" ") { it.text }
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (output.isBlank()) return@forEach
+            val input = tool.input.replace(Regex("\\s+"), " ").trim().take(120)
+            val line = buildString {
+                append("- ")
+                append(tool.toolName)
+                if (input.isNotBlank() && input != "{}") {
+                    append("（").append(input).append("）")
+                }
+                append(" → ")
+                append(output.take(TOOL_RECEIPT_OUTPUT_CHARS))
+                if (output.length > TOOL_RECEIPT_OUTPUT_CHARS) append("…")
+            }
+            lines += line
+        }
+    }
+    return lines.distinct().takeLast(MAX_TOOL_RECEIPTS)
+}
+
+private fun buildToolReceiptBlock(lines: List<String>): String =
+    "以下是你之前调用工具留下的回执（历史动作，不是本轮新动作；只是提醒你之前做过/知道什么，需要细节或重新确认时再用工具查原始来源）：\n" +
+        lines.joinToString("\n")
 
 /**
  * 一轮对话的请求上下文，按会话固定的配置解析一次。
@@ -105,6 +137,8 @@ class ChatTurnContext(
     val archiveHandoff: List<UIMessage> = emptyList(),
     /** 本轮本机长期记忆注入块；自动回忆开关关闭/非正常用户轮次/无命中时为 null */
     val localMemoryBlock: String? = null,
+    /** 完整对话里最近已经执行的工具回执（不含尚未执行的调用）。 */
+    val toolReceiptLines: List<String> = emptyList(),
     /** 本轮旧事浮现（whiff）块：往昔原文、云端记忆、摘要/心跳、本机记忆；助手关闭、私密会话、非普通用户轮次或无命中时为 null */
     val whiffBlock: String? = null,
     /** 本轮独立统一召回块；仅在助手关闭 whiff 时使用（开启时并入 whiffBlock） */
@@ -293,6 +327,8 @@ class ChatRequestFactory(
                 }?.takeIf { it.isNotBlank() }
             } else null
         } else null
+        // 最近执行过的工具回执：被压缩/裁出窗口之后，仍作为动态层让模型知道自己做过什么。
+        val toolReceiptLines = buildToolReceiptLines(conversation.currentMessages)
         // whiff 开启时，摘要/心跳的统一召回并入“旧事浮现（whiff）”，不再单独再注入一遍；
         // 关闭 whiff 的助手仍保留原来的独立统一召回块。
         val unifiedRecallBlock: String? = if (
@@ -371,6 +407,7 @@ class ChatRequestFactory(
             cloudMemoryBlock = cloudMemoryBlock,
             archiveHandoff = archiveHandoff,
             localMemoryBlock = localMemoryBlock,
+            toolReceiptLines = toolReceiptLines,
             whiffBlock = whiffBlock,
             unifiedRecallBlock = unifiedRecallBlock,
             selfSummaryBlock = selfSummaryBlock,
@@ -564,28 +601,35 @@ class ChatRequestFactory(
         val stepTools = exposedToolsForStep(turn, messages)
         val systemSections = mutableListOf<ChatContextSection>()
         val lorebookDecisions = mutableListOf<LorebookEntryEvaluation>()
-            // 每轮会变的云端记忆、语音提示和当轮时间/状态，不写进 system，统一拼到历史末尾
-            val runtimeSections = mutableListOf<ChatContextSection>().apply {
+        // 每轮会变的自我记忆、云端记忆、本机记忆、自动回想、语音提示和当轮时间/状态，
+        // 不写进 system（避免破坏提示词缓存），统一声明为动态层后拼到历史末尾。
+        val runtimeLayers = mutableListOf<ContextLayer>().apply {
             turn.selfSummaryBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ChatContextSection("先生一路走来的压缩总摘要", block))
+                add(ContextLayer(ContextLayerKind.SELF_MEMORY, block))
             }
             turn.cloudMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ChatContextSection("云端记忆", block))
+                add(ContextLayer(ContextLayerKind.CLOUD_MEMORY, block))
                 if (block != CLOUD_MEMORY_FALLBACK) {
-                    add(ChatContextSection("记忆使用说明", MEMORY_USAGE_HINT))
+                    add(ContextLayer(ContextLayerKind.MEMORY_GUIDE, MEMORY_USAGE_HINT))
                 }
             }
+            val receipts = (turn.toolReceiptLines + buildToolReceiptLines(messages))
+                .distinct()
+                .takeLast(MAX_TOOL_RECEIPTS)
+            if (receipts.isNotEmpty()) {
+                add(ContextLayer(ContextLayerKind.TOOL_RECEIPTS, buildToolReceiptBlock(receipts)))
+            }
             turn.localMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ChatContextSection("本机历史资料", block))
+                add(ContextLayer(ContextLayerKind.LOCAL_MEMORY, block))
             }
             turn.unifiedRecallBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ChatContextSection("旧日记录（统一召回）", block))
+                add(ContextLayer(ContextLayerKind.UNIFIED_RECALL, block))
             }
             turn.whiffBlock?.takeIf { it.isNotBlank() }?.let { block ->
-                add(ChatContextSection("旧事浮现（whiff）", block))
+                add(ContextLayer(ContextLayerKind.WHIFF, block))
             }
             VoiceModeRuntime.promptFor(turn.conversationId)?.takeIf { it.isNotBlank() }?.let { prompt ->
-                add(ChatContextSection("语音模式提示", prompt))
+                add(ContextLayer(ContextLayerKind.VOICE, prompt))
             }
         }
         val transformedMessages = buildList {
@@ -608,6 +652,14 @@ class ChatRequestFactory(
                     appendLine()
                     append(privacyBlock)
                     systemSections.add(ChatContextSection("隐私提示", privacyBlock))
+                }
+                val userPreferences = assistant.userPreferences.trim()
+                if (userPreferences.isNotEmpty()) {
+                    appendLine()
+                    append(ContextInjection.USER_PREFERENCES_HINT)
+                    appendLine()
+                    append(userPreferences)
+                    systemSections.add(ChatContextSection("长期偏好（userPreferences）", userPreferences))
                 }
                 // 工具prompt
                 stepTools.forEach { tool ->
@@ -636,7 +688,7 @@ class ChatRequestFactory(
         // 引用快照只在请求副本里注入，不改写会话消息；放在变换器之后保证按最终用户文本拼接
         val quotedMessages = transformedMessages.map { it.withQuotePrompt() }
         // 把紧贴最后一条真实 user 的当轮时间/状态/在听消息挪到末尾；历史里的旧注入保持原位
-        val (stableMessages, ambientSections) = extractLastTurnAmbient(quotedMessages)
+        val (stableMessages, ambientLayers) = extractLastTurnAmbient(quotedMessages)
         val conversationMessages = if (turn.archiveHandoff.isEmpty()) {
             stableMessages
         } else {
@@ -648,8 +700,9 @@ class ChatRequestFactory(
                 addAll(stableMessages.drop(leadingSystem))
             }
         }
-        val dynamicSections = ambientSections + runtimeSections
-        val dynamicTail = buildDynamicTailMessage(dynamicSections)
+        val dynamicLayers = ambientLayers + runtimeLayers
+        val dynamicSections = ContextInjection.toSections(dynamicLayers)
+        val dynamicTail = ContextInjection.buildMessage(dynamicLayers)
         val requestMessages = if (dynamicTail == null) {
             conversationMessages
         } else {
@@ -741,47 +794,26 @@ class ChatRequestFactory(
     /** 取出紧贴最后一条真实 user 的当轮合成注入（时间/状态/在听），并返回移走后的消息 */
     private fun extractLastTurnAmbient(
         messages: List<UIMessage>,
-    ): Pair<List<UIMessage>, List<ChatContextSection>> {
+    ): Pair<List<UIMessage>, List<ContextLayer>> {
         val lastUserIndex = messages.indexOfLast { it.role == MessageRole.USER && !it.isSynthetic }
         if (lastUserIndex <= 0) return messages to emptyList()
         val indices = mutableListOf<Int>()
-        val sections = mutableListOf<ChatContextSection>()
+        val layers = mutableListOf<ContextLayer>()
         var index = lastUserIndex - 1
         while (index >= 0) {
             val message = messages[index]
             if (!message.isSynthetic) break
             val text = message.toText()
-            val label = ambientLabel(text) ?: break
+            val kind = ContextInjection.ambientKind(text) ?: break
             indices.add(index)
-            sections.add(ChatContextSection(label, text))
+            layers.add(ContextLayer(kind, text))
             index--
         }
         if (indices.isEmpty()) return messages to emptyList()
         indices.reverse()
-        sections.reverse()
+        layers.reverse()
         val removed = indices.toSet()
-        return messages.filterIndexed { i, _ -> i !in removed } to sections
-    }
-
-    private fun ambientLabel(text: String): String? = when {
-        text.contains("<time_reminder>") -> "时间提示"
-        text.contains("<now_state>") -> "此刻状态"
-        text.contains("<now_playing>") -> "此刻在听"
-        else -> null
-    }
-
-    private fun buildDynamicTailMessage(sections: List<ChatContextSection>): UIMessage? {
-        if (sections.isEmpty()) return null
-        val content = buildString {
-            append(DYNAMIC_CONTEXT_HEADER)
-            sections.forEach { section ->
-                append("\n\n【")
-                append(section.label)
-                append("】\n")
-                append(section.content)
-            }
-        }
-        return UIMessage.user(content).copy(isSynthetic = true)
+        return messages.filterIndexed { i, _ -> i !in removed } to layers
     }
 
     private fun recordRequestUsage(conversationId: Uuid, usage: TokenUsage?) {
