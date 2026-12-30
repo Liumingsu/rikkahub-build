@@ -70,7 +70,7 @@ object ContinuityMemoryLegacy {
         }
     }
 
-    private fun migrateLocked(app: Context, ch: String, legacyAssistantId: String?): Boolean {
+    private suspend fun migrateLocked(app: Context, ch: String, legacyAssistantId: String?): Boolean {
         return try {
             val db = ContinuityMemoryDatabase.helper(app).writableDatabase
             if (isDone(db, ch)) return true
