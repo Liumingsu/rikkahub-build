@@ -256,16 +256,23 @@ object UnifiedRecall {
         assistantId: String? = null,
         includeLocalMemory: Boolean = true,
         includeHeartbeatFinal: Boolean = true,
+        allowedSources: Set<String>? = null,
     ): Result {
         val q = query.trim()
         if (q.isBlank() || limit <= 0) return Result(emptyList(), false, emptyList())
         val privacy = runCatching { PrivacyStore.load(context) }.getOrNull()
         val docs = allDocs(context).filter {
-            (includeHeartbeatFinal || it.source != SOURCE_HEARTBEAT_FINAL) &&
+            (allowedSources == null || it.source in allowedSources) &&
+                (includeHeartbeatFinal || it.source != SOURCE_HEARTBEAT_FINAL) &&
                 (it.source != SOURCE_ARCHIVE_SUMMARY || privacy == null ||
                     !PrivacyStore.isPrivateChat(privacy, it.sessionId))
         }
-        if (docs.isEmpty()) return Result(emptyList(), false, listOf("还没有可召回的摘要或心跳"))
+        val hasArchiveOriginal = allowedSources == null || SOURCE_ARCHIVE_ORIGINAL in allowedSources
+        val hasLocal = includeLocalMemory && !assistantId.isNullOrBlank() &&
+            (allowedSources == null || SOURCE_LOCAL_MEMORY in allowedSources)
+        if (docs.isEmpty() && !hasArchiveOriginal && !hasLocal) {
+            return Result(emptyList(), false, listOf("还没有可召回的摘要或心跳"))
+        }
 
         runCatching { ChineseLexicon.ensureLoaded(context) }
 
@@ -350,7 +357,7 @@ object UnifiedRecall {
                 !it.archived && it.text.isNotBlank() &&
                     (privacy == null || !PrivacyStore.isPrivateChat(privacy, it.sessionId))
             }
-        if (archiveEntries.isNotEmpty()) {
+        if (hasArchiveOriginal && archiveEntries.isNotEmpty()) {
             val archiveById = HashMap<String, RecallDoc>(archiveEntries.size * 2)
             fun archiveDoc(entry: ArchiveEntry): RecallDoc {
                 val id = "ao:${entry.id}"
@@ -394,7 +401,7 @@ object UnifiedRecall {
         }
 
         // ③ 当前助手的本机记忆：只调 LocalMemoryRecall（它自己排除私密条目和私密会话来源）。
-        if (includeLocalMemory && !assistantId.isNullOrBlank()) {
+        if (hasLocal) {
             val localOutcome = runCatching {
                 withTimeoutOrNull(1_500) {
                     LocalMemoryRecall.recall(
