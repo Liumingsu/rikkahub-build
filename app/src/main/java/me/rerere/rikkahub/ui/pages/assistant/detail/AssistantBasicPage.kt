@@ -227,7 +227,7 @@ internal fun AssistantBasicContent(
                     )
                 },
                 supportingContent = {
-                    Text("每一轮都自动从往昔对话和云端记忆里，把和此刻有关的旧事带回来；私密会话不会触发。")
+                    Text("每一轮都自动从往昔对话、云端记忆、往昔/心跳摘要和本机记忆里，把和此刻有关的旧事带回来；私密会话不会触发。")
                 },
                 headlineContent = { Text("旧事浮现（whiff）") },
             )
