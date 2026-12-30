@@ -70,6 +70,50 @@ object WhiffPlanner {
         return out.toString().trim().ifEmpty { null }
     }
 
+    private val CJK_RUN = Regex("[\\u4e00-\\u9fff]+")
+    private val WORD_RUN = Regex("[a-zA-Z0-9_]{3,}")
+    private val RELEVANCE_STOPWORDS = setOf(
+        "什么", "怎么", "这个", "那个", "一个", "不是", "没有", "可以", "现在", "今天",
+        "有点", "因为", "所以", "但是", "然后", "还是", "就是", "只是", "已经", "我们",
+        "你们", "他们", "自己", "知道", "为什么", "觉得", "时候", "这样", "那样", "如果",
+        "真的", "其实", "可能", "应该", "不会", "不能", "不要", "一点", "一下", "有些",
+        "哪里", "这里", "那里", "刚才", "之前", "之后", "起来", "出来", "回来", "过去",
+        "事情", "问题", "感觉", "心情", "宝宝", "小深", "诉诉", "the", "and", "this",
+        "that", "you", "are", "for", "not", "but", "with", "have", "what", "just", "your",
+    )
+
+    /**
+     * 自动召回结果的保守词面门槛：查询里至少有一个有信息量的二字词/英文词出现在旧事里，
+     * 才让它浮上来。只过滤统一召回/本机记忆这类“语义前排可能完全无关”的来源；
+     * 不是语义理解，只是挡住完全没有共同词的误带。
+     */
+    fun filterRelevantNotes(query: String, notes: List<WhiffRecallNote>): List<WhiffRecallNote> {
+        if (query.isBlank() || notes.isEmpty()) return emptyList()
+        val tokens = relevanceTokens(query)
+        if (tokens.isEmpty()) return emptyList()
+        return notes.filter { note ->
+            val haystack = flatten("${note.title} ${note.text}").lowercase(Locale.ROOT)
+            tokens.any { token -> haystack.contains(token) }
+        }
+    }
+
+    private fun relevanceTokens(query: String): Set<String> {
+        val tokens = LinkedHashSet<String>()
+        val flat = flatten(query).lowercase(Locale.ROOT)
+        CJK_RUN.findAll(flat).forEach { match ->
+            val run = match.value
+            for (i in 0 until run.length - 1) {
+                val token = run.substring(i, i + 2)
+                if (token !in RELEVANCE_STOPWORDS) tokens += token
+            }
+        }
+        WORD_RUN.findAll(flat).forEach { match ->
+            val token = match.value
+            if (token !in RELEVANCE_STOPWORDS) tokens += token
+        }
+        return tokens
+    }
+
     /**
      * 能参加 whiff 的往昔候选：只要她和他当时真正说过的话；
      * 已归档、私密会话、当前会话、未来时间和工具/思考记录都不参加。
