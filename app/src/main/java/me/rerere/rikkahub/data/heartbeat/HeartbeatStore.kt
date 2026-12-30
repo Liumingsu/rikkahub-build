@@ -30,8 +30,10 @@ object HeartbeatStore {
 
     /** 她开口了：记时间，并且把下一次唤醒往后推。 */
     fun recordUserMessage(context: Context) {
-        prefs(context).edit().putLong(KEY_LAST_USER, System.currentTimeMillis()).apply()
+        val now = System.currentTimeMillis()
+        prefs(context).edit().putLong(KEY_LAST_USER, now).apply()
         resetTimer(context)
+        HeartbeatLoopStore.onUserMessage(context, now)
     }
 
     fun nextWakeAt(context: Context): Long = prefs(context).getLong(KEY_NEXT_WAKE, 0L)
