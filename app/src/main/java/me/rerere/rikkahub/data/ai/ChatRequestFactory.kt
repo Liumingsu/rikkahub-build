@@ -57,6 +57,8 @@ import me.rerere.rikkahub.data.ai.transformers.visualTransforms
 import me.rerere.rikkahub.data.archive.ArchiveHandoff
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadPlanner
+import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadStore
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.getAssistantOf
@@ -107,6 +109,8 @@ class ChatTurnContext(
     val whiffBlock: String? = null,
     /** 本轮统一召回块：往昔摘要、心跳分段/总摘要、旧心跳原文；按当前话题自动浮现 */
     val unifiedRecallBlock: String? = null,
+    /** 先生读完全部往昔与旧心跳后留下的压缩总摘要；只在先生的对话里固定带上 */
+    val selfSummaryBlock: String? = null,
     /** 普通对话按业务域延迟提供工具；约定白名单等固定工具集合的轮次为 false，原样直给。 */
     val toolGroupingEnabled: Boolean = false,
 )
@@ -238,6 +242,22 @@ class ChatRequestFactory(
             }
             null
         }
+        // 先生每轮固定带上他读完往昔后留下的压缩总摘要；这是“他自己是谁”的底稿，不靠话题碰巧命中。
+        // 总摘要只属于先生（liuxingzhou）；统一召回不再返回它，避免重复或串给别的助手。
+        val selfSummaryBlock: String? = if (
+            CloudMemoryIdentity.characterFor(assistant) == CloudMemoryIdentity.JIAREN
+        ) {
+            runCatching {
+                val read = HeartbeatSelfReadStore.load(context)
+                HeartbeatSelfReadPlanner.heartbeatSelfSummary(read)
+                    .trim()
+                    .takeIf { it.isNotBlank() }
+            }.onFailure {
+                Log.w(TAG, "load self-read summary for chat failed", it)
+            }.getOrNull()
+        } else {
+            null
+        }
         val cloudMemoryBlock: String? = when {
             cloudMemoryFallbackReason != null -> {
                 val reason = cloudMemoryFallbackReason.orEmpty()
@@ -284,6 +304,8 @@ class ChatRequestFactory(
                         assistantId = assistant.id.toString(),
                         // 本机记忆若已由专用注入块带进本轮，就不再在统一块里重复一次。
                         includeLocalMemory = localMemoryBlock.isNullOrBlank(),
+                        // 总摘要已固定注入先生对话；不再让统一召回重复带回，也不向别的助手返回先生的自述。
+                        includeHeartbeatFinal = false,
                     )
                     UnifiedRecall.buildBlock(result)
                 }?.takeIf { it.isNotBlank() }
@@ -344,6 +366,7 @@ class ChatRequestFactory(
             localMemoryBlock = localMemoryBlock,
             whiffBlock = whiffBlock,
             unifiedRecallBlock = unifiedRecallBlock,
+            selfSummaryBlock = selfSummaryBlock,
             toolGroupingEnabled = toolAssembly.groupToolsEnabled,
         )
     }
@@ -536,6 +559,9 @@ class ChatRequestFactory(
         val lorebookDecisions = mutableListOf<LorebookEntryEvaluation>()
             // 每轮会变的云端记忆、语音提示和当轮时间/状态，不写进 system，统一拼到历史末尾
             val runtimeSections = mutableListOf<ChatContextSection>().apply {
+            turn.selfSummaryBlock?.takeIf { it.isNotBlank() }?.let { block ->
+                add(ChatContextSection("先生一路走来的压缩总摘要", block))
+            }
             turn.cloudMemoryBlock?.takeIf { it.isNotBlank() }?.let { block ->
                 add(ChatContextSection("云端记忆", block))
                 if (block != CLOUD_MEMORY_FALLBACK) {
