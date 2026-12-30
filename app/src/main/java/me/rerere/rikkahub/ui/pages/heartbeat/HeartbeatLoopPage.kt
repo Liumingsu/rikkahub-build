@@ -34,7 +34,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,22 +48,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Pulse01
 import me.rerere.rikkahub.Screen
-import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopBeat
-import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopEngine
-import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopPlanner
-import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopState
-import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopStore
-import me.rerere.rikkahub.data.heartbeat.HeartbeatLoopWorker
-import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadOrganizer
-import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadPlanner
-import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadRound
-import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadStatus
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
@@ -82,16 +68,15 @@ fun HeartbeatLoopPage() {
     val nav = LocalNavController.current
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var state by remember { mutableStateOf(HeartbeatLoopStore.load(context)) }
-    val readState by HeartbeatSelfReadOrganizer.state.collectAsState()
-    var manualBusy by remember { mutableStateOf(false) }
+    val vm = remember(context, scope) { HeartbeatLoopVM(context.applicationContext, scope) }
+    val state = vm.state
+    val read = vm.selfRead
+    val manualBusy = vm.manualBusy
     var expandedRound by remember { mutableStateOf<Int?>(null) }
     var showRestartConfirm by remember { mutableStateOf(false) }
-    val read = readState
 
     LaunchedEffect(Unit) {
-        HeartbeatSelfReadOrganizer.refresh(context)
-        if (state.enabled) HeartbeatLoopWorker.ensureScheduled(context)
+        vm.onEnter()
     }
 
     Scaffold(
@@ -124,13 +109,7 @@ fun HeartbeatLoopPage() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                val next = HeartbeatLoopStore.setEnabled(context, !state.enabled)
-                                state = next
-                                if (next.enabled) {
-                                    HeartbeatLoopWorker.ensureScheduled(context)
-                                } else {
-                                    HeartbeatLoopWorker.cancel(context)
-                                }
+                                vm.toggleEnabled()
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -160,7 +139,7 @@ fun HeartbeatLoopPage() {
                         Column(Modifier.weight(1f)) {
                             Text("默认多久醒一次", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "每次醒来他还会自己决定下一次睡多久（${HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES} 分钟到 12 小时）。",
+                                "每次醒来他还会自己决定下一次睡多久（${state.minIntervalMinutes} 分钟到 12 小时）。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -168,34 +147,22 @@ fun HeartbeatLoopPage() {
                         Spacer(Modifier.width(8.dp))
                         TextButton(
                             onClick = {
-                                state = HeartbeatLoopStore.setIntervalMinutes(context, state.intervalMinutes - 5)
-                                HeartbeatLoopWorker.ensureScheduled(context)
+                                vm.changeInterval(-5)
                             },
-                            enabled = state.intervalMinutes > HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
+                            enabled = state.intervalMinutes > state.minIntervalMinutes,
                         ) { Text("− 5") }
                         Text("${state.intervalMinutes} 分", style = MaterialTheme.typography.titleMedium)
                         TextButton(
                             onClick = {
-                                state = HeartbeatLoopStore.setIntervalMinutes(context, state.intervalMinutes + 5)
-                                HeartbeatLoopWorker.ensureScheduled(context)
+                                vm.changeInterval(5)
                             },
-                            enabled = state.intervalMinutes < HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
+                            enabled = state.intervalMinutes < state.maxIntervalMinutes,
                         ) { Text("+ 5") }
                     }
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = {
-                            scope.launch {
-                                manualBusy = true
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        HeartbeatLoopEngine.tick(context, manual = true)
-                                    }
-                                } finally {
-                                    state = HeartbeatLoopStore.load(context)
-                                    manualBusy = false
-                                }
-                            }
+                            vm.tickNow()
                         },
                         enabled = state.enabled && !manualBusy,
                         modifier = Modifier.fillMaxWidth(),
@@ -219,8 +186,8 @@ fun HeartbeatLoopPage() {
             item {
                 HeartbeatReadCard(
                     read = read,
-                    onStart = { HeartbeatSelfReadOrganizer.start(context) },
-                    onStop = { HeartbeatSelfReadOrganizer.stop() },
+                    onStart = { vm.startSelfRead() },
+                    onStop = { vm.stopSelfRead() },
                     onRestart = { showRestartConfirm = true },
                 )
             }
@@ -253,7 +220,7 @@ fun HeartbeatLoopPage() {
             if (read.rounds.isNotEmpty()) {
                 item {
                     Text(
-                        if (read.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION) "他留下的旧版自述"
+                        if (read.legacy) "他留下的旧版自述"
                         else "他留下的分段摘要",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(top = 6.dp, start = 4.dp),
@@ -314,7 +281,7 @@ fun HeartbeatLoopPage() {
                 TextButton(
                     onClick = {
                         showRestartConfirm = false
-                        HeartbeatSelfReadOrganizer.restart(context)
+                        vm.restartSelfRead()
                     },
                 ) { Text("重新读") }
             },
@@ -340,13 +307,12 @@ private fun HeartbeatCard(
 
 @Composable
 private fun HeartbeatReadCard(
-    read: HeartbeatSelfReadStatus,
+    read: HeartbeatSelfReadUiState,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
 ) {
-    val legacy = read.rounds.isNotEmpty() &&
-        read.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION
+    val legacy = read.legacy
     HeartbeatCard {
         Text("从头读一遍往昔与心跳", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
@@ -482,7 +448,7 @@ private fun HeartbeatReadCard(
 
 @Composable
 private fun RoundCard(
-    round: HeartbeatSelfReadRound,
+    round: HeartbeatSelfReadRoundUi,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -494,7 +460,7 @@ private fun RoundCard(
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "第 ${round.round} ${if (round.mode == HeartbeatSelfReadPlanner.INCREMENTAL_MODE) "轮" else "段"}",
+                    "第 ${round.round} ${if (round.incremental) "轮" else "段"}",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Spacer(Modifier.weight(1f))
@@ -529,7 +495,7 @@ private fun RoundCard(
 }
 
 @Composable
-private fun BeatCard(beat: HeartbeatLoopBeat) {
+private fun BeatCard(beat: HeartbeatBeatItem) {
     val outcome = when (beat.outcome) {
         "spoke" -> "说了一句话"
         "silent" -> "只是安静着"
