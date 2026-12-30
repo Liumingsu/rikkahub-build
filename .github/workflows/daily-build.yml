@@ -13,6 +13,11 @@ on:
         description: "versionCode, e.g. 1272"
         required: true
         type: string
+      runner:
+        description: "Runner label, default ubuntu-latest"
+        required: false
+        default: ubuntu-latest
+        type: string
 
 # 同一个分支只跑最新一次，旧的自动取消，避免排队互抢缓存
 concurrency:
@@ -22,7 +27,7 @@ concurrency:
 jobs:
   # 检查过去 24 小时内是否有新提交，没有则跳过构建，避免重复打包
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
@@ -46,7 +51,7 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     # 卡住时 35 分钟自动失败，不再挂着占资源
     timeout-minutes: 35
     permissions:
