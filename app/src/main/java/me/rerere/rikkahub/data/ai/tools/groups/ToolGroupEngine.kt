@@ -59,6 +59,12 @@ private val GROUP_SPECS = listOf(
         boundary = "记忆读写、往昔与对话检索、梦境记录；不包含当前会话的普通回复",
     ),
     GroupSpec(
+        id = "continuity",
+        name = "Continuity 记忆与基础工具",
+        scenario = "主动检索、写入、修改和归档本机记忆，写信与读信、写给自己笔记并回看，书签、旧事回想、阅读文件、联网查询、读新闻、运行 Python 与渲染小组件",
+        boundary = "Continuity 三词记忆与信件/自我笔记、基础工具箱；不自动注入任何记忆，不包含动态头像或外部 MCP 工具",
+    ),
+    GroupSpec(
         id = "web_skills",
         name = "联网与技能",
         scenario = "搜索和抓取网页资料、使用已启用技能、执行 JavaScript 计算",
@@ -145,6 +151,7 @@ internal fun toolGroupIdFor(toolName: String): String {
     val name = toolName.trim()
     return when {
         name.startsWith("mcp__") || name.startsWith("plugin_") -> "extensions"
+        name in CONTINUITY_TOOL_NAMES -> "continuity"
         name.startsWith("memory_") || name.startsWith("dream_") || name == "local_memory" ||
             name in MEMORY_EXTRA_TOOLS -> "memory_archive"
         name in WEB_TOOL_NAMES -> "web_skills"
@@ -164,6 +171,13 @@ internal fun toolGroupIdFor(toolName: String): String {
         else -> "extensions"
     }
 }
+
+private val CONTINUITY_TOOL_NAMES = setOf(
+    "write_memory", "update_memory", "write_letter", "read_letters",
+    "write_self_note", "read_self_notes", "retrieve", "rewind", "bookmark",
+    "catch_whiff", "read_file", "web_search", "web_fetch", "read_news",
+    "run_python", "render_widget",
+)
 
 private val MEMORY_EXTRA_TOOLS = setOf("archive_search", "recent_chats", "conversation_search", "catch_whiff")
 private val WEB_TOOL_NAMES = setOf("search_web", "scrape_web", "use_skill", "eval_javascript")
