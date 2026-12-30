@@ -1,7 +1,5 @@
 package me.rerere.rikkahub.ui.pages.setting
 
-import android.content.Context
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,167 +42,54 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
-import java.io.File
-import kotlin.uuid.Uuid
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.File01
 import me.rerere.hugeicons.stroke.FileImport
-import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.getAssistantById
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.files.FilesManager
-import me.rerere.rikkahub.data.files.saveUploadFromBytes
-import me.rerere.rikkahub.data.model.bindConfig
-import me.rerere.rikkahub.data.repository.ConversationRepository
-import me.rerere.rikkahub.data.sync.importer.OldChatImportException
-import me.rerere.rikkahub.data.sync.importer.OldChatImportResult
-import me.rerere.rikkahub.data.sync.importer.OldChatImporter
-import me.rerere.rikkahub.data.sync.importer.OldChatPreview
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.theme.CustomColors
-import org.koin.compose.koinInject
 
 /**
  * 设置 → 旧聊天导入。
  *
  * 选一个 ChatGPT / Claude / DeepSeek 导出的文件，先在本机解析出对话列表，
  * 勾选后导入到指定助手的聊天记录里；重复导入同一文件会自动跳过已导入的对话。
+ *
+ * 数据访问与导入流程都在 [SettingOldChatImportVM]；页面只保留渲染、选择器 launcher
+ * 与弹窗显隐。公开参数名/默认值保持原样（依赖类型的别名与 Koin 取用集中在 VM 文件）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingOldChatImportPage(
-    settingsStore: SettingsStore = koinInject(),
-    conversationRepository: ConversationRepository = koinInject(),
-    filesManager: FilesManager = koinInject(),
+    settingsStore: OldChatSettingsStore = oldChatInjectSettingsStore(),
+    conversationRepository: OldChatConversationRepository = oldChatInjectConversationRepository(),
+    filesManager: OldChatFilesManager = oldChatInjectFilesManager(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val settings by settingsStore.settingsFlow.collectAsState()
+    val vm = remember(context, scope, settingsStore, conversationRepository, filesManager) {
+        SettingOldChatImportVM(
+            appContext = context.applicationContext,
+            scope = scope,
+            settingsStore = settingsStore,
+            conversationRepository = conversationRepository,
+            filesManager = filesManager,
+        )
+    }
 
-    var targetAssistantId by remember { mutableStateOf<Uuid?>(null) }
-    val selectedAssistantId = targetAssistantId ?: settings.assistantId
-    val selectedAssistant = settings.assistants.firstOrNull { it.id == selectedAssistantId }
-        ?: settings.getCurrentAssistant()
-
-    var fileName by remember { mutableStateOf<String?>(null) }
-    var tempFile by remember { mutableStateOf<File?>(null) }
-    var preview by remember { mutableStateOf<OldChatPreview?>(null) }
-    var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var isParsing by remember { mutableStateOf(false) }
-    var isImporting by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var progressText by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<OldChatImportResult?>(null) }
     var showAssistantPicker by remember { mutableStateOf(false) }
-    val isBusy = isParsing || isImporting
 
-    DisposableEffect(Unit) {
+    DisposableEffect(vm) {
         onDispose {
-            tempFile?.delete()
+            vm.onDispose()
         }
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || isParsing || isImporting) return@rememberLauncherForActivityResult
-        scope.launch {
-            errorMessage = null
-            result = null
-            preview = null
-            selectedKeys = emptySet()
-            isParsing = true
-            val previous = tempFile
-            tempFile = null
-            previous?.delete()
-            try {
-                val originalName = filesManager.getFileNameFromUri(uri) ?: "所选文件"
-                val copied = copyUriToCache(context, uri)
-                tempFile = copied
-                fileName = originalName
-                progressText = "正在读取文件…"
-                val loaded = OldChatImporter.preview(
-                    file = copied,
-                    isExisting = { id -> conversationRepository.existsConversationById(id) },
-                    onProgress = { count -> progressText = "已读出 $count 条对话…" },
-                )
-                preview = loaded
-                selectedKeys = loaded.conversations.filter { !it.alreadyImported }.map { it.key }.toSet()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errorMessage = e.message?.takeIf { it.isNotBlank() }
-                    ?: "读取或解析文件失败，请确认选择的是正确的导出文件。"
-            } finally {
-                isParsing = false
-                progressText = null
-            }
-        }
-    }
-
-    fun startImport() {
-        val file = tempFile ?: return
-        val keys = selectedKeys
-        if (keys.isEmpty()) {
-            errorMessage = "请先勾选要导入的对话。"
-            return
-        }
-        scope.launch {
-            errorMessage = null
-            result = null
-            isImporting = true
-            progressText = "正在准备导入…"
-            try {
-                val currentSettings = settingsStore.awaitLoaded()
-                val targetId = targetAssistantId ?: currentSettings.assistantId
-                val targetAssistant = currentSettings.getAssistantById(targetId)
-                    ?: throw OldChatImportException("找不到要导入到的助手，请重新选择。")
-                val summary = OldChatImporter.import(
-                    file = file,
-                    assistantId = targetAssistant.id,
-                    selectedKeys = keys,
-                    shouldImportConversation = { id -> !conversationRepository.existsConversationById(id) },
-                    saveAttachment = { attachment ->
-                        val entity = filesManager.saveUploadFromBytes(
-                            bytes = attachment.bytes,
-                            displayName = attachment.fileName,
-                            mimeType = attachment.mimeType,
-                        )
-                        filesManager.getFile(entity).toUri().toString()
-                    },
-                    onConversation = { conversation ->
-                        conversationRepository.insertConversation(conversation.bindConfig(currentSettings))
-                    },
-                    onProgress = { done, total ->
-                        progressText = if (total > 0) "正在导入 $done / $total…" else "正在导入，已处理 $done 条…"
-                    },
-                )
-                result = summary
-                val handled = summary.handledKeys
-                val loaded = preview
-                if (loaded != null) {
-                    preview = loaded.copy(
-                        conversations = loaded.conversations.map { info ->
-                            if (info.key in handled) info.copy(alreadyImported = true) else info
-                        }
-                    )
-                    selectedKeys = selectedKeys - handled
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errorMessage = e.message?.takeIf { it.isNotBlank() } ?: "导入失败，请稍后再试。"
-            } finally {
-                isImporting = false
-                progressText = null
-            }
-        }
+        if (uri == null) return@rememberLauncherForActivityResult
+        vm.onFilePicked(uri)
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -247,8 +131,8 @@ fun SettingOldChatImportPage(
 
             CardGroup(title = { Text("导入到") }) {
                 item(
-                    onClick = { if (!isBusy) showAssistantPicker = true },
-                    headlineContent = { Text(selectedAssistant.name.ifBlank { "未命名助手" }) },
+                    onClick = { if (!vm.isBusy) showAssistantPicker = true },
+                    headlineContent = { Text(vm.selectedAssistantName.ifBlank { "未命名助手" }) },
                     supportingContent = { Text("导入后的对话会归到这个助手下面") },
                     trailingContent = {
                         Row(
@@ -273,22 +157,22 @@ fun SettingOldChatImportPage(
 
             CardGroup(title = { Text("选择导出文件") }) {
                 item(
-                    onClick = { if (!isBusy) filePicker.launch(arrayOf("*/*")) },
+                    onClick = { if (!vm.isBusy) filePicker.launch(arrayOf("*/*")) },
                     leadingContent = { CardGroupIcon(HugeIcons.File01) },
                     headlineContent = {
                         Text(
-                            text = fileName ?: "选择文件",
+                            text = vm.fileName ?: "选择文件",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
                     supportingContent = {
-                        Text(if (fileName == null) "支持 JSON 与 zip" else "点击重新选择")
+                        Text(if (vm.fileName == null) "支持 JSON 与 zip" else "点击重新选择")
                     },
                 )
             }
 
-            if (isParsing || isImporting) {
+            if (vm.isParsing || vm.isImporting) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -296,14 +180,14 @@ fun SettingOldChatImportPage(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(
-                        text = progressText ?: if (isParsing) "正在读取文件…" else "正在导入…",
+                        text = vm.progressText ?: if (vm.isParsing) "正在读取文件…" else "正在导入…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            errorMessage?.let { message ->
+            vm.errorMessage?.let { message ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -318,20 +202,18 @@ fun SettingOldChatImportPage(
                 }
             }
 
-            preview?.let { loaded ->
+            vm.preview?.let { loaded ->
                 CardGroup(title = { Text("找到 ${loaded.conversations.size} 条对话（可勾选）") }) {
                     loaded.conversations.forEach { info ->
                         item(
                             onClick = {
-                                if (!isBusy && !info.alreadyImported) {
-                                    selectedKeys = toggleKey(selectedKeys, info.key)
-                                }
+                                vm.toggleConversation(info.key)
                             },
                             leadingContent = {
                                 Checkbox(
-                                    checked = info.alreadyImported || info.key in selectedKeys,
+                                    checked = info.alreadyImported || info.key in vm.selectedKeys,
                                     onCheckedChange = null,
-                                    enabled = !info.alreadyImported && !isBusy,
+                                    enabled = !info.alreadyImported && !vm.isBusy,
                                 )
                             },
                             headlineContent = {
@@ -343,7 +225,7 @@ fun SettingOldChatImportPage(
                             },
                             supportingContent = {
                                 Text(
-                                    "${info.source.displayName} · ${info.messageCount} 条消息" +
+                                    "${info.sourceName} · ${info.messageCount} 条消息" +
                                         if (info.alreadyImported) " · 已导入过" else ""
                                 )
                             },
@@ -366,32 +248,27 @@ fun SettingOldChatImportPage(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextButton(
-                        onClick = {
-                            selectedKeys = loaded.conversations
-                                .filter { !it.alreadyImported }
-                                .map { it.key }
-                                .toSet()
-                        },
-                        enabled = !isBusy,
+                        onClick = { vm.selectAll() },
+                        enabled = !vm.isBusy,
                     ) { Text("全选") }
                     TextButton(
-                        onClick = { selectedKeys = emptySet() },
-                        enabled = !isBusy,
+                        onClick = { vm.clearSelection() },
+                        enabled = !vm.isBusy,
                     ) { Text("不选") }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "已选 ${selectedKeys.size} 条",
+                        text = "已选 ${vm.selectedKeys.size} 条",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
                 Button(
-                    onClick = { startImport() },
-                    enabled = !isBusy && selectedKeys.isNotEmpty(),
+                    onClick = { vm.startImport() },
+                    enabled = !vm.isBusy && vm.selectedKeys.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isImporting) "正在导入…" else "导入选中的 ${selectedKeys.size} 条对话")
+                    Text(if (vm.isImporting) "正在导入…" else "导入选中的 ${vm.selectedKeys.size} 条对话")
                 }
 
                 if (loaded.warnings.isNotEmpty()) {
@@ -419,7 +296,7 @@ fun SettingOldChatImportPage(
                 }
             }
 
-            result?.let { summary ->
+            vm.result?.let { summary ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -467,7 +344,7 @@ fun SettingOldChatImportPage(
             onDismissRequest = { showAssistantPicker = false },
             title = { Text("导入到哪个助手") },
             text = {
-                if (settings.assistants.isEmpty()) {
+                if (vm.assistantOptions.isEmpty()) {
                     Text("现在还没有助手，请先创建一个助手。")
                 } else {
                     Column(
@@ -475,14 +352,14 @@ fun SettingOldChatImportPage(
                             .heightIn(max = 360.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        settings.assistants.forEach { assistant ->
+                        vm.assistantOptions.forEach { assistant ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .selectable(
-                                        selected = assistant.id == selectedAssistantId,
+                                        selected = assistant.selected,
                                         onClick = {
-                                            targetAssistantId = assistant.id
+                                            vm.selectAssistant(assistant.id)
                                             showAssistantPicker = false
                                         },
                                     )
@@ -490,7 +367,7 @@ fun SettingOldChatImportPage(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                RadioButton(selected = assistant.id == selectedAssistantId, onClick = null)
+                                RadioButton(selected = assistant.selected, onClick = null)
                                 Text(
                                     text = assistant.name.ifBlank { "未命名助手" },
                                     style = MaterialTheme.typography.bodyLarge,
@@ -504,25 +381,5 @@ fun SettingOldChatImportPage(
                 TextButton(onClick = { showAssistantPicker = false }) { Text("取消") }
             },
         )
-    }
-}
-
-private fun toggleKey(selected: Set<String>, key: String): Set<String> =
-    if (key in selected) selected - key else selected + key
-
-private suspend fun copyUriToCache(context: Context, uri: Uri): File = withContext(Dispatchers.IO) {
-    val target = File.createTempFile("old_chat_import_", ".tmp", context.cacheDir)
-    try {
-        val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("无法读取所选文件，请重新选择。")
-        input.use { source ->
-            target.outputStream().use { destination ->
-                source.copyTo(destination, DEFAULT_BUFFER_SIZE)
-            }
-        }
-        target
-    } catch (e: Exception) {
-        target.delete()
-        throw e
     }
 }
