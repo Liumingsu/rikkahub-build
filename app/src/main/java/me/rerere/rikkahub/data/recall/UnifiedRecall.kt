@@ -255,13 +255,15 @@ object UnifiedRecall {
         limit: Int = 8,
         assistantId: String? = null,
         includeLocalMemory: Boolean = true,
+        includeHeartbeatFinal: Boolean = true,
     ): Result {
         val q = query.trim()
         if (q.isBlank() || limit <= 0) return Result(emptyList(), false, emptyList())
         val privacy = runCatching { PrivacyStore.load(context) }.getOrNull()
         val docs = allDocs(context).filter {
-            it.source != SOURCE_ARCHIVE_SUMMARY || privacy == null ||
-                !PrivacyStore.isPrivateChat(privacy, it.sessionId)
+            (includeHeartbeatFinal || it.source != SOURCE_HEARTBEAT_FINAL) &&
+                (it.source != SOURCE_ARCHIVE_SUMMARY || privacy == null ||
+                    !PrivacyStore.isPrivateChat(privacy, it.sessionId))
         }
         if (docs.isEmpty()) return Result(emptyList(), false, listOf("还没有可召回的摘要或心跳"))
 
