@@ -1,0 +1,1124 @@
+{
+  "marsh_iris": {
+    "seed": "f_marsh_iris_seed",
+    "sprout": "f_marsh_iris_sprout",
+    "grow": "f_marsh_iris_grow",
+    "bloom": "f_marsh_iris_bloom"
+  },
+  "beach_glehnia": {
+    "seed": "f_beach_glehnia_seed",
+    "sprout": "f_beach_glehnia_sprout",
+    "grow": "f_beach_glehnia_grow",
+    "bloom": "f_beach_glehnia_bloom"
+  },
+  "desert_chive": {
+    "seed": "f_desert_chive_seed",
+    "sprout": "f_desert_chive_sprout",
+    "grow": "f_desert_chive_grow",
+    "bloom": "f_desert_chive_bloom"
+  },
+  "alpine_gentian": {
+    "seed": "f_alpine_gentian_seed",
+    "sprout": "f_alpine_gentian_sprout",
+    "grow": "f_alpine_gentian_grow",
+    "bloom": "f_alpine_gentian_bloom"
+  },
+  "fawn_lily": {
+    "seed": "f_fawn_lily_seed",
+    "sprout": "f_fawn_lily_sprout",
+    "grow": "f_fawn_lily_grow",
+    "bloom": "f_fawn_lily_bloom"
+  },
+  "cliff_bergenia": {
+    "seed": "f_cliff_bergenia_seed",
+    "sprout": "f_cliff_bergenia_sprout",
+    "grow": "f_cliff_bergenia_grow",
+    "bloom": "f_cliff_bergenia_bloom"
+  },
+  "meadow_poppy": {
+    "seed": "f_meadow_poppy_seed",
+    "sprout": "f_meadow_poppy_sprout",
+    "grow": "f_meadow_poppy_grow",
+    "bloom": "f_meadow_poppy_bloom"
+  },
+  "tide_mirror": {
+    "seed": "f_tide_mirror_seed",
+    "sprout": "f_tide_mirror_sprout",
+    "grow": "f_tide_mirror_grow",
+    "bloom": "f_tide_mirror_bloom"
+  },
+  "sand_lantern": {
+    "seed": "f_sand_lantern_seed",
+    "sprout": "f_sand_lantern_sprout",
+    "grow": "f_sand_lantern_grow",
+    "bloom": "f_sand_lantern_bloom"
+  },
+  "snow_bell": {
+    "seed": "f_snow_bell_seed",
+    "sprout": "f_snow_bell_sprout",
+    "grow": "f_snow_bell_grow",
+    "bloom": "f_snow_bell_bloom"
+  },
+  "moss_candle": {
+    "seed": "f_moss_candle_seed",
+    "sprout": "f_moss_candle_sprout",
+    "grow": "f_moss_candle_grow",
+    "bloom": "f_moss_candle_bloom"
+  },
+  "ridge_vein": {
+    "seed": "f_ridge_vein_seed",
+    "sprout": "f_ridge_vein_sprout",
+    "grow": "f_ridge_vein_grow",
+    "bloom": "f_ridge_vein_bloom"
+  },
+  "peach_egg": {
+    "seed": "f_peach_egg_seed",
+    "sprout": "f_peach_egg_sprout",
+    "grow": "f_peach_egg_grow",
+    "bloom": "f_peach_egg_bloom"
+  },
+  "jade_dew": {
+    "seed": "f_jade_dew_seed",
+    "sprout": "f_jade_dew_sprout",
+    "grow": "f_jade_dew_grow",
+    "bloom": "f_jade_dew_bloom"
+  },
+  "living_stone": {
+    "seed": "f_living_stone_seed",
+    "sprout": "f_living_stone_sprout",
+    "grow": "f_living_stone_grow",
+    "bloom": "f_living_stone_bloom"
+  },
+  "bear_paw": {
+    "seed": "f_bear_paw_seed",
+    "sprout": "f_bear_paw_sprout",
+    "grow": "f_bear_paw_grow",
+    "bloom": "f_bear_paw_bloom"
+  },
+  "white_peony": {
+    "seed": "f_white_peony_seed",
+    "sprout": "f_white_peony_sprout",
+    "grow": "f_white_peony_grow",
+    "bloom": "f_white_peony_bloom"
+  },
+  "black_prince": {
+    "seed": "f_black_prince_seed",
+    "sprout": "f_black_prince_sprout",
+    "grow": "f_black_prince_grow",
+    "bloom": "f_black_prince_bloom"
+  },
+  "blue_lotus": {
+    "seed": "f_blue_lotus_seed",
+    "sprout": "f_blue_lotus_sprout",
+    "grow": "f_blue_lotus_grow",
+    "bloom": "f_blue_lotus_bloom"
+  },
+  "purple_pearl": {
+    "seed": "f_purple_pearl_seed",
+    "sprout": "f_purple_pearl_sprout",
+    "grow": "f_purple_pearl_grow",
+    "bloom": "f_purple_pearl_bloom"
+  },
+  "moonlit_night": {
+    "seed": "f_moonlit_night_seed",
+    "sprout": "f_moonlit_night_sprout",
+    "grow": "f_moonlit_night_grow",
+    "bloom": "f_moonlit_night_bloom"
+  },
+  "still_night": {
+    "seed": "f_still_night_seed",
+    "sprout": "f_still_night_sprout",
+    "grow": "f_still_night_grow",
+    "bloom": "f_still_night_bloom"
+  },
+  "chihuahua_star": {
+    "seed": "f_chihuahua_star_seed",
+    "sprout": "f_chihuahua_star_sprout",
+    "grow": "f_chihuahua_star_grow",
+    "bloom": "f_chihuahua_star_bloom"
+  },
+  "moon_palace": {
+    "seed": "f_moon_palace_seed",
+    "sprout": "f_moon_palace_sprout",
+    "grow": "f_moon_palace_grow",
+    "bloom": "f_moon_palace_bloom"
+  },
+  "afterglow": {
+    "seed": "f_afterglow_seed",
+    "sprout": "f_afterglow_sprout",
+    "grow": "f_afterglow_grow",
+    "bloom": "f_afterglow_bloom"
+  },
+  "romeo": {
+    "seed": "f_romeo_seed",
+    "sprout": "f_romeo_sprout",
+    "grow": "f_romeo_grow",
+    "bloom": "f_romeo_bloom"
+  },
+  "ebony": {
+    "seed": "f_ebony_seed",
+    "sprout": "f_ebony_sprout",
+    "grow": "f_ebony_grow",
+    "bloom": "f_ebony_bloom"
+  },
+  "ice_jade": {
+    "seed": "f_ice_jade_seed",
+    "sprout": "f_ice_jade_sprout",
+    "grow": "f_ice_jade_grow",
+    "bloom": "f_ice_jade_bloom"
+  },
+  "orange_monroe": {
+    "seed": "f_orange_monroe_seed",
+    "sprout": "f_orange_monroe_sprout",
+    "grow": "f_orange_monroe_grow",
+    "bloom": "f_orange_monroe_bloom"
+  },
+  "snow_lotus": {
+    "seed": "f_snow_lotus_seed",
+    "sprout": "f_snow_lotus_sprout",
+    "grow": "f_snow_lotus_grow",
+    "bloom": "f_snow_lotus_bloom"
+  },
+  "aeonium_mage": {
+    "seed": "f_aeonium_mage_seed",
+    "sprout": "f_aeonium_mage_sprout",
+    "grow": "f_aeonium_mage_grow",
+    "bloom": "f_aeonium_mage_bloom"
+  },
+  "goddess_lotus": {
+    "seed": "f_goddess_lotus_seed",
+    "sprout": "f_goddess_lotus_sprout",
+    "grow": "f_goddess_lotus_grow",
+    "bloom": "f_goddess_lotus_bloom"
+  },
+  "little_moon": {
+    "seed": "f_little_moon_seed",
+    "sprout": "f_little_moon_sprout",
+    "grow": "f_little_moon_grow",
+    "bloom": "f_little_moon_bloom"
+  },
+  "rainbow_jade": {
+    "seed": "f_rainbow_jade_seed",
+    "sprout": "f_rainbow_jade_sprout",
+    "grow": "f_rainbow_jade_grow",
+    "bloom": "f_rainbow_jade_bloom"
+  },
+  "string_of_pearls": {
+    "seed": "f_string_of_pearls_seed",
+    "sprout": "f_string_of_pearls_sprout",
+    "grow": "f_string_of_pearls_grow",
+    "bloom": "f_string_of_pearls_bloom"
+  },
+  "lover_tears": {
+    "seed": "f_lover_tears_seed",
+    "sprout": "f_lover_tears_sprout",
+    "grow": "f_lover_tears_grow",
+    "bloom": "f_lover_tears_bloom"
+  },
+  "purple_moon": {
+    "seed": "f_purple_moon_seed",
+    "sprout": "f_purple_moon_sprout",
+    "grow": "f_purple_moon_grow",
+    "bloom": "f_purple_moon_bloom"
+  },
+  "zebra_haworthia": {
+    "seed": "f_zebra_haworthia_seed",
+    "sprout": "f_zebra_haworthia_sprout",
+    "grow": "f_zebra_haworthia_grow",
+    "bloom": "f_zebra_haworthia_bloom"
+  },
+  "aloe_vera": {
+    "seed": "f_aloe_vera_seed",
+    "sprout": "f_aloe_vera_sprout",
+    "grow": "f_aloe_vera_grow",
+    "bloom": "f_aloe_vera_bloom"
+  },
+  "longevity_flower": {
+    "seed": "f_longevity_flower_seed",
+    "sprout": "f_longevity_flower_sprout",
+    "grow": "f_longevity_flower_grow",
+    "bloom": "f_longevity_flower_bloom"
+  },
+  "crab_claw": {
+    "seed": "f_crab_claw_seed",
+    "sprout": "f_crab_claw_sprout",
+    "grow": "f_crab_claw_grow",
+    "bloom": "f_crab_claw_bloom"
+  },
+  "orchid_cactus": {
+    "seed": "f_orchid_cactus_seed",
+    "sprout": "f_orchid_cactus_sprout",
+    "grow": "f_orchid_cactus_grow",
+    "bloom": "f_orchid_cactus_bloom"
+  },
+  "star_astro": {
+    "seed": "f_star_astro_seed",
+    "sprout": "f_star_astro_sprout",
+    "grow": "f_star_astro_grow",
+    "bloom": "f_star_astro_bloom"
+  },
+  "bishop_cap": {
+    "seed": "f_bishop_cap_seed",
+    "sprout": "f_bishop_cap_sprout",
+    "grow": "f_bishop_cap_grow",
+    "bloom": "f_bishop_cap_bloom"
+  },
+  "ornatum": {
+    "seed": "f_ornatum_seed",
+    "sprout": "f_ornatum_sprout",
+    "grow": "f_ornatum_grow",
+    "bloom": "f_ornatum_bloom"
+  },
+  "cactus_agave": {
+    "seed": "f_cactus_agave_seed",
+    "sprout": "f_cactus_agave_sprout",
+    "grow": "f_cactus_agave_grow",
+    "bloom": "f_cactus_agave_bloom"
+  },
+  "artichoke_cactus": {
+    "seed": "f_artichoke_cactus_seed",
+    "sprout": "f_artichoke_cactus_sprout",
+    "grow": "f_artichoke_cactus_grow",
+    "bloom": "f_artichoke_cactus_bloom"
+  },
+  "living_rock_cactus": {
+    "seed": "f_living_rock_cactus_seed",
+    "sprout": "f_living_rock_cactus_sprout",
+    "grow": "f_living_rock_cactus_grow",
+    "bloom": "f_living_rock_cactus_bloom"
+  },
+  "aztec_cactus": {
+    "seed": "f_aztec_cactus_seed",
+    "sprout": "f_aztec_cactus_sprout",
+    "grow": "f_aztec_cactus_grow",
+    "bloom": "f_aztec_cactus_bloom"
+  },
+  "rock_peony": {
+    "seed": "f_rock_peony_seed",
+    "sprout": "f_rock_peony_sprout",
+    "grow": "f_rock_peony_grow",
+    "bloom": "f_rock_peony_bloom"
+  },
+  "peyote": {
+    "seed": "f_peyote_seed",
+    "sprout": "f_peyote_sprout",
+    "grow": "f_peyote_grow",
+    "bloom": "f_peyote_bloom"
+  },
+  "desert_rose": {
+    "seed": "f_desert_rose_seed",
+    "sprout": "f_desert_rose_sprout",
+    "grow": "f_desert_rose_grow",
+    "bloom": "f_desert_rose_bloom"
+  },
+  "elephant_foot": {
+    "seed": "f_elephant_foot_seed",
+    "sprout": "f_elephant_foot_sprout",
+    "grow": "f_elephant_foot_grow",
+    "bloom": "f_elephant_foot_bloom"
+  },
+  "spiral_grass": {
+    "seed": "f_spiral_grass_seed",
+    "sprout": "f_spiral_grass_sprout",
+    "grow": "f_spiral_grass_grow",
+    "bloom": "f_spiral_grass_bloom"
+  },
+  "bunny_ears": {
+    "seed": "f_bunny_ears_seed",
+    "sprout": "f_bunny_ears_sprout",
+    "grow": "f_bunny_ears_grow",
+    "bloom": "f_bunny_ears_bloom"
+  },
+  "window_plant": {
+    "seed": "f_window_plant_seed",
+    "sprout": "f_window_plant_sprout",
+    "grow": "f_window_plant_grow",
+    "bloom": "f_window_plant_bloom"
+  },
+  "light_bulb": {
+    "seed": "f_light_bulb_seed",
+    "sprout": "f_light_bulb_sprout",
+    "grow": "f_light_bulb_grow",
+    "bloom": "f_light_bulb_bloom"
+  },
+  "jade_tree": {
+    "seed": "f_jade_tree_seed",
+    "sprout": "f_jade_tree_sprout",
+    "grow": "f_jade_tree_grow",
+    "bloom": "f_jade_tree_bloom"
+  },
+  "elephant_bush": {
+    "seed": "f_elephant_bush_seed",
+    "sprout": "f_elephant_bush_sprout",
+    "grow": "f_elephant_bush_grow",
+    "bloom": "f_elephant_bush_bloom"
+  },
+  "dancing_leaves": {
+    "seed": "f_dancing_leaves_seed",
+    "sprout": "f_dancing_leaves_sprout",
+    "grow": "f_dancing_leaves_grow",
+    "bloom": "f_dancing_leaves_bloom"
+  },
+  "paddle_plant": {
+    "seed": "f_paddle_plant_seed",
+    "sprout": "f_paddle_plant_sprout",
+    "grow": "f_paddle_plant_grow",
+    "bloom": "f_paddle_plant_bloom"
+  },
+  "rabbit_ear": {
+    "seed": "f_rabbit_ear_seed",
+    "sprout": "f_rabbit_ear_sprout",
+    "grow": "f_rabbit_ear_grow",
+    "bloom": "f_rabbit_ear_bloom"
+  },
+  "purple_loosestrife": {
+    "seed": "f_purple_loosestrife_seed",
+    "sprout": "f_purple_loosestrife_sprout",
+    "grow": "f_purple_loosestrife_grow",
+    "bloom": "f_purple_loosestrife_bloom"
+  },
+  "water_plantain": {
+    "seed": "f_water_plantain_seed",
+    "sprout": "f_water_plantain_sprout",
+    "grow": "f_water_plantain_grow",
+    "bloom": "f_water_plantain_bloom"
+  },
+  "floating_heart": {
+    "seed": "f_floating_heart_seed",
+    "sprout": "f_floating_heart_sprout",
+    "grow": "f_floating_heart_grow",
+    "bloom": "f_floating_heart_bloom"
+  },
+  "spatterdock": {
+    "seed": "f_spatterdock_seed",
+    "sprout": "f_spatterdock_sprout",
+    "grow": "f_spatterdock_grow",
+    "bloom": "f_spatterdock_bloom"
+  },
+  "monochoria": {
+    "seed": "f_monochoria_seed",
+    "sprout": "f_monochoria_sprout",
+    "grow": "f_monochoria_grow",
+    "bloom": "f_monochoria_bloom"
+  },
+  "dayflower": {
+    "seed": "f_dayflower_seed",
+    "sprout": "f_dayflower_sprout",
+    "grow": "f_dayflower_grow",
+    "bloom": "f_dayflower_bloom"
+  },
+  "marsh_marigold": {
+    "seed": "f_marsh_marigold_seed",
+    "sprout": "f_marsh_marigold_sprout",
+    "grow": "f_marsh_marigold_grow",
+    "bloom": "f_marsh_marigold_bloom"
+  },
+  "bogbean": {
+    "seed": "f_bogbean_seed",
+    "sprout": "f_bogbean_sprout",
+    "grow": "f_bogbean_grow",
+    "bloom": "f_bogbean_bloom"
+  },
+  "marsh_lobelia": {
+    "seed": "f_marsh_lobelia_seed",
+    "sprout": "f_marsh_lobelia_sprout",
+    "grow": "f_marsh_lobelia_grow",
+    "bloom": "f_marsh_lobelia_bloom"
+  },
+  "princes_feather": {
+    "seed": "f_princes_feather_seed",
+    "sprout": "f_princes_feather_sprout",
+    "grow": "f_princes_feather_grow",
+    "bloom": "f_princes_feather_bloom"
+  },
+  "duck_lettuce": {
+    "seed": "f_duck_lettuce_seed",
+    "sprout": "f_duck_lettuce_sprout",
+    "grow": "f_duck_lettuce_grow",
+    "bloom": "f_duck_lettuce_bloom"
+  },
+  "fireweed": {
+    "seed": "f_fireweed_seed",
+    "sprout": "f_fireweed_sprout",
+    "grow": "f_fireweed_grow",
+    "bloom": "f_fireweed_bloom"
+  },
+  "willowherb": {
+    "seed": "f_willowherb_seed",
+    "sprout": "f_willowherb_sprout",
+    "grow": "f_willowherb_grow",
+    "bloom": "f_willowherb_bloom"
+  },
+  "white_loosestrife": {
+    "seed": "f_white_loosestrife_seed",
+    "sprout": "f_white_loosestrife_sprout",
+    "grow": "f_white_loosestrife_grow",
+    "bloom": "f_white_loosestrife_bloom"
+  },
+  "jewelweed": {
+    "seed": "f_jewelweed_seed",
+    "sprout": "f_jewelweed_sprout",
+    "grow": "f_jewelweed_grow",
+    "bloom": "f_jewelweed_bloom"
+  },
+  "beach_morning_glory": {
+    "seed": "f_beach_morning_glory_seed",
+    "sprout": "f_beach_morning_glory_sprout",
+    "grow": "f_beach_morning_glory_grow",
+    "bloom": "f_beach_morning_glory_bloom"
+  },
+  "beach_bean": {
+    "seed": "f_beach_bean_seed",
+    "sprout": "f_beach_bean_sprout",
+    "grow": "f_beach_bean_grow",
+    "bloom": "f_beach_bean_bloom"
+  },
+  "prostrate_wedelia": {
+    "seed": "f_prostrate_wedelia_seed",
+    "sprout": "f_prostrate_wedelia_sprout",
+    "grow": "f_prostrate_wedelia_grow",
+    "bloom": "f_prostrate_wedelia_bloom"
+  },
+  "sea_bindweed": {
+    "seed": "f_sea_bindweed_seed",
+    "sprout": "f_sea_bindweed_sprout",
+    "grow": "f_sea_bindweed_grow",
+    "bloom": "f_sea_bindweed_bloom"
+  },
+  "sea_thrift": {
+    "seed": "f_sea_thrift_seed",
+    "sprout": "f_sea_thrift_sprout",
+    "grow": "f_sea_thrift_grow",
+    "bloom": "f_sea_thrift_bloom"
+  },
+  "sea_lavender": {
+    "seed": "f_sea_lavender_seed",
+    "sprout": "f_sea_lavender_sprout",
+    "grow": "f_sea_lavender_grow",
+    "bloom": "f_sea_lavender_bloom"
+  },
+  "sea_aster": {
+    "seed": "f_sea_aster_seed",
+    "sprout": "f_sea_aster_sprout",
+    "grow": "f_sea_aster_grow",
+    "bloom": "f_sea_aster_bloom"
+  },
+  "coastal_hogfennel": {
+    "seed": "f_coastal_hogfennel_seed",
+    "sprout": "f_coastal_hogfennel_sprout",
+    "grow": "f_coastal_hogfennel_grow",
+    "bloom": "f_coastal_hogfennel_bloom"
+  },
+  "sea_purslane": {
+    "seed": "f_sea_purslane_seed",
+    "sprout": "f_sea_purslane_sprout",
+    "grow": "f_sea_purslane_grow",
+    "bloom": "f_sea_purslane_bloom"
+  },
+  "salt_buttercup": {
+    "seed": "f_salt_buttercup_seed",
+    "sprout": "f_salt_buttercup_sprout",
+    "grow": "f_salt_buttercup_grow",
+    "bloom": "f_salt_buttercup_bloom"
+  },
+  "saltmarsh_mallow": {
+    "seed": "f_saltmarsh_mallow_seed",
+    "sprout": "f_saltmarsh_mallow_sprout",
+    "grow": "f_saltmarsh_mallow_grow",
+    "bloom": "f_saltmarsh_mallow_bloom"
+  },
+  "oxeye_daisy": {
+    "seed": "f_oxeye_daisy_seed",
+    "sprout": "f_oxeye_daisy_sprout",
+    "grow": "f_oxeye_daisy_grow",
+    "bloom": "f_oxeye_daisy_bloom"
+  },
+  "siberian_tournefortia": {
+    "seed": "f_siberian_tournefortia_seed",
+    "sprout": "f_siberian_tournefortia_sprout",
+    "grow": "f_siberian_tournefortia_grow",
+    "bloom": "f_siberian_tournefortia_bloom"
+  },
+  "easter_lily": {
+    "seed": "f_easter_lily_seed",
+    "sprout": "f_easter_lily_sprout",
+    "grow": "f_easter_lily_grow",
+    "bloom": "f_easter_lily_bloom"
+  },
+  "yellow_horned_poppy": {
+    "seed": "f_yellow_horned_poppy_seed",
+    "sprout": "f_yellow_horned_poppy_sprout",
+    "grow": "f_yellow_horned_poppy_grow",
+    "bloom": "f_yellow_horned_poppy_bloom"
+  },
+  "water_mirror_orchid": {
+    "seed": "f_water_mirror_orchid_seed",
+    "sprout": "f_water_mirror_orchid_sprout",
+    "grow": "f_water_mirror_orchid_grow",
+    "bloom": "f_water_mirror_orchid_bloom"
+  },
+  "stream_bell": {
+    "seed": "f_stream_bell_seed",
+    "sprout": "f_stream_bell_sprout",
+    "grow": "f_stream_bell_grow",
+    "bloom": "f_stream_bell_bloom"
+  },
+  "mist_smartweed": {
+    "seed": "f_mist_smartweed_seed",
+    "sprout": "f_mist_smartweed_sprout",
+    "grow": "f_mist_smartweed_grow",
+    "bloom": "f_mist_smartweed_bloom"
+  },
+  "river_lantern": {
+    "seed": "f_river_lantern_seed",
+    "sprout": "f_river_lantern_sprout",
+    "grow": "f_river_lantern_grow",
+    "bloom": "f_river_lantern_bloom"
+  },
+  "reed_snow": {
+    "seed": "f_reed_snow_seed",
+    "sprout": "f_reed_snow_sprout",
+    "grow": "f_reed_snow_grow",
+    "bloom": "f_reed_snow_bloom"
+  },
+  "stone_stream": {
+    "seed": "f_stone_stream_seed",
+    "sprout": "f_stone_stream_sprout",
+    "grow": "f_stone_stream_grow",
+    "bloom": "f_stone_stream_bloom"
+  },
+  "moonlit_shore": {
+    "seed": "f_moonlit_shore_seed",
+    "sprout": "f_moonlit_shore_sprout",
+    "grow": "f_moonlit_shore_grow",
+    "bloom": "f_moonlit_shore_bloom"
+  },
+  "green_reed": {
+    "seed": "f_green_reed_seed",
+    "sprout": "f_green_reed_sprout",
+    "grow": "f_green_reed_grow",
+    "bloom": "f_green_reed_bloom"
+  },
+  "water_comb": {
+    "seed": "f_water_comb_seed",
+    "sprout": "f_water_comb_sprout",
+    "grow": "f_water_comb_grow",
+    "bloom": "f_water_comb_bloom"
+  },
+  "stream_moss": {
+    "seed": "f_stream_moss_seed",
+    "sprout": "f_stream_moss_sprout",
+    "grow": "f_stream_moss_grow",
+    "bloom": "f_stream_moss_bloom"
+  },
+  "salt_bell": {
+    "seed": "f_salt_bell_seed",
+    "sprout": "f_salt_bell_sprout",
+    "grow": "f_salt_bell_grow",
+    "bloom": "f_salt_bell_bloom"
+  },
+  "sea_candle": {
+    "seed": "f_sea_candle_seed",
+    "sprout": "f_sea_candle_sprout",
+    "grow": "f_sea_candle_grow",
+    "bloom": "f_sea_candle_bloom"
+  },
+  "wind_reef": {
+    "seed": "f_wind_reef_seed",
+    "sprout": "f_wind_reef_sprout",
+    "grow": "f_wind_reef_grow",
+    "bloom": "f_wind_reef_bloom"
+  },
+  "sand_foam": {
+    "seed": "f_sand_foam_seed",
+    "sprout": "f_sand_foam_sprout",
+    "grow": "f_sand_foam_grow",
+    "bloom": "f_sand_foam_bloom"
+  },
+  "blue_tide": {
+    "seed": "f_blue_tide_seed",
+    "sprout": "f_blue_tide_sprout",
+    "grow": "f_blue_tide_grow",
+    "bloom": "f_blue_tide_bloom"
+  },
+  "sea_moon": {
+    "seed": "f_sea_moon_seed",
+    "sprout": "f_sea_moon_sprout",
+    "grow": "f_sea_moon_grow",
+    "bloom": "f_sea_moon_bloom"
+  },
+  "reef_bell": {
+    "seed": "f_reef_bell_seed",
+    "sprout": "f_reef_bell_sprout",
+    "grow": "f_reef_bell_grow",
+    "bloom": "f_reef_bell_bloom"
+  },
+  "salt_mist": {
+    "seed": "f_salt_mist_seed",
+    "sprout": "f_salt_mist_sprout",
+    "grow": "f_salt_mist_grow",
+    "bloom": "f_salt_mist_bloom"
+  },
+  "tide_line": {
+    "seed": "f_tide_line_seed",
+    "sprout": "f_tide_line_sprout",
+    "grow": "f_tide_line_grow",
+    "bloom": "f_tide_line_bloom"
+  },
+  "sea_lantern": {
+    "seed": "f_sea_lantern_seed",
+    "sprout": "f_sea_lantern_sprout",
+    "grow": "f_sea_lantern_grow",
+    "bloom": "f_sea_lantern_bloom"
+  },
+  "calligonum": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "camel_thorn": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "cistanche": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "apocynum": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "liquorice": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sand_evergreen": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "tetraena": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sun_rose": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "potaninia": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "nitraria": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "tamarisk": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "karelinia": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "mongolian_bluebeard": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "bassia": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "glasswort": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "gymnocarpos": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sand_whip": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sand_mustard": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sand_candle": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "flame_thorn": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "star_sand": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sand_clock": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "thorn_moon": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "drought_bell": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sand_wool": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "snow_rabbit": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "bract_snowlotus": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "rhodiola": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "cassiope": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "edelweiss": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "tower_rhubarb": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "meconopsis": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "alpine_rhododendron": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "alpine_aster": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "saxifrage": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "androsace": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "anemone": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "parnassia": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "corydalis": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "draba": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "sandwort": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "primula": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "snow_rhododendron": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "ice_fuzz": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "snow_gauze": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "frost_bell": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "ice_mirror": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "cold_star": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "snow_feather": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "frost_cup": {
+    "seed": null,
+    "sprout": null,
+    "grow": null,
+    "bloom": null
+  },
+  "bay_grass": {
+    "seed": "f_bay_grass_seed",
+    "sprout": "f_bay_grass_sprout",
+    "grow": "f_bay_grass_grow",
+    "bloom": "f_bay_grass_bloom"
+  },
+  "bay_rainbow": {
+    "seed": "f_bay_rainbow_seed",
+    "sprout": "f_bay_rainbow_sprout",
+    "grow": "f_bay_rainbow_grow",
+    "bloom": "f_bay_rainbow_bloom"
+  },
+  "daisy": {
+    "seed": "f_daisy_seed",
+    "sprout": "f_daisy_sprout",
+    "grow": "f_daisy_grow",
+    "bloom": "f_daisy_bloom"
+  },
+  "dune_glow": {
+    "seed": "f_dune_glow_seed",
+    "sprout": "f_dune_glow_sprout",
+    "grow": "f_dune_glow_grow",
+    "bloom": "f_dune_glow_bloom"
+  },
+  "dune_shrub": {
+    "seed": "f_dune_shrub_seed",
+    "sprout": "f_dune_shrub_sprout",
+    "grow": "f_dune_shrub_grow",
+    "bloom": "f_dune_shrub_bloom"
+  },
+  "epiphyllum": {
+    "seed": "f_epiphyllum_seed",
+    "sprout": "f_epiphyllum_sprout",
+    "grow": "f_epiphyllum_grow",
+    "bloom": "f_epiphyllum_bloom"
+  },
+  "evening_primrose": {
+    "seed": "f_evening_primrose_seed",
+    "sprout": "f_evening_primrose_sprout",
+    "grow": "f_evening_primrose_grow",
+    "bloom": "f_evening_primrose_bloom"
+  },
+  "forest_moss": {
+    "seed": "f_forest_moss_seed",
+    "sprout": "f_forest_moss_sprout",
+    "grow": "f_forest_moss_grow",
+    "bloom": "f_forest_moss_bloom"
+  },
+  "forget_me_not": {
+    "seed": "f_forget_me_not_seed",
+    "sprout": "f_forget_me_not_sprout",
+    "grow": "f_forget_me_not_grow",
+    "bloom": "f_forget_me_not_bloom"
+  },
+  "gomphrena": {
+    "seed": "f_gomphrena_seed",
+    "sprout": "f_gomphrena_sprout",
+    "grow": "f_gomphrena_grow",
+    "bloom": "f_gomphrena_bloom"
+  },
+  "hyacinth": {
+    "seed": "f_hyacinth_seed",
+    "sprout": "f_hyacinth_sprout",
+    "grow": "f_hyacinth_grow",
+    "bloom": "f_hyacinth_bloom"
+  },
+  "hydrangea": {
+    "seed": "f_hydrangea_seed",
+    "sprout": "f_hydrangea_sprout",
+    "grow": "f_hydrangea_grow",
+    "bloom": "f_hydrangea_bloom"
+  },
+  "iris": {
+    "seed": "f_iris_seed",
+    "sprout": "f_iris_sprout",
+    "grow": "f_iris_grow",
+    "bloom": "f_iris_bloom"
+  },
+  "lily_valley": {
+    "seed": "f_lily_valley_seed",
+    "sprout": "f_lily_valley_sprout",
+    "grow": "f_lily_valley_grow",
+    "bloom": "f_lily_valley_bloom"
+  },
+  "meadow_star": {
+    "seed": "f_meadow_star_seed",
+    "sprout": "f_meadow_star_sprout",
+    "grow": "f_meadow_star_grow",
+    "bloom": "f_meadow_star_bloom"
+  },
+  "ridge_shell": {
+    "seed": "f_ridge_shell_seed",
+    "sprout": "f_ridge_shell_sprout",
+    "grow": "f_ridge_shell_grow",
+    "bloom": "f_ridge_shell_bloom"
+  },
+  "river_bulb": {
+    "seed": "f_river_bulb_seed",
+    "sprout": "f_river_bulb_sprout",
+    "grow": "f_river_bulb_grow",
+    "bloom": "f_river_bulb_bloom"
+  },
+  "river_orchid": {
+    "seed": "f_river_orchid_seed",
+    "sprout": "f_river_orchid_sprout",
+    "grow": "f_river_orchid_grow",
+    "bloom": "f_river_orchid_bloom"
+  },
+  "rose": {
+    "seed": "f_rose_seed",
+    "sprout": "f_rose_sprout",
+    "grow": "f_rose_grow",
+    "bloom": "f_rose_bloom"
+  },
+  "snow_fuzz": {
+    "seed": "f_snow_fuzz_seed",
+    "sprout": "f_snow_fuzz_sprout",
+    "grow": "f_snow_fuzz_grow",
+    "bloom": "f_snow_fuzz_bloom"
+  },
+  "snow_glass": {
+    "seed": "f_snow_glass_seed",
+    "sprout": "f_snow_glass_sprout",
+    "grow": "f_snow_glass_grow",
+    "bloom": "f_snow_glass_bloom"
+  },
+  "sunflower": {
+    "seed": "f_sunflower_seed",
+    "sprout": "f_sunflower_sprout",
+    "grow": "f_sunflower_grow",
+    "bloom": "f_sunflower_bloom"
+  },
+  "waterlily": {
+    "seed": "f_waterlily_seed",
+    "sprout": "f_waterlily_sprout",
+    "grow": "f_waterlily_grow",
+    "bloom": "f_waterlily_bloom"
+  },
+  "wisteria": {
+    "seed": "f_wisteria_seed",
+    "sprout": "f_wisteria_sprout",
+    "grow": "f_wisteria_grow",
+    "bloom": "f_wisteria_bloom"
+  },
+  "zinnia": {
+    "seed": "f_zinnia_seed",
+    "sprout": "f_zinnia_sprout",
+    "grow": "f_zinnia_grow",
+    "bloom": "f_zinnia_bloom"
+  }
+}

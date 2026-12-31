@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面「先生」小组件：上面头像、下面一行名字。全部 RemoteViews 能用的原生控件，背景沿用收音机小组件的深色圆角背板。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pet_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/radio_widget_panel"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/pet_widget_avatar"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:contentDescription="先生"
+            android:scaleType="fitCenter"
+            android:src="@drawable/pet_tuanzi" />
+
+        <TextView
+            android:id="@+id/pet_widget_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="先生"
+            android:textColor="#F6EAD2"
+            android:textSize="14sp" />
+    </LinearLayout>
+</FrameLayout>

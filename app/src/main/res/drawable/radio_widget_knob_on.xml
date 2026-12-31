@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 选中旋钮：米色背板 + 金色描边，配深色文字。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#F0DFC0" />
+    <stroke
+        android:width="2dp"
+        android:color="#E8C88C" />
+</shape>
