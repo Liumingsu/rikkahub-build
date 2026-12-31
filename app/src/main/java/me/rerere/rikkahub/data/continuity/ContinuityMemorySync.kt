@@ -74,6 +74,7 @@ object ContinuityMemorySync {
         val deleted: Int = 0,
         val unchanged: Int = 0,
         val downgraded: Int = 0,
+        val duplicateSkipped: Int = 0,
         val errors: List<String> = emptyList(),
         val notConfigured: Boolean = false,
     ) {
@@ -86,6 +87,7 @@ object ContinuityMemorySync {
             deleted = deleted + other.deleted,
             unchanged = unchanged + other.unchanged,
             downgraded = downgraded + other.downgraded,
+            duplicateSkipped = duplicateSkipped + other.duplicateSkipped,
             errors = errors + other.errors,
             notConfigured = notConfigured || other.notConfigured,
         )
@@ -163,6 +165,7 @@ object ContinuityMemorySync {
         var deleted = 0
         var unchanged = 0
         var downgraded = 0
+        var duplicateSkipped = 0
         val errors = ArrayList<String>()
 
         fun toReport(): Report = Report(
@@ -172,6 +175,7 @@ object ContinuityMemorySync {
             deleted = deleted,
             unchanged = unchanged,
             downgraded = downgraded,
+            duplicateSkipped = duplicateSkipped,
             errors = errors.toList(),
         )
     }
@@ -205,6 +209,7 @@ object ContinuityMemorySync {
         )
         val letters = ContinuityMemoryStore.listAllLetterRows(db, ch, includeDeleted = true)
         val notes = ContinuityMemoryStore.listSelfNoteRows(db, ch, includeDeleted = true)
+        val activeNoteKeys = ContinuityMemorySyncPolicy.activeNoteKeys(notes)
 
         val cloud: List<CloudMemory> = try {
             fetchCloud(ch)
@@ -250,6 +255,12 @@ object ContinuityMemorySync {
                     counter = counter,
                     reason = "Continuity 本机记忆已删除",
                 )
+                continue
+            }
+            // 本机仍有同正文的 active 自我观察：这是历史迁移留下的经历副本，
+            // 不上传、不认领、不改写云端笔记；等用户自行清理本机副本。
+            if (ContinuityMemorySyncPolicy.isActiveDuplicateOfNote(item, activeNoteKeys)) {
+                counter.duplicateSkipped++
                 continue
             }
             if (link != null && cloudById.containsKey(link.cloudId)) {
