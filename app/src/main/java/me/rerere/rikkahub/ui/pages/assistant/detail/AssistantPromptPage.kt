@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.assistant.detail
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 
 
@@ -9,6 +11,7 @@ import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Tick01
+import me.rerere.hugeicons.stroke.Upload02
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -48,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,10 +98,12 @@ import me.rerere.rikkahub.ui.components.ui.TextArea
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
 import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.components.ui.switchItem
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.ChatFontProvider
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.JetbrainsMono
 import me.rerere.rikkahub.utils.UiState
+import me.rerere.rikkahub.utils.PromptFileImport
 import me.rerere.rikkahub.utils.insertAtCursor
 import me.rerere.rikkahub.utils.onError
 import me.rerere.rikkahub.utils.onSuccess
@@ -108,6 +114,7 @@ import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import sh.calvin.reorderable.ReorderableColumn
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.launch
 
 @Composable
 fun AssistantPromptPage(id: String) {
@@ -200,8 +207,39 @@ private fun AssistantPromptContent(
                 // 覆盖前输入框里的内容，供「撤销本次载入」恢复；离开页面即失效
                 var promptBeforeLoad by rememberSaveable { mutableStateOf<String?>(null) }
                 var showLoadPersonaConfirm by rememberSaveable { mutableStateOf(false) }
+                val toaster = LocalToaster.current
+                val scope = rememberCoroutineScope()
+                var readingPromptFile by remember { mutableStateOf(false) }
+                var pendingImport by remember { mutableStateOf<PromptFileImport.ImportedPrompt?>(null) }
+                val promptFilePicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        readingPromptFile = true
+                        scope.launch {
+                            try {
+                                pendingImport = PromptFileImport.read(context, uri)
+                            } catch (e: Exception) {
+                                toaster.show(e.message ?: "导入提示词失败")
+                            } finally {
+                                readingPromptFile = false
+                            }
+                        }
+                    }
+                }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { promptFilePicker.launch(arrayOf("*/*")) },
+                        enabled = !readingPromptFile,
+                    ) {
+                        Icon(HugeIcons.Upload02, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (readingPromptFile) "正在读取…" else "导入 .md / .txt")
+                    }
                     androidx.compose.material3.TextButton(
                         onClick = { showLoadPersonaConfirm = true }
                     ) {
@@ -225,6 +263,11 @@ private fun AssistantPromptContent(
                         }
                     }
                 }
+                Text(
+                    text = "支持 UTF-8 编码的 .md / .txt 文件（最大 512 KB）；导入后可点「撤销本次载入」恢复。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 RikkaConfirmDialog(
                     show = showLoadPersonaConfirm,
@@ -245,6 +288,28 @@ private fun AssistantPromptContent(
                     onDismiss = { showLoadPersonaConfirm = false },
                 ) {
                     Text("这会用柳行舟人格（完整版）替换你当前提示词里的内容。载入后可以点「撤销本次载入」恢复到现在的内容。")
+                }
+
+                val importToConfirm = pendingImport
+                RikkaConfirmDialog(
+                    show = importToConfirm != null,
+                    title = "导入系统提示词",
+                    confirmText = "替换当前提示词",
+                    dismissText = stringResource(R.string.cancel),
+                    onConfirm = {
+                        val imported = pendingImport
+                        pendingImport = null
+                        if (imported != null) {
+                            // 和内置人格载入共用同一份撤销记录
+                            promptBeforeLoad = systemPromptValue.text.toString()
+                            systemPromptValue.setTextAndPlaceCursorAtEnd(imported.text)
+                        }
+                    },
+                    onDismiss = { pendingImport = null },
+                ) {
+                    if (importToConfirm != null) {
+                        Text("将从「${importToConfirm.fileName}」导入 ${importToConfirm.text.length} 个字符，替换当前系统提示词。导入后可以点「撤销本次载入」恢复。")
+                    }
                 }
 
                 Column(
