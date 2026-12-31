@@ -209,7 +209,6 @@ object ContinuityMemorySync {
         )
         val letters = ContinuityMemoryStore.listAllLetterRows(db, ch, includeDeleted = true)
         val notes = ContinuityMemoryStore.listSelfNoteRows(db, ch, includeDeleted = true)
-        val activeNoteKeys = ContinuityMemorySyncPolicy.activeNoteKeys(notes)
 
         val cloud: List<CloudMemory> = try {
             fetchCloud(ch)
@@ -224,6 +223,10 @@ object ContinuityMemorySync {
             val id = item.id.toLongOrNull() ?: continue
             cloudById[id] = item
         }
+        // 有效笔记也可能只存在于云端（例如旧版/别的入口写入，本机尚无对应 note）。
+        // 只认 active note：云端已归档（带“已归档”标签）的笔记不再压掉同正文记忆。
+        val cloudNoteKeys = activeCloudNoteKeys(cloud)
+        val activeNoteKeys = ContinuityMemorySyncPolicy.activeNoteKeys(notes) + cloudNoteKeys
 
         val prefs = app.getSharedPreferences(PREFS_LINKS, Context.MODE_PRIVATE)
         val links = loadLinks(prefs, ch)
@@ -440,6 +443,14 @@ object ContinuityMemorySync {
         saveLinks(prefs, ch, links)
         return counter.toReport()
     }
+
+    private fun activeCloudNoteKeys(cloud: List<CloudMemory>): Set<String> =
+        cloud.asSequence()
+            .filter { it.layer.trim().equals(LAYER_NOTE, ignoreCase = true) }
+            .filter { item -> item.tags.none { it.trim() == "已归档" } }
+            .map { ContinuityMemoryText.compareKey(it.content) }
+            .filter { it.isNotEmpty() }
+            .toHashSet()
 
     private suspend fun handleDeletion(
         kind: String,
