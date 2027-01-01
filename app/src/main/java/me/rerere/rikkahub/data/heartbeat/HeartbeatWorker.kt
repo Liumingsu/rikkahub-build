@@ -203,7 +203,7 @@ class HeartbeatWorker(
         val conversationId = bound ?: org.koin.core.context.GlobalContext.get()
             .get<me.rerere.rikkahub.data.repository.ConversationRepository>()
             .getConversationsOfAssistant(assistantId).first()
-            .maxByOrNull { it.updatedAt }?.id ?: return false
+            .maxByOrNull { it.updateAt }?.id ?: return false
 
         // 会话必须存在且属于该助手，否则宁可退回通知，绝不投给别的助手
         if (chatDelivery.getConversation(conversationId)?.assistantId != assistantId) return false

@@ -628,7 +628,7 @@ object HeartbeatLoopEngine : KoinComponent {
             error("绑定的对话不属于该助手或已删除，请重新为这个助手选择对话")
         }
         val own = conversationRepository.getConversationsOfAssistant(assistantId).first()
-            .maxByOrNull { it.updatedAt }
+            .maxByOrNull { it.updateAt }
             ?: error("该助手还没有对话，不能开启心跳")
         HeartbeatLoopStore.bindConversation(context, assistantId, own.id)
         return own.id

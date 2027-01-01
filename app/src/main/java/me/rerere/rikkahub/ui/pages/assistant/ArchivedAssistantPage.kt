@@ -186,7 +186,7 @@ private fun ArchivedConversationCard(conversation: Conversation, onClick: () -> 
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${conversation.updateAt.toEpochMilliseconds().toArchivedDate()} · 只读查看",
+                text = "${conversation.updateAt.toEpochMilli().toArchivedDate()} · 只读查看",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
