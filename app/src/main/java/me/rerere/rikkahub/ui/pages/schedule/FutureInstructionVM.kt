@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.schedule
 
 import android.Manifest
 import android.content.Context
+import kotlin.uuid.Uuid
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -103,6 +104,16 @@ sealed interface FutureInstructionEvent {
  */
 class FutureInstructionVM(appContext: Context) : ViewModel() {
     private val appContext: Context = appContext.applicationContext
+
+    @Volatile
+    private var assistantId: Uuid = Uuid.NIL
+
+    fun setAssistantId(id: Uuid) {
+        if (assistantId == id) return
+        assistantId = id
+        instructions = emptyList()
+        viewModelScope.launch { instructionsLock.withLock { readInstructionsLocked() } }
+    }
 
     // ---- 栏目与给未来的指令 ----
 
@@ -211,7 +222,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
 
     init {
         // 首屏：与原页面一样同步取一次本地状态；系统日历等到权限状态与栏目需要时再读。
-        instructions = FutureInstructionStore.all(appContext)
+        instructions = FutureInstructionStore.all(appContext, assistantId)
         hasRead = CalendarSync.hasReadPermission(appContext)
         hasWrite = CalendarSync.hasWritePermission(appContext)
         startInstructionPolling()
@@ -229,7 +240,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
 
     /** 调用方必须已持有 [instructionsLock]。IO 读取，主线程回写。 */
     private suspend fun readInstructionsLocked() {
-        val loaded = withContext(Dispatchers.IO) { FutureInstructionStore.all(appContext) }
+        val loaded = withContext(Dispatchers.IO) { FutureInstructionStore.all(appContext, assistantId) }
         instructions = loaded
     }
 
@@ -472,6 +483,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
                         val created = withContext(Dispatchers.IO) {
                             FutureInstructionStore.create(
                                 context = appContext,
+                                assistantId = assistantId.toString(),
                                 instruction = instruction,
                                 triggerAt = triggerAt,
                                 title = title,
@@ -567,6 +579,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
                     val updated = instructionsLock.withLock {
                         val saved = withContext(Dispatchers.IO) {
                             FutureInstructionStore.updateAgreement(
+                                assistantId = assistantId,
                                 context = appContext,
                                 id = editingItem.id,
                                 instruction = instruction,
@@ -595,7 +608,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
         submittingDraft = true
         viewModelScope.launch {
             try {
-                val origin = runCatching { AgreementOriginResolver.resolve(appContext) }.getOrNull()
+                val origin = runCatching { AgreementOriginResolver.resolve(appContext, assistantId = assistantId) }.getOrNull()
                 if (origin == null) {
                     draftError = "现在找不到当前会话，没法把约定绑到原会话和原助手。先去和一个助手聊一句，再回来定约定。"
                     return@launch
@@ -648,7 +661,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
         viewModelScope.launch {
             try {
                 val cancelled = instructionsLock.withLock {
-                    val ok = withContext(Dispatchers.IO) { FutureInstructionStore.cancel(appContext, id) }
+                    val ok = withContext(Dispatchers.IO) { FutureInstructionStore.cancel(appContext, assistantId, id) }
                     if (ok) readInstructionsLocked()
                     ok
                 }
@@ -670,7 +683,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
         viewModelScope.launch {
             try {
                 val triggered = instructionsLock.withLock {
-                    withContext(Dispatchers.IO) { FutureInstructionWorker.triggerNow(appContext, id) }
+                    withContext(Dispatchers.IO) { FutureInstructionWorker.triggerNow(appContext, assistantId, id) }
                 }
                 if (triggered) {
                     toast("已经立刻试一次，稍后看对话或通知。", ToastType.Info)
@@ -691,7 +704,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
         viewModelScope.launch {
             try {
                 val paused = instructionsLock.withLock {
-                    val ok = withContext(Dispatchers.IO) { FutureInstructionStore.pause(appContext, id) }
+                    val ok = withContext(Dispatchers.IO) { FutureInstructionStore.pause(appContext, assistantId, id) }
                     if (ok) readInstructionsLocked()
                     ok
                 }
@@ -710,7 +723,7 @@ class FutureInstructionVM(appContext: Context) : ViewModel() {
         viewModelScope.launch {
             try {
                 val resumed = instructionsLock.withLock {
-                    val restored = withContext(Dispatchers.IO) { FutureInstructionStore.resume(appContext, id) }
+                    val restored = withContext(Dispatchers.IO) { FutureInstructionStore.resume(appContext, assistantId, id) }
                     readInstructionsLocked()
                     restored
                 }

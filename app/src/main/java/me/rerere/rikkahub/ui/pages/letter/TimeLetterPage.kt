@@ -51,6 +51,9 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.toast.ToastType
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 private fun formatCountdown(remainMillis: Long): String {
     if (remainMillis <= 0) return "到日子了"
@@ -70,9 +73,13 @@ private fun formatCountdown(remainMillis: Long): String {
 fun TimeLetterPage() {
     val context = LocalContext.current
     val toaster = LocalToaster.current
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    var state by remember { mutableStateOf(LetterStore.load(context)) }
+    var state by remember(assistantId) { mutableStateOf(LetterStore.load(context, assistantId)) }
+    LaunchedEffect(assistantId) { state = LetterStore.load(context, assistantId) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var composing by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf<Letter?>(null) }
@@ -97,6 +104,12 @@ fun TimeLetterPage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+                label = "正在查看信件",
+            )
             LargeFlexibleTopAppBar(
                 title = { Text("时间锁信件") },
                 navigationIcon = { BackButton() },
@@ -170,10 +183,10 @@ fun TimeLetterPage() {
                             letter = letter,
                             now = now,
                             onClick = {
-                                val result = LetterStore.markOpened(context, letter.id)
+                                val result = LetterStore.markOpened(context, assistantId, letter.id)
                                 if (result != null) {
                                     opened = result
-                                    state = LetterStore.load(context)
+                                    state = LetterStore.load(context, assistantId)
                                 } else {
                                     toaster.show("这封信暂时打不开，稍后再试", ToastType.Error)
                                 }
@@ -270,6 +283,7 @@ fun TimeLetterPage() {
                     }
                     val letter = LetterStore.addLetter(
                         context = context,
+                        assistantId = assistantId,
                         from = "诉诉",
                         to = recipient,
                         title = title,
@@ -281,7 +295,7 @@ fun TimeLetterPage() {
                         composingError = "没保存成功，请检查内容或日期"
                         return@TextButton
                     }
-                    state = LetterStore.load(context)
+                    state = LetterStore.load(context, assistantId)
                     composing = false
                     toaster.show("收好了，${LetterStore.formatTime(unlockAt)} 才能拆开", ToastType.Success)
                 }) { Text("封好") }

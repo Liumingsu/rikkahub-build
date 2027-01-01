@@ -12,6 +12,8 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /**
  * 《Elowen 产品知识》：写给先生看的手册，分章按需读。
@@ -19,7 +21,7 @@ import me.rerere.rikkahub.data.archive.ArchiveVectorIndex
  * 两个工具：product_knowledge 搜章节（关键词 + 语义），product_knowledge_read 读整章。
  * 使用说明挂在 product_knowledge 的 systemPrompt 上，随工具一起进系统提示词。
  */
-internal fun buildProductKnowledgeTools(context: Context): List<Tool> = listOf(
+internal fun buildProductKnowledgeTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     productKnowledgeSearchTool(context),
     productKnowledgeReadTool(context),
 )
@@ -67,7 +69,8 @@ private fun productKnowledgeSearchTool(context: Context): Tool = Tool(
             listOf(UIMessagePart.Text("要给一个查询词，比如「怎么定闹钟」「记忆库入口」。"))
         } else {
             val all = ProductKnowledgeIndex.load(context)
-            val state = ArchiveStore.load(context)
+            val configOwner = LegacyOwnerStore.legacyOwnerId(context) ?: assistantId
+            val state = ArchiveStore.load(context, configOwner)
             val queryVector = if (state.embedUrl.isNotBlank()) {
                 runCatching {
                     ArchiveVectorIndex.embedQuery(state.embedUrl, state.embedToken, query)

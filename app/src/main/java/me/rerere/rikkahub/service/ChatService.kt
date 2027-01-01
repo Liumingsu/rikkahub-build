@@ -412,6 +412,21 @@ class ChatService(
         ).updateCurrentMessages(assistant.presetMessages)
     }
 
+    /**
+     * ELO-002：通知/闹钟要打开某个助手的会话时，只在该助手自己的会话里找；
+     * 没有就按该助手 UUID 新建，绝不借用全局当前助手或别的助手。
+     */
+    suspend fun ensureConversationForAssistant(assistantId: Uuid): Uuid {
+        conversationRepo.getRecentConversations(assistantId, limit = 1).firstOrNull()?.let { return it.id }
+        val settings = settingsStore.awaitLoaded()
+        val assistant = settings.getAssistantById(assistantId) ?: return Uuid.NIL
+        val id = Uuid.random()
+        val conversation = Conversation.ofId(id, assistantId = assistant.id, newConversation = true)
+            .updateCurrentMessages(assistant.presetMessages)
+        conversationRepo.insertConversation(conversation)
+        return id
+    }
+
     // 引入会话配置之前创建的会话没有固定配置，加载时按助手当前的值补上，之后不再随助手变化。
     private suspend fun loadConversation(conversationId: Uuid): Conversation? {
         val conversation = conversationRepo.getConversationById(conversationId) ?: return null
@@ -672,13 +687,15 @@ class ChatService(
             .replace(Regex("\\s+"), " ")
         if (text.isEmpty()) return
 
+        val assistantId = session.state.value.assistantId
         val name = runCatching {
-            settingsStore.settingsFlow.value.assistants.firstOrNull()?.name.orEmpty()
+            settingsStore.settingsFlow.value.assistants.firstOrNull { it.id == assistantId }?.name.orEmpty()
         }.getOrDefault("").ifBlank { "先生" }
 
         runCatching {
             me.rerere.rikkahub.data.heartbeat.HeartbeatNotifier.show(
                 context = context,
+                assistantId = assistantId,
                 title = name,
                 text = text.take(180),
             )
@@ -1530,7 +1547,7 @@ class ChatService(
                     it.createdAt.toInstant(zone).toEpochMilliseconds()
                 }
                 val sessionId = conversation.id.toString()
-                val existing = ArchiveSummaryStore.load(context).summaries.count {
+                val existing = ArchiveSummaryStore.load(context, conversation.assistantId).summaries.count {
                     it.sessionId == sessionId && it.source == ArchiveSummary.SOURCE_CONTEXT
                 }
                 val record = ArchiveSummary(
@@ -1546,7 +1563,7 @@ class ChatService(
                     createdAt = System.currentTimeMillis(),
                     modelName = turn.model.displayName.ifBlank { turn.model.modelId },
                 )
-                ArchiveSummaryStore.append(context, listOf(record))
+                ArchiveSummaryStore.append(context, conversation.assistantId, listOf(record))
             }
         } catch (e: Exception) {
             Log.w(TAG, "保存上下文压缩摘要记录失败，不影响上下文压缩", e)
@@ -1774,8 +1791,13 @@ class ChatService(
         discardQueuedMessages(session)
         session.replace(newConversation(conversationId), existsInDatabase = false) { previous ->
             conversationRepo.getConversationById(conversationId)?.let { conversationRepo.deleteConversation(it) }
-            // 数据库那份不知道只在内存里出现过的附件
-            previous?.let { filesManager.deleteChatFiles(it.files) }
+            // 数据库那份不知道只在内存里出现过的附件；合并对话共享的附件仍被引用时不能删。
+            previous?.let { previousConversation ->
+                val removable = previousConversation.files.filterNot {
+                    conversationRepo.hasFileReference(it.toString())
+                }
+                filesManager.deleteChatFiles(removable)
+            }
         }
         sessionManager.removeIfIdle(session)
         WhiffCooldownStore.clear(context, conversationId.toString())

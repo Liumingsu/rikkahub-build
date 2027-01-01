@@ -104,7 +104,7 @@ object ArchiveAutoSync {
             if (PrivacyStore.isPrivateChat(privacy, conversation.id.toString())) return 0
             val entries = buildEntries(conversation)
             if (entries.isEmpty()) return 0
-            ArchiveStore.appendAutoEntries(appContext, entries, conversation.title)
+            ArchiveStore.appendAutoEntries(appContext, conversation.assistantId, entries, conversation.title)
         } catch (e: Exception) {
             Log.w(TAG, "往昔自动收录失败，不影响本轮对话", e)
             0

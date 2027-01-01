@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.data.archive
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
+import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -62,17 +65,18 @@ object ArchiveSummaryStore {
     }
 
     @Volatile
-    private var cache: ArchiveSummaryState? = null
+    private val cache = ConcurrentHashMap<Uuid, ArchiveSummaryState>()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     @Synchronized
-    fun load(context: Context): ArchiveSummaryState {
-        cache?.let { return it }
-        val target = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): ArchiveSummaryState {
+        cache[assistantId]?.let { return it }
+        val target = file(context, assistantId)
         if (!target.exists()) {
-            return ArchiveSummaryState().also { cache = it }
+            return ArchiveSummaryState().also { cache[assistantId] = it }
         }
         val parsed = runCatching {
             json.decodeFromString<ArchiveSummaryState>(target.readText())
@@ -84,7 +88,7 @@ object ArchiveSummaryStore {
             }
             ArchiveSummaryState()
         }
-        cache = parsed
+        cache[assistantId] = parsed
         return parsed
     }
 
@@ -93,15 +97,16 @@ object ArchiveSummaryStore {
      * 返回这次真正新增的摘要。
      */
     @Synchronized
-    fun append(context: Context, records: List<ArchiveSummary>): List<ArchiveSummary> {
+    fun append(context: Context,
+        assistantId: Uuid, records: List<ArchiveSummary>): List<ArchiveSummary> {
         if (records.isEmpty()) return emptyList()
-        val state = load(context)
+        val state = load(context, assistantId)
         val existingIds = state.summaries.mapTo(HashSet()) { it.id }
         val fresh = records.filter { it.id.isNotBlank() && it.summary.isNotBlank() && existingIds.add(it.id) }
         if (fresh.isEmpty()) return emptyList()
         val next = state.copy(summaries = state.summaries + fresh)
-        writeTextAtomic(file(context), json.encodeToString(ArchiveSummaryState.serializer(), next))
-        cache = next
+        writeTextAtomic(file(context, assistantId), json.encodeToString(ArchiveSummaryState.serializer(), next))
+        cache[assistantId] = next
         return fresh
     }
 

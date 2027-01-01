@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.archive
 import android.content.Context
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.privacy.PrivacyStore
+import kotlin.uuid.Uuid
 
 /**
  * 往昔新窗交接：新开一个对话时，把往昔里最近一段对话的最后几轮，
@@ -37,12 +38,13 @@ object ArchiveHandoff {
      *   新窗不能把本窗自己的话当成「往昔」再交接回来；传了就只在别的会话里挑最新一段。
      */
     fun buildMessages(
+        assistantId: Uuid,
         context: Context,
         maxRounds: Int = ROUNDS,
         excludeSessionId: String? = null,
     ): List<UIMessage> {
         if (maxRounds <= 0) return emptyList()
-        val state = runCatching { ArchiveStore.load(context) }.getOrNull() ?: return emptyList()
+        val state = runCatching { ArchiveStore.load(context, assistantId) }.getOrNull() ?: return emptyList()
         val privacy = runCatching { PrivacyStore.load(context) }.getOrNull()
         val candidates = state.entries.filter { entry ->
             (entry.kind == "user" || entry.kind == "assistant") &&

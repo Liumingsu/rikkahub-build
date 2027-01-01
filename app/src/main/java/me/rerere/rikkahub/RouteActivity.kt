@@ -78,6 +78,7 @@ import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.notify.NotifyUserHints
 import me.rerere.rikkahub.data.repository.MediaCreationRepository
+import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.MediaCreationForegroundService
 import me.rerere.rikkahub.ui.activity.SafeModeActivity
 import me.rerere.rikkahub.ui.components.ui.TTSController
@@ -95,6 +96,8 @@ import me.rerere.rikkahub.ui.hooks.rememberCustomTtsState
 import me.rerere.rikkahub.ui.pages.assistant.AssistantPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantBasicPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantDetailPage
+import me.rerere.rikkahub.ui.pages.assistant.ArchivedAssistantPage
+import me.rerere.rikkahub.ui.pages.assistant.ArchivedConversationPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantExtensionsPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantLocalToolPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantMcpPage
@@ -119,6 +122,7 @@ import me.rerere.workspace.WorkspaceStorageArea
 import me.rerere.rikkahub.ui.pages.favorite.FavoritePage
 import me.rerere.rikkahub.ui.pages.history.HistoryPage
 import me.rerere.rikkahub.ui.pages.history.HistoryConversationsPage
+import me.rerere.rikkahub.ui.pages.history.MergeConversationsPage
 import me.rerere.rikkahub.ui.pages.imggen.ImageGenPage
 import me.rerere.rikkahub.ui.pages.log.LogPage
 import me.rerere.rikkahub.ui.pages.mediacreation.MediaCreationPage
@@ -228,6 +232,7 @@ fun conversationIntent(context: Context, conversationId: String): Intent =
 class RouteActivity : ComponentActivity() {
     private val okHttpClient by inject<OkHttpClient>()
     private val settingsStore by inject<SettingsStore>()
+    private val chatService by inject<ChatService>()
     private val mediaCreationRepository by inject<MediaCreationRepository>()
     private var navStack: MutableList<NavKey>? = null
     private val pendingIntents = ArrayDeque<Intent>()
@@ -319,10 +324,19 @@ class RouteActivity : ComponentActivity() {
             Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                 text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
             )
-            PresenceScheduler.ACTION_MEETING -> Screen.Chat(
-                id = Uuid.random().toString(),
-                text = intent.getStringExtra(PresenceScheduler.EXTRA_MEETING_PROMPT),
-            )
+            PresenceScheduler.ACTION_MEETING -> {
+                // ELO-002：见面通知必须打开所属助手的会话，绝不借全局当前助手新建。
+                val rawId = intent.getStringExtra(PresenceScheduler.EXTRA_ASSISTANT_ID).orEmpty()
+                val meetingPrompt = intent.getStringExtra(PresenceScheduler.EXTRA_MEETING_PROMPT)
+                runCatching { Uuid.parse(rawId) }.getOrNull()?.let { assistantId ->
+                    lifecycleScope.launch {
+                        val chatId = chatService.ensureConversationForAssistant(assistantId)
+                        val dest = Screen.Chat(id = chatId.toString(), text = meetingPrompt)
+                        navStack?.takeIf { it.lastOrNull() != dest }?.add(dest)
+                    }
+                }
+                null
+            }
             else -> mediaCreationDestination(intent)
                 ?: intent.getStringExtra(EXTRA_CONVERSATION_ID)?.let { Screen.Chat(it) }
         }
@@ -473,6 +487,10 @@ class RouteActivity : ComponentActivity() {
                                 HistoryConversationsPage()
                             }
 
+                            entry<Screen.HistoryMergeConversations> {
+                                MergeConversationsPage()
+                            }
+
                             entry<Screen.Favorite> {
                                 FavoritePage()
                             }
@@ -483,6 +501,14 @@ class RouteActivity : ComponentActivity() {
 
                             entry<Screen.AssistantDetail> { key ->
                                 AssistantDetailPage(key.id)
+                            }
+
+                            entry<Screen.ArchivedAssistant> { key ->
+                                ArchivedAssistantPage(key.id)
+                            }
+
+                            entry<Screen.ArchivedConversation> { key ->
+                                ArchivedConversationPage(key.id)
                             }
 
                             entry<Screen.AssistantBasic> { key ->
@@ -1072,6 +1098,9 @@ sealed interface Screen : NavKey {
     data object HistoryConversations : Screen
 
     @Serializable
+    data object HistoryMergeConversations : Screen
+
+    @Serializable
     data object Favorite : Screen
 
     @Serializable
@@ -1079,6 +1108,12 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data class AssistantDetail(val id: String) : Screen
+
+    @Serializable
+    data class ArchivedAssistant(val id: String) : Screen
+
+    @Serializable
+    data class ArchivedConversation(val id: String) : Screen
 
     @Serializable
     data class AssistantBasic(val id: String) : Screen

@@ -8,6 +8,7 @@ import me.rerere.rikkahub.data.wake.WakeTrace
 import me.rerere.rikkahub.data.wake.WakeTraceGate
 import me.rerere.rikkahub.data.wake.WakeTraceMode
 import me.rerere.rikkahub.data.wake.WakeTraceStore
+import kotlin.uuid.Uuid
 
 /**
  * 哨兵的一次检查：看有没有该醒的规则。
@@ -30,13 +31,13 @@ object SentinelTicker {
         val masterEnabled: Boolean,
     )
 
-    suspend fun evaluate(context: Context): Evaluation = withContext(Dispatchers.IO) {
-        val state = SentinelStore.load(context)
+    suspend fun evaluate(context: Context, assistantId: Uuid): Evaluation = withContext(Dispatchers.IO) {
+        val state = SentinelStore.load(context, assistantId)
         if (!state.masterEnabled) {
             return@withContext Evaluation(emptyList(), emptyList(), false)
         }
 
-        val facts = SentinelEngine.facts(context)
+        val facts = SentinelEngine.facts(context, assistantId)
         val presenceMs = state.presenceWindowMinutes.coerceAtLeast(1) * 60_000L
         val sheIsHere = facts.lastUserMessageMs > 0L && facts.nowMs - facts.lastUserMessageMs < presenceMs
 
@@ -70,11 +71,12 @@ object SentinelTicker {
      */
     suspend fun tick(
         context: Context,
+        assistantId: Uuid,
         speak: (suspend (title: String, text: String) -> Boolean)? = null,
     ): Int = withContext(Dispatchers.IO) {
-        val result = evaluate(context)
+        val result = evaluate(context, assistantId)
         if (result.skips.isNotEmpty()) {
-            SentinelStore.recordSkips(context, result.skips.map { it.rule.name.ifBlank { "规则" } to it.reason })
+            SentinelStore.recordSkips(context, assistantId, result.skips.map { it.rule.name.ifBlank { "规则" } to it.reason })
         }
         val wakes = result.wakes
         if (wakes.isEmpty()) return@withContext 0
@@ -82,9 +84,9 @@ object SentinelTicker {
         // A4：多条合成一条，不连轰
         val merged = wakes.take(3)
         val title = if (merged.size == 1) {
-            merged.first().rule.name.ifBlank { "先生" }
+            merged.first().rule.name.ifBlank { "助手" }
         } else {
-            "先生"
+            "助手"
         }
         val text = if (merged.size == 1) {
             merged.first().text
@@ -96,7 +98,7 @@ object SentinelTicker {
         val trace = WakeTraceGate.check(context)
         if (trace.managed && trace.outcome == WakeTraceMode.SILENT) {
             val why = trace.reason.ifBlank { "按设置只记录，不打扰" }
-            SentinelStore.recordSkips(context, listOf("醒来" to why))
+            SentinelStore.recordSkips(context, assistantId, listOf("醒来" to why))
             WakeTraceStore.record(
                 context,
                 WakeTrace.silent(source = "规则", ruleName = title, reason = why, fact = text),
@@ -106,9 +108,9 @@ object SentinelTicker {
 
         // 全局克制规则：总闸、暂停、她正在聊天、同日重复内容（静默、上限、间隔交给 Wake-Trace 时不再重复判）
         // 被拦下时不标记 markFired，规则保持「该醒」状态，下次（15 分钟后）再试
-        val gate = ActiveRuleGate.check(context = context, text = text, ignoreRateLimits = trace.managed)
+        val gate = ActiveRuleGate.check(context = context, assistantId = assistantId, text = text, ignoreRateLimits = trace.managed)
         if (!gate.allowed) {
-            SentinelStore.recordSkips(context, listOf("主动消息规则" to gate.reason))
+            SentinelStore.recordSkips(context, assistantId, listOf("主动消息规则" to gate.reason))
             WakeTraceStore.record(
                 context,
                 WakeTrace.silent(source = "规则", ruleName = title, reason = gate.reason, fact = text),
@@ -118,7 +120,7 @@ object SentinelTicker {
 
         // 只留痕：规则算已经醒过（免得 15 分钟后又来一遍），但这一下不通知、不写对话
         if (trace.managed && trace.outcome == WakeTraceMode.TRACE) {
-            merged.forEach { wake -> SentinelStore.markFired(context, wake.rule, wake.text) }
+            merged.forEach { wake -> SentinelStore.markFired(context, assistantId, wake.rule, wake.text) }
             WakeTraceStore.record(
                 context,
                 WakeTrace.trace(source = "规则", ruleName = title, content = text, fact = text),
@@ -129,10 +131,10 @@ object SentinelTicker {
         // 先试着真的开口；它自己会发通知
         val spoken = speak?.let { runCatching { it(title, text) }.getOrDefault(false) } ?: false
         if (!spoken) {
-            HeartbeatNotifier.show(context = context, title = title, text = text)
+            HeartbeatNotifier.show(context = context, assistantId = assistantId, title = title, text = text)
         }
-        merged.forEach { wake -> SentinelStore.markFired(context, wake.rule, wake.text) }
-        ActiveRuleGate.markSent(context, gate)
+        merged.forEach { wake -> SentinelStore.markFired(context, assistantId, wake.rule, wake.text) }
+        ActiveRuleGate.markSent(context, assistantId, gate)
         if (trace.managed) {
             WakeTraceStore.markMessage(context)
             WakeTraceStore.record(
@@ -143,10 +145,11 @@ object SentinelTicker {
         merged.size
     }
 
-    fun setMaster(context: Context, enabled: Boolean) {
-        SentinelStore.update(context) { it.copy(masterEnabled = enabled) }
-        HeartbeatStore.setEnabled(context, enabled)
-        HeartbeatWorker.ensureScheduled(context)
+    fun setMaster(context: Context, assistantId: Uuid, enabled: Boolean) {
+        SentinelStore.update(context, assistantId) { it.copy(masterEnabled = enabled) }
+        HeartbeatStore.setEnabled(context, assistantId, enabled)
+        if (enabled) HeartbeatWorker.ensureScheduled(context, assistantId)
+        else HeartbeatWorker.cancel(context, assistantId)
     }
 
     fun defaultText(rule: SentinelRule): String = when (rule.type) {

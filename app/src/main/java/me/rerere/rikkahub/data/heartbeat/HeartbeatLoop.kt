@@ -15,6 +15,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -36,8 +37,8 @@ import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.uuid.Uuid
@@ -74,6 +75,8 @@ data class HeartbeatLoopState(
     val maxConsecutiveWakes: Int = HeartbeatLoopPlanner.DEFAULT_MAX_CONSECUTIVE_WAKES,
     /** 本轮连续醒来的计数，她说话会清零。 */
     val consecutiveWakes: Int = 0,
+    /** 绑定的目标会话（必须属于本助手；为空时由引擎按助手查找，绝不读全局 lastConversationId）。 */
+    val conversationId: String? = null,
     /** 最新的在前。 */
     val beats: List<HeartbeatLoopBeat> = emptyList(),
 )
@@ -88,16 +91,15 @@ object HeartbeatLoopStore {
         encodeDefaults = true
     }
 
-    @Volatile
-    private var cache: HeartbeatLoopState? = null
+    private val cache = ConcurrentHashMap<Uuid, HeartbeatLoopState>()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     @Synchronized
-    fun load(context: Context): HeartbeatLoopState {
-        cache?.let { return it }
-        val target = file(context)
+    fun load(context: Context, assistantId: Uuid): HeartbeatLoopState {
+        cache[assistantId]?.let { return it }
+        val target = file(context, assistantId)
         val parsed = if (!target.exists()) {
             HeartbeatLoopState()
         } else {
@@ -114,22 +116,26 @@ object HeartbeatLoopStore {
                 HeartbeatLoopState()
             }
         }
-        cache = parsed
+        cache[assistantId] = parsed
         return parsed
     }
 
-    fun isEnabled(context: Context): Boolean = load(context).enabled
+    fun isEnabled(context: Context, assistantId: Uuid): Boolean = load(context, assistantId).enabled
 
     /**
      * 留存钩子集中在这里：tick 成功/异常、手动醒、addBeat 及未来写入路径全部覆盖。
      * 先由 updateLocked 在 Loop 锁内写盘并更新 cache，释放 Loop 锁后再合并 Timeline，
      * 避免与 HeartbeatTimelineStore.snapshot 形成反向锁序；合并失败只记日志，不影响心跳返回。
      */
-    fun update(context: Context, transform: (HeartbeatLoopState) -> HeartbeatLoopState): HeartbeatLoopState =
+    fun update(
+        context: Context,
+        assistantId: Uuid,
+        transform: (HeartbeatLoopState) -> HeartbeatLoopState,
+    ): HeartbeatLoopState =
         HeartbeatStoreCoordinator.commitLoopThenMerge(
-            commitLoop = { updateLocked(context, transform) },
+            commitLoop = { updateLocked(context, assistantId, transform) },
             mergeTimeline = { next ->
-                HeartbeatTimelineStore.merge(context.applicationContext, next.beats, next.beats)
+                HeartbeatTimelineStore.merge(context.applicationContext, assistantId, next.beats, next.beats)
             },
             onMergeError = { error ->
                 runCatching { Log.w(TAG, "心跳时间线留存钩子失败", error) }
@@ -139,18 +145,25 @@ object HeartbeatLoopStore {
     @Synchronized
     private fun updateLocked(
         context: Context,
+        assistantId: Uuid,
         transform: (HeartbeatLoopState) -> HeartbeatLoopState,
     ): HeartbeatLoopState {
-        val next = transform(load(context))
-        writeTextAtomic(file(context), json.encodeToString(HeartbeatLoopState.serializer(), next))
-        cache = next
+        val next = transform(load(context, assistantId))
+        writeTextAtomic(file(context, assistantId), json.encodeToString(HeartbeatLoopState.serializer(), next))
+        cache[assistantId] = next
         return next
     }
 
     // 以下公开写入方法均委托 update，因此不在方法上持有 Loop 锁，
     // 保证跨 Store 的 Timeline.merge 始终发生在 Loop 锁释放之后。
-    fun setEnabled(context: Context, enabled: Boolean, now: Long = System.currentTimeMillis()): HeartbeatLoopState {
-        return update(context) { current ->
+    fun setEnabled(
+        context: Context,
+        assistantId: Uuid,
+        enabled: Boolean,
+        now: Long = System.currentTimeMillis(),
+        conversationId: Uuid? = null,
+    ): HeartbeatLoopState {
+        return update(context, assistantId) { current ->
             val interval = current.intervalMinutes.coerceIn(
                 HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
                 HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
@@ -160,12 +173,17 @@ object HeartbeatLoopStore {
                 intervalMinutes = interval,
                 nextAt = if (enabled) now + interval * 60_000L else 0L,
                 consecutiveWakes = if (enabled) 0 else current.consecutiveWakes,
+                conversationId = conversationId?.toString() ?: current.conversationId,
             )
         }
     }
 
+    fun bindConversation(context: Context, assistantId: Uuid, conversationId: Uuid): HeartbeatLoopState =
+        update(context, assistantId) { it.copy(conversationId = conversationId.toString()) }
+
     fun setIntervalMinutes(
         context: Context,
+        assistantId: Uuid,
         minutes: Int,
         now: Long = System.currentTimeMillis(),
     ): HeartbeatLoopState {
@@ -173,7 +191,7 @@ object HeartbeatLoopStore {
             HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
             HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
         )
-        return update(context) { current ->
+        return update(context, assistantId) { current ->
             current.copy(
                 intervalMinutes = clamped,
                 nextAt = if (current.enabled) now + clamped * 60_000L else current.nextAt,
@@ -181,14 +199,15 @@ object HeartbeatLoopStore {
         }
     }
 
-    fun addBeat(context: Context, beat: HeartbeatLoopBeat): HeartbeatLoopState {
-        return update(context) { current ->
+    fun addBeat(context: Context, assistantId: Uuid, beat: HeartbeatLoopBeat): HeartbeatLoopState {
+        return update(context, assistantId) { current ->
             current.copy(beats = (listOf(beat) + current.beats).take(MAX_BEATS))
         }
     }
 
     fun setSchedule(
         context: Context,
+        assistantId: Uuid,
         intervalMinutes: Int,
         maxConsecutiveWakes: Int,
         now: Long = System.currentTimeMillis(),
@@ -201,7 +220,7 @@ object HeartbeatLoopStore {
             HeartbeatLoopPlanner.MIN_CONSECUTIVE_WAKES,
             HeartbeatLoopPlanner.MAX_CONSECUTIVE_WAKES,
         )
-        return update(context) { current ->
+        return update(context, assistantId) { current ->
             current.copy(
                 intervalMinutes = interval,
                 maxConsecutiveWakes = maxWakes,
@@ -211,8 +230,8 @@ object HeartbeatLoopStore {
     }
 
     /** 她主动说话了：清掉连续心跳计数；如果之前因为连续上限停住，就从现在重新排下一次。 */
-    fun onUserMessage(context: Context, now: Long = System.currentTimeMillis()): HeartbeatLoopState {
-        return update(context) { current ->
+    fun onUserMessage(context: Context, assistantId: Uuid, now: Long = System.currentTimeMillis()): HeartbeatLoopState {
+        return update(context, assistantId) { current ->
             if (!current.enabled) return@update current.copy(consecutiveWakes = 0)
             val interval = current.intervalMinutes.coerceIn(
                 HeartbeatLoopPlanner.MIN_INTERVAL_MINUTES,
@@ -441,29 +460,33 @@ object HeartbeatLoopEngine : KoinComponent {
     private val settingsStore: SettingsStore by inject()
     private val providerManager: ProviderManager by inject()
     private val chatDelivery: ChatDelivery by inject()
-    private val mutex = Mutex()
+    private val conversationRepository: me.rerere.rikkahub.data.repository.ConversationRepository by inject()
+    private val mutexes = ConcurrentHashMap<Uuid, Mutex>()
 
     /**
-     * 醒来一次。manual=true 时跳过“还没到点 / 静默时段 / 她刚说过话”的等待规则。
+     * 醒来一次。assistantId 必须显式传入；manual=true 时跳过等待规则。
      * 任何失败都会记成一条 error 心跳，并按默认间隔安排下一次，不让循环卡死。
+     * 绝不读取全局 lastConversationId、当前选中助手或按名字找助手。
      */
-    suspend fun tick(context: Context, manual: Boolean = false): Boolean {
+    suspend fun tick(context: Context, assistantId: Uuid, manual: Boolean = false): Boolean {
         val app = context.applicationContext
+        val mutex = mutexes.getOrPut(assistantId) { Mutex() }
         return mutex.withLock {
             val now = System.currentTimeMillis()
-            val before = HeartbeatLoopStore.load(app)
+            if (settingsStore.settingsFlow.value.isAssistantArchived(assistantId)) return@withLock false
+            val before = HeartbeatLoopStore.load(app, assistantId)
             if (!before.enabled) return@withLock false
             if (!manual) {
                 if (before.nextAt > now) return@withLock false
                 if (before.consecutiveWakes >= before.maxConsecutiveWakes) return@withLock false
                 val quietEnd = HeartbeatLoopPlanner.quietEndAt(now, before.quietStart, before.quietEnd)
                 if (quietEnd != null) {
-                    HeartbeatLoopStore.update(app) { it.copy(nextAt = quietEnd) }
+                    HeartbeatLoopStore.update(app, assistantId) { it.copy(nextAt = quietEnd) }
                     return@withLock false
                 }
-                val lastUser = HeartbeatStore.lastUserMessageAt(app)
+                val lastUser = HeartbeatStore.lastUserMessageAt(app, assistantId)
                 if (lastUser > 0L && now - lastUser in 0 until HeartbeatLoopPlanner.ACTIVE_CHAT_GRACE_MINUTES * 60_000L) {
-                    HeartbeatLoopStore.update(app) {
+                    HeartbeatLoopStore.update(app, assistantId) {
                         it.copy(nextAt = now + HeartbeatLoopPlanner.ACTIVE_CHAT_GRACE_MINUTES * 60_000L)
                     }
                     return@withLock false
@@ -474,20 +497,19 @@ object HeartbeatLoopEngine : KoinComponent {
                 HeartbeatLoopPlanner.MAX_INTERVAL_MINUTES,
             )
             try {
-                val rawConversationId = app.getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
-                    .getString("lastConversationId", null)
-                val conversationId = rawConversationId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-                    ?: error("还没有找到可以说话的对话")
-                val conversation = chatDelivery.getConversation(conversationId)
-                    ?: error("最近那段对话已经不在了")
                 val settings = settingsStore.settingsFlow.value
-                val assistant = settings.assistants.firstOrNull { it.name == "先生" }
-                    ?: settings.getCurrentAssistant()
+                val assistant = settings.getAssistantById(assistantId)
+                    ?: error("目标助手不存在，不借用其他助手")
+                val conversationId = resolveConversationId(app, assistantId, before.conversationId)
+                val conversation = chatDelivery.getConversation(conversationId)
+                    ?: error("属于该助手的目标对话已经不在了")
+                if (conversation.assistantId != assistantId) {
+                    error("目标对话不属于该助手，拒绝投递")
+                }
                 val model = settings.findModelById(assistant.chatModelId, settings.chatModelId)
-                    ?: runCatching { settings.getCurrentChatModel() }.getOrNull()
-                    ?: error("还没有可用的聊天模型")
+                    ?: error("该助手还没有可用的聊天模型")
                 val transcript = buildTranscript(conversation.currentMessages)
-                val selfRead = HeartbeatSelfReadStore.load(app)
+                val selfRead = HeartbeatSelfReadStore.load(app, assistantId)
                 val selfSummary = HeartbeatSelfReadPlanner.heartbeatSelfSummary(selfRead)
                 val recentBeats = before.beats.take(8).joinToString("\n") { beat ->
                     val time = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
@@ -501,7 +523,7 @@ object HeartbeatLoopEngine : KoinComponent {
                     val detail = beat.note.ifBlank { beat.message }.replace('\n', ' ').take(120)
                     "- $time $what：$detail"
                 }
-                val silence = HeartbeatStore.lastUserMessageAt(app).let { last ->
+                val silence = HeartbeatStore.lastUserMessageAt(app, assistantId).let { last ->
                     if (last <= 0L) -1L else ((now - last) / 60_000L).coerceAtLeast(0L)
                 }
                 val raw = generate(
@@ -539,7 +561,7 @@ object HeartbeatLoopEngine : KoinComponent {
                 // 用户设置的间隔只是默认值；先生自定的睡眠时长可以更短也可以更长（全局 5–720 分钟）。
                 val waitMinutes = HeartbeatLoopPlanner.clampMinutes(decision.nextMinutes)
                 val nextAt = if (reachedLimit) 0L else now + waitMinutes * 60_000L
-                HeartbeatLoopStore.update(app) { current ->
+                HeartbeatLoopStore.update(app, assistantId) { current ->
                     current.copy(
                         nextAt = nextAt,
                         consecutiveWakes = nextStreak,
@@ -566,7 +588,7 @@ object HeartbeatLoopEngine : KoinComponent {
                 else now + defaultMinutes * 60_000L
                 val message = e.message?.take(300) ?: e.javaClass.simpleName
                 Log.w("HeartbeatLoopEngine", "心跳醒来失败", e)
-                HeartbeatLoopStore.update(app) { current ->
+                HeartbeatLoopStore.update(app, assistantId) { current ->
                     current.copy(
                         nextAt = nextAt,
                         beats = (listOf(
@@ -583,6 +605,30 @@ object HeartbeatLoopEngine : KoinComponent {
                 false
             }
         }
+    }
+
+    /**
+     * 只从该助手自己的绑定/会话列表中解析目标会话：
+     * 1) 优先使用心跳状态里显式绑定的 conversationId（必须属于 assistantId）；
+     * 2) 否则从 ConversationRepository 查该助手最近一段对话并绑定下来；
+     * 3) 找不到直接报错，绝不回退到全局 lastConversationId 或另一个助手。
+     */
+    private suspend fun resolveConversationId(
+        context: Context,
+        assistantId: Uuid,
+        boundId: String?,
+    ): Uuid {
+        val parsed = boundId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        if (parsed != null) {
+            val conv = chatDelivery.getConversation(parsed)
+            if (conv != null && conv.assistantId == assistantId) return parsed
+            error("绑定的对话不属于该助手或已删除，请重新为这个助手选择对话")
+        }
+        val own = conversationRepository.getConversationsOfAssistant(assistantId).first()
+            .maxByOrNull { it.updatedAt }
+            ?: error("该助手还没有对话，不能开启心跳")
+        HeartbeatLoopStore.bindConversation(context, assistantId, own.id)
+        return own.id
     }
 
     private fun buildTranscript(messages: List<UIMessage>): String {
@@ -642,51 +688,71 @@ class HeartbeatLoopWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext
-        if (!HeartbeatLoopStore.isEnabled(app)) return Result.success()
+        val assistantId = inputData.getString(KEY_ASSISTANT_ID)
+            ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+            ?: return Result.success() // 没有明确助手参数时不猜、不借用
+        val archived = runCatching {
+            org.koin.core.context.GlobalContext.get()
+                .get<SettingsStore>()
+                .settingsFlow.value.isAssistantArchived(assistantId)
+        }.getOrDefault(false)
+        if (archived) return Result.success()
+        if (!HeartbeatLoopStore.isEnabled(app, assistantId)) return Result.success()
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         return try {
-            HeartbeatLoopEngine.tick(app, manual = manual)
+            HeartbeatLoopEngine.tick(app, assistantId = assistantId, manual = manual)
             Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("HeartbeatLoopWorker", "心跳任务失败", e)
+            Log.w("HeartbeatLoopWorker", "心跳任务失败 assistant=$assistantId", e)
             Result.success()
         }
     }
 
     companion object {
-        private const val WORK_WATCH = "heartbeat_loop_watch"
-        private const val WORK_MANUAL = "heartbeat_loop_manual"
+        private const val WORK_WATCH_PREFIX = "heartbeat_loop_watch_"
+        private const val WORK_MANUAL_PREFIX = "heartbeat_loop_manual_"
         private const val KEY_MANUAL = "manual"
+        private const val KEY_ASSISTANT_ID = "assistant_id"
 
-        fun ensureScheduled(context: Context) {
-            if (!HeartbeatLoopStore.isEnabled(context)) return
+        /** 每个助手唯一 Work 名称；停用/取消 A 不会取消 B。 */
+        private fun watchName(assistantId: Uuid) = WORK_WATCH_PREFIX + assistantId
+        private fun manualName(assistantId: Uuid) = WORK_MANUAL_PREFIX + assistantId
+
+        fun ensureScheduled(context: Context, assistantId: Uuid) {
+            if (!HeartbeatLoopStore.isEnabled(context, assistantId)) return
             val request = PeriodicWorkRequestBuilder<HeartbeatLoopWorker>(
                 15, TimeUnit.MINUTES,
-            ).build()
+            ).setInputData(workDataOf(KEY_ASSISTANT_ID to assistantId.toString()))
+                .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-                WORK_WATCH,
+                watchName(assistantId),
                 ExistingPeriodicWorkPolicy.KEEP,
                 request,
             )
         }
 
-        fun runNow(context: Context) {
+        fun runNow(context: Context, assistantId: Uuid) {
             val request = OneTimeWorkRequestBuilder<HeartbeatLoopWorker>()
-                .setInputData(workDataOf(KEY_MANUAL to true))
+                .setInputData(
+                    workDataOf(
+                        KEY_MANUAL to true,
+                        KEY_ASSISTANT_ID to assistantId.toString(),
+                    )
+                )
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                WORK_MANUAL,
+                manualName(assistantId),
                 ExistingWorkPolicy.REPLACE,
                 request,
             )
         }
 
-        fun cancel(context: Context) {
+        fun cancel(context: Context, assistantId: Uuid) {
             WorkManager.getInstance(context.applicationContext).apply {
-                cancelUniqueWork(WORK_WATCH)
-                cancelUniqueWork(WORK_MANUAL)
+                cancelUniqueWork(watchName(assistantId))
+                cancelUniqueWork(manualName(assistantId))
             }
         }
     }

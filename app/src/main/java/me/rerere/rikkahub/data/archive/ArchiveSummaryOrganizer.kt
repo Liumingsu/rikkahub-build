@@ -21,7 +21,6 @@ import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -60,12 +59,12 @@ object ArchiveSummaryOrganizer : KoinComponent {
     private var job: Job? = null
 
     @Synchronized
-    fun start(context: Context) {
+    fun start(context: Context, assistantId: Uuid) {
         if (job?.isActive == true) return
         val appContext = context.applicationContext
         _state.value = ArchiveOrganizerState(running = true, message = "正在翻开往昔…")
         job = scope.launch {
-            runOrganizer(appContext)
+            runOrganizer(appContext, assistantId)
         }
     }
 
@@ -74,10 +73,10 @@ object ArchiveSummaryOrganizer : KoinComponent {
         job?.cancel()
     }
 
-    private suspend fun runOrganizer(context: Context) {
+    private suspend fun runOrganizer(context: Context, assistantId: Uuid) {
         var currentTitle = ""
         try {
-            val archive = ArchiveStore.load(context)
+            val archive = ArchiveStore.load(context, assistantId)
             val sessionsById = archive.sessions.associateBy { it.id }
             val ordered = archive.entries
                 .filter {
@@ -114,7 +113,7 @@ object ArchiveSummaryOrganizer : KoinComponent {
                 val (sessionId, entries) = pair
                 val title = resolveTitle(sessionsById[sessionId], entries)
                 currentTitle = title
-                var summaries = ArchiveSummaryStore.load(context).summaries.filter {
+                var summaries = ArchiveSummaryStore.load(context, assistantId).summaries.filter {
                     it.sessionId == sessionId && it.source == ArchiveSummary.SOURCE_ARCHIVE
                 }
                 val attemptedIds = HashSet<String>()
@@ -122,7 +121,7 @@ object ArchiveSummaryOrganizer : KoinComponent {
 
                 while (batch != null) {
                     currentCoroutineContext().ensureActive()
-                    val activeModel = model ?: pickModel()?.also {
+                    val activeModel = model ?: pickModel(assistantId)?.also {
                         model = it
                         modelName = it.displayName.ifBlank { it.modelId }
                     } ?: throw IllegalStateException("还没有可用的聊天模型，先到「设置 → 模型」里配好。")
@@ -161,7 +160,7 @@ object ArchiveSummaryOrganizer : KoinComponent {
                         createdAt = System.currentTimeMillis(),
                         modelName = modelName,
                     )
-                    val appended = ArchiveSummaryStore.append(context, listOf(record))
+                    val appended = ArchiveSummaryStore.append(context, assistantId, listOf(record))
                     if (appended.isNotEmpty()) {
                         roundsCreated += 1
                         roundsDone += 1
@@ -225,10 +224,9 @@ object ArchiveSummaryOrganizer : KoinComponent {
         return firstUser.ifBlank { "未命名往昔" }
     }
 
-    private fun pickModel(): Model? {
+    private fun pickModel(assistantId: Uuid): Model? {
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.assistants.firstOrNull { it.name == "先生" }
-            ?: settings.getCurrentAssistant()
+        val assistant = settings.getAssistantById(assistantId) ?: return null
         return settings.findModelById(assistant.chatModelId, settings.chatModelId)
             ?: runCatching { settings.getCurrentChatModel() }.getOrNull()
             ?: settings.providers.firstNotNullOfOrNull { provider -> provider.models.firstOrNull() }

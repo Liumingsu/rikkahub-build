@@ -70,6 +70,7 @@ import me.rerere.rikkahub.data.homestead.KitchenBook
 import me.rerere.rikkahub.data.homestead.KitchenHit
 import me.rerere.rikkahub.data.homestead.KitchenRecipe
 import me.rerere.rikkahub.data.homestead.KitchenStore
+import kotlin.uuid.Uuid
 
 // 颜色借鉴 munch-kitchenette 的暖纸 + 墨棕 + 番茄红配色（只借配色思路，数值按可读性微调）。
 private val KitchenInk = Color(0xFF4A3A2F)
@@ -93,15 +94,15 @@ private val KitchenVeil = Color(0x9EFBF6EF)
  * 食谱在 assets 里，全程不需要网络。
  */
 @Composable
-fun KitchenView(onClose: () -> Unit) {
+fun KitchenView(assistantId: Uuid, onClose: () -> Unit) {
     val context = LocalContext.current
 
     // 冰箱清单：进来读一次，之后每次改都由 KitchenStore 返回新列表
-    var pantry by remember { mutableStateOf(KitchenStore.items(context)) }
+    var pantry by remember { mutableStateOf(KitchenStore.items(context, assistantId)) }
 
     // 食谱库在 assets 里，约 300 KB，放到 IO 线程读；读不到就是空书，页面走空态
-    val book by produceState<KitchenBook>(initialValue = KitchenBook(), key1 = context) {
-        value = withContext(Dispatchers.IO) { KitchenStore.book(context) }
+    val book by produceState<KitchenBook>(initialValue = KitchenBook(), key1 = context, key2 = assistantId) {
+        value = withContext(Dispatchers.IO) { KitchenStore.book(context, assistantId) }
     }
 
     var bookOpen by remember { mutableStateOf(false) }
@@ -229,7 +230,7 @@ private fun KitchenHome(
                             fontSize = 12.sp,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onPantryChange(KitchenStore.clear(context)) }
+                                .clickable { onPantryChange(KitchenStore.clear(context, assistantId)) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
@@ -251,7 +252,7 @@ private fun KitchenHome(
                         pantry.forEach { item ->
                             PantryChip(
                                 name = item,
-                                onRemove = { onPantryChange(KitchenStore.remove(context, item)) },
+                                onRemove = { onPantryChange(KitchenStore.remove(context, assistantId, item)) },
                             )
                         }
                     }
@@ -436,7 +437,7 @@ private fun KitchenHome(
                 onTextChange = { addText = it },
                 onDismiss = { addOpen = false },
                 onConfirm = {
-                    onPantryChange(KitchenStore.add(context, addText))
+                    onPantryChange(KitchenStore.add(context, assistantId, addText))
                     addText = ""
                     addOpen = false
                 },

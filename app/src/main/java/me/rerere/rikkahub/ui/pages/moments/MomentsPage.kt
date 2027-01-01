@@ -67,6 +67,9 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.toast.ToastType
 import org.koin.androidx.compose.koinViewModel
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 private fun formatMomentTime(createdAt: Long): String {
     val zone = ZoneId.systemDefault()
@@ -136,7 +139,12 @@ fun MomentsPage() {
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val vm: MomentsVM = koinViewModel()
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val ui by vm.ui.collectAsStateWithLifecycle()
+
+    LaunchedEffect(assistantId) { vm.setAssistantId(assistantId) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     LaunchedEffect(vm) {
@@ -165,6 +173,12 @@ fun MomentsPage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+                label = "正在查看朋友圈",
+            )
             LargeFlexibleTopAppBar(
                 title = { Text("朋友圈") },
                 navigationIcon = { BackButton() },

@@ -269,6 +269,8 @@ class BackupManager(
                 "screen",
                 "collection", "story", "books", "readui", "gallery_imported", "lorebook",
                 "persona", "go", "asr_voice_tuning", "plugins",
+                // ELO-002：继承者决策与按助手 UUID 隔离的数据目录必须一起进出备份。
+                "assistant_ownership", "assistants",
             )
 
         /** 一次备份带走的全部目录：四类附件 + 存档。 */

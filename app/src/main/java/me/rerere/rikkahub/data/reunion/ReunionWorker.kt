@@ -26,7 +26,6 @@ import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.tools.deferred.estimateTextTokens
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.embedding.ArchiveEmbeddingRuntime
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.contextCheckpointMessage
@@ -477,8 +476,12 @@ object ReunionWorker : KoinComponent {
             // 2) 滚动压缩：与安卓聊天用同一个 ChatRequestFactory，得到真实 usage 后校准下一批。
             val settings = settingsStore.settingsFlow.value
             val assistant = settings.assistants.firstOrNull { it.id.toString() == archive.assistantId }
-                ?: settings.assistants.firstOrNull { it.name == "先生" }
-                ?: settings.getCurrentAssistant()
+                ?: run {
+                    val msg = "这份重逢档案绑定的助手已不存在，不能借用其他助手继续整理。"
+                    ReunionStore.updateStatus(context, archiveId, ReunionStore.STAGE_ERROR, 0, archive.messageCount, msg)
+                    publish(archiveId, ReunionWorkerState(archiveId = archiveId, isError = true, message = msg))
+                    return
+                }
             // 临时会话只用于组装请求。放 21 条占位消息，避开「新窗开头几轮」的往昔原文交接；
             // 使用新随机会话 id，不把整理请求绑定到某一份重逢档案的 reunion_search。
             val dummyNodes = List(21) { UIMessage.user("（整理重逢档案）").toMessageNode() }

@@ -9,6 +9,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
+import org.koin.core.context.GlobalContext
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,7 +29,12 @@ class MemorySyncWorker(
     override suspend fun doWork(): Result {
         if (!MemoryCloudClient.isConfigured()) return Result.success()
         return try {
-            MemoryLocalStore.sync(applicationContext)
+            val settings = GlobalContext.get().get<SettingsStore>().settingsFlow.value
+            val scopes = settings.assistants.map { CloudMemoryIdentity.memoryCharacterFor(it) }.distinct()
+            // 按每个助手的独立 scope 同步独立镜像；不再拉全库、也不使用全局当前助手兜底。
+            for (scope in scopes) {
+                MemoryLocalStore.sync(applicationContext, scope)
+            }
             Result.success()
         } catch (e: CancellationException) {
             throw e

@@ -53,6 +53,9 @@ import me.rerere.rikkahub.ui.pages.garden.GlassStroke
 import me.rerere.rikkahub.ui.pages.garden.MoonPurple
 import me.rerere.rikkahub.ui.pages.garden.MoonPurpleDeep
 import me.rerere.rikkahub.ui.pages.garden.MoonPurpleSoft
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 /**
  * 月度回忆：只读汇总这个月的往昔、后花园、花圃、时间锁信件和藏书阁批注。
@@ -62,7 +65,10 @@ import me.rerere.rikkahub.ui.pages.garden.MoonPurpleSoft
 @Composable
 fun MonthlyRecapPage() {
     val context = LocalContext.current
-    val source = remember { loadMonthlyRecapSource(context) }
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
+    val source = remember(assistantId) { loadMonthlyRecapSource(context, assistantId) }
     val thisMonth = remember { YearMonth.now() }
     var month by remember { mutableStateOf(thisMonth) }
     val recap = remember(source, month) { buildMonthlyRecap(source, month) }
@@ -73,6 +79,12 @@ fun MonthlyRecapPage() {
             .background(Brush.verticalGradient(listOf(GardenBgTop, GardenBgBottom)))
             .statusBarsPadding(),
     ) {
+        AssistantScopeBar(
+            settings = settings,
+            selectedAssistantId = assistantId,
+            onSelectAssistant = { scopeState.value = it },
+            label = "正在查看月度回忆",
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),

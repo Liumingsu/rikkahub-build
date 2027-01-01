@@ -73,6 +73,9 @@ import me.rerere.rikkahub.data.todo.TodoStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 private fun formatDue(at: Long): String {
     val dt = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
@@ -101,8 +104,12 @@ fun TodoPage() {
     val clockArt = remember { sceneArt(context, "todo_clock") }
     val bellArt = remember { sceneArt(context, "bell") }
 
-    remember { TodoStore.load(context); ReminderScheduler.ensureScheduled(context); true }
-    val items by TodoStore.items.collectAsState()
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
+    LaunchedEffect(assistantId) { TodoStore.load(context, assistantId) }
+    remember { ReminderScheduler.ensureScheduled(context); true }
+    val items by TodoStore.items(assistantId).collectAsState()
 
     var tab by remember { mutableStateOf(0) }   // 0 待办, 1 提醒
     var adding by remember { mutableStateOf(false) }
@@ -135,6 +142,7 @@ fun TodoPage() {
         Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
             LargeFlexibleTopAppBar(
                 title = { Text("待办") },
                 navigationIcon = { BackButton() },
@@ -198,11 +206,11 @@ fun TodoPage() {
                     items(shown.size) { i ->
                         TodoRow(
                             item = shown[i],
-                            onToggle = { TodoStore.toggleDone(context, shown[i].id) },
+                            onToggle = { TodoStore.toggleDone(context, assistantId, shown[i].id) },
                             onMute = {
-                                TodoStore.setMuted(context, shown[i].id, !shown[i].muted)
+                                TodoStore.setMuted(context, assistantId, shown[i].id, !shown[i].muted)
                             },
-                            onDelete = { TodoStore.remove(context, shown[i].id) },
+                            onDelete = { TodoStore.remove(context, assistantId, shown[i].id) },
                             paper = paperArt,
                             checkboxOff = checkboxOffArt,
                             checkboxOn = checkboxOnArt,
@@ -269,7 +277,7 @@ fun TodoPage() {
                     onClick = {
                         val t = draft.trim()
                         if (t.isNotEmpty()) {
-                            TodoStore.add(context, title = t, dueAt = draftAt, createdBy = "her")
+                            TodoStore.add(context, assistantId, title = t, dueAt = draftAt, createdBy = "her")
                         }
                         adding = false
                     },

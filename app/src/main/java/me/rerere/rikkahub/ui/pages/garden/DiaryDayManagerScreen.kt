@@ -43,6 +43,10 @@ import java.util.Locale
 import me.rerere.rikkahub.data.garden.GardenEntry
 import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeLabel
 
 /**
  * 「管理这一天」：单日日记的集中管理页。
@@ -54,6 +58,7 @@ import me.rerere.rikkahub.data.garden.GardenStore
  */
 @Composable
 internal fun DiaryDayManagerScreen(
+    assistantId: Uuid,
     date: LocalDate,
     onBack: () -> Unit,
     onEdit: (GardenEntry) -> Unit,
@@ -65,13 +70,14 @@ internal fun DiaryDayManagerScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<GardenEntry?>(null) }
 
+    val settings = LocalSettings.current
     val entries = remember(version, date) {
-        GardenStore.ofKind(context, GardenKind.DIARY)
+        GardenStore.ofKind(context, assistantId, GardenKind.DIARY)
             .filter { it.dayKey() == date.toString() }
             .sortedWith(compareByDescending<GardenEntry> { it.createdAt }.thenByDescending { it.id })
     }
     val trash = remember(version, date) {
-        GardenStore.restorableTrash(context.applicationContext, date.toString())
+        GardenStore.restorableTrash(context.applicationContext, assistantId, date.toString())
     }
     val isToday = date == LocalDate.now()
 
@@ -79,7 +85,7 @@ internal fun DiaryDayManagerScreen(
         if (entry.isLocked()) "时间锁日记" else entry.title.trim().ifBlank { "未命名日记" }
 
     fun toggleRecall(entry: GardenEntry, checked: Boolean) {
-        val ok = GardenStore.setRecallExcluded(context, entry.id, checked)
+        val ok = GardenStore.setRecallExcluded(context, assistantId, entry.id, checked)
         version += 1
         notice = if (!ok) {
             "没找到这篇日记，可能已经被移走了。"
@@ -91,14 +97,14 @@ internal fun DiaryDayManagerScreen(
     }
 
     fun moveToTrash(entry: GardenEntry) {
-        GardenStore.remove(context, entry.id)
+        GardenStore.remove(context, assistantId, entry.id)
         pendingDelete = null
         version += 1
         notice = "已把《${titleOf(entry)}》移走；今天内可以在下面的「今天移走的」里恢复。"
     }
 
     fun restore(entry: GardenEntry) {
-        val ok = GardenStore.restore(context, entry.id)
+        val ok = GardenStore.restore(context, assistantId, entry.id)
         version += 1
         notice = if (ok) {
             "已恢复《${titleOf(entry)}》。"
@@ -116,6 +122,7 @@ internal fun DiaryDayManagerScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            AssistantScopeLabel(assistantId = assistantId, label = "正在查看")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

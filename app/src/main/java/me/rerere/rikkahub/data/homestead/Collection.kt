@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.data.homestead
 
 import android.content.Context
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import android.util.Log
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -56,8 +58,8 @@ object CollectionStore {
         encodeDefaults = true
     }
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "$DIR/$FILE").apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "$DIR/$FILE").apply { parentFile?.mkdirs() }
 
     /** 解码失败时把坏档另存为 <名字>.bad-<时间戳>，只留最近 [MAX_BAD_BACKUPS] 份。 */
     private fun quarantineBadFile(file: File) {
@@ -107,8 +109,8 @@ object CollectionStore {
 
     /** 读盘取「已记录的阶位」，坏档回退到空表；不抛异常。 */
     @Synchronized
-    private fun loadRaw(context: Context): Map<String, Int> {
-        val f = file(context)
+    private fun loadRaw(context: Context, assistantId: Uuid): Map<String, Int> {
+        val f = file(context, assistantId)
         if (!f.exists()) return emptyMap()
         return runCatching { json.decodeFromString<CollectionState>(f.readText()) }
             .onFailure { error ->
@@ -121,8 +123,8 @@ object CollectionStore {
     }
 
     @Synchronized
-    private fun saveRaw(context: Context, stages: Map<String, Int>) {
-        writeTextAtomic(file(context), json.encodeToString(CollectionState(stages = stages)))
+    private fun saveRaw(context: Context, assistantId: Uuid, stages: Map<String, Int>) {
+        writeTextAtomic(file(context, assistantId), json.encodeToString(CollectionState(stages = stages)))
     }
 
     /**
@@ -130,10 +132,10 @@ object CollectionStore {
      * 家园没解锁的花一律显示「未遇」，不认旧存档里可能残留的阶位。
      */
     @Synchronized
-    fun effectiveStages(context: Context, unlocked: Collection<String>): Map<String, CollectionStage> {
+    fun effectiveStages(context: Context, assistantId: Uuid, unlocked: Collection<String>): Map<String, CollectionStage> {
         val seen = unlocked.filter { it.isNotBlank() }.toSet()
         if (seen.isEmpty()) return emptyMap()
-        val stored = loadRaw(context)
+        val stored = loadRaw(context, assistantId)
         return seen.associateWith { id ->
             CollectionStage.ofLevel(maxOf(CollectionStage.FIRST_SIGHT.level, stored[id] ?: 0))
         }
@@ -141,30 +143,30 @@ object CollectionStore {
 
     /** 单朵花的五态；unlocked 为 false 时固定「未遇」。 */
     @Synchronized
-    fun stageOf(context: Context, id: String, unlocked: Boolean): CollectionStage {
+    fun stageOf(context: Context, assistantId: Uuid, id: String, unlocked: Boolean): CollectionStage {
         if (!unlocked || id.isBlank()) return CollectionStage.UNMET
-        val stored = loadRaw(context)[id] ?: 0
+        val stored = loadRaw(context, assistantId)[id] ?: 0
         return CollectionStage.ofLevel(maxOf(CollectionStage.FIRST_SIGHT.level, stored))
     }
 
     /** 只升不降；没有变化就不写盘。返回是否真的推进了。 */
     @Synchronized
-    fun advance(context: Context, id: String, stage: CollectionStage): Boolean {
+    fun advance(context: Context, assistantId: Uuid, id: String, stage: CollectionStage): Boolean {
         if (id.isBlank() || stage.level <= 0) return false
-        val current = loadRaw(context)
+        val current = loadRaw(context, assistantId)
         val old = current[id] ?: 0
         if (stage.level <= old) return false
-        saveRaw(context, current + (id to stage.level))
+        saveRaw(context, assistantId, current + (id to stage.level))
         return true
     }
 
     /** 同一次动作把一批花推进到同一阶；只升不降，无变化不写盘。 */
     @Synchronized
-    fun advanceAll(context: Context, ids: Collection<String>, stage: CollectionStage): Boolean {
+    fun advanceAll(context: Context, assistantId: Uuid, ids: Collection<String>, stage: CollectionStage): Boolean {
         if (stage.level <= 0) return false
         val wanted = ids.filter { it.isNotBlank() }.distinct()
         if (wanted.isEmpty()) return false
-        val current = loadRaw(context)
+        val current = loadRaw(context, assistantId)
         val next = current.toMutableMap()
         var changed = false
         wanted.forEach { id ->
@@ -174,7 +176,7 @@ object CollectionStore {
                 changed = true
             }
         }
-        if (changed) saveRaw(context, next)
+        if (changed) saveRaw(context, assistantId, next)
         return changed
     }
 }

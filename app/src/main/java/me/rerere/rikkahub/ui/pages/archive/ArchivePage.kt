@@ -67,6 +67,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 /**
  * 往昔：旧的对话都在这。
@@ -79,7 +82,12 @@ fun ArchivePage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { ArchiveVM(context.applicationContext, scope) }
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    LaunchedEffect(assistantId) { vm.setAssistantId(assistantId) }
 
     // 文件选择器只负责拿 URI；读取、导入、报错都交给 ArchiveVM
     val vectorLauncher = rememberLauncherForActivityResult(
@@ -105,6 +113,12 @@ fun ArchivePage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+                label = "正在查看往昔",
+            )
             LargeFlexibleTopAppBar(
                 title = { Text("往昔") },
                 navigationIcon = { BackButton() },

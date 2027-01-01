@@ -1,26 +1,26 @@
 package me.rerere.rikkahub.data.heartbeat
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.uuid.Uuid
 
 /**
- * 规则存在一个 JSON 文件里，读写都很直白。
+ * 哨兵规则与唤醒留痕（按助手 UUID 独立 JSON 与口令）。
  */
 object SentinelStore {
-    private const val FILE_NAME = "rules.json"
+    private const val FILE_NAME = "heartbeat/rules.json"
     private const val MAX_RECORDS = 50
 
-    private fun file(context: Context) =
-        File(context.applicationContext.filesDir, "heartbeat/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE_NAME)
 
     @Synchronized
-    fun load(context: Context): SentinelState {
-        val f = file(context)
+    fun load(context: Context, assistantId: Uuid): SentinelState {
+        val f = file(context, assistantId)
         if (!f.exists()) return SentinelState()
         return runCatching {
             sentinelJson.decodeFromString<SentinelState>(f.readText())
@@ -28,49 +28,48 @@ object SentinelStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: SentinelState) {
+    fun save(context: Context, assistantId: Uuid, state: SentinelState) {
         runCatching {
-            file(context).writeText(sentinelJson.encodeToString(state))
+            file(context, assistantId).writeText(sentinelJson.encodeToString(state))
         }
     }
 
     @Synchronized
-    fun update(context: Context, transform: (SentinelState) -> SentinelState) {
-        save(context, transform(load(context)))
+    fun update(context: Context, assistantId: Uuid, transform: (SentinelState) -> SentinelState) {
+        save(context, assistantId, transform(load(context, assistantId)))
     }
 
-    fun addRule(context: Context, rule: SentinelRule) {
-        update(context) { it.copy(rules = it.rules + rule) }
+    fun addRule(context: Context, assistantId: Uuid, rule: SentinelRule) {
+        update(context, assistantId) { it.copy(rules = it.rules + rule) }
     }
 
-    fun removeRule(context: Context, id: String) {
-        update(context) { s -> s.copy(rules = s.rules.filterNot { it.id == id || it.name == id }) }
+    fun removeRule(context: Context, assistantId: Uuid, id: String) {
+        update(context, assistantId) { s -> s.copy(rules = s.rules.filterNot { it.id == id || it.name == id }) }
     }
 
-    fun setEnabled(context: Context, id: String, enabled: Boolean) {
-        update(context) { s ->
+    fun setEnabled(context: Context, assistantId: Uuid, id: String, enabled: Boolean) {
+        update(context, assistantId) { s ->
             s.copy(rules = s.rules.map { if (it.id == id || it.name == id) it.copy(enabled = enabled) else it })
         }
     }
 
-    fun findRule(context: Context, key: String): SentinelRule? =
-        load(context).rules.firstOrNull { it.id == key || it.name == key }
+    fun findRule(context: Context, assistantId: Uuid, key: String): SentinelRule? =
+        load(context, assistantId).rules.firstOrNull { it.id == key || it.name == key }
 
-    fun replaceRule(context: Context, rule: SentinelRule) {
-        update(context) { s ->
+    fun replaceRule(context: Context, assistantId: Uuid, rule: SentinelRule) {
+        update(context, assistantId) { s ->
             s.copy(rules = s.rules.map { if (it.id == rule.id) rule else it })
         }
     }
 
-    fun markFired(context: Context, rule: SentinelRule, text: String) {
+    fun markFired(context: Context, assistantId: Uuid, rule: SentinelRule, text: String) {
         val now = System.currentTimeMillis()
         val day = dayKey(now)
-        update(context) { s ->
+        update(context, assistantId) { s ->
             val rules = s.rules.map { r ->
                 if (r.id == rule.id) {
                     val counts = r.firedByDay.toMutableMap()
                     counts[day] = (counts[day] ?: 0) + 1
-                    // 一次性的规则响过就自动关掉，不在列表里占着
                     r.copy(
                         lastFiredAtMs = now,
                         firedByDay = counts,
@@ -84,10 +83,10 @@ object SentinelStore {
         }
     }
 
-    fun recordSkips(context: Context, entries: List<Pair<String, String>>) {
+    fun recordSkips(context: Context, assistantId: Uuid, entries: List<Pair<String, String>>) {
         if (entries.isEmpty()) return
         val now = System.currentTimeMillis()
-        update(context) { s ->
+        update(context, assistantId) { s ->
             val records = entries.fold(s.recentSkips) { acc, (name, reason) ->
                 (acc + SkipRecord(atMs = now, ruleName = name, reason = reason)).takeLast(30)
             }
@@ -95,16 +94,16 @@ object SentinelStore {
         }
     }
 
-    fun recordWake(context: Context, ruleName: String, text: String) {
+    fun recordWake(context: Context, assistantId: Uuid, ruleName: String, text: String) {
         val now = System.currentTimeMillis()
-        update(context) { s ->
+        update(context, assistantId) { s ->
             s.copy(recentWakes = (s.recentWakes + WakeRecord(atMs = now, ruleName = ruleName, text = text)).takeLast(MAX_RECORDS))
         }
     }
 
-    /** 外部事件的口令，第一次取时自动生成。 */
-    fun ingressToken(context: Context): String {
-        val prefs = context.applicationContext.getSharedPreferences("heartbeat_prefs", Context.MODE_PRIVATE)
+    /** 外部事件的口令，按助手独立生成与保存。 */
+    fun ingressToken(context: Context, assistantId: Uuid): String {
+        val prefs = context.applicationContext.getSharedPreferences("heartbeat_prefs_$assistantId", Context.MODE_PRIVATE)
         val existing = prefs.getString("ingress_token", null)
         if (!existing.isNullOrBlank()) return existing
         val token = java.util.UUID.randomUUID().toString().take(12)

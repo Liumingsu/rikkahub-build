@@ -2,6 +2,8 @@ package me.rerere.rikkahub.data.heartbeat
 
 import android.content.Context
 import java.io.File
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -15,6 +17,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.active.ActiveRuleGate
 import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.game.GamePrefs
 import me.rerere.rikkahub.data.gadgetbridge.GadgetbridgeReader
@@ -71,11 +74,11 @@ object SentinelPatrol : KoinComponent {
         val healthSourceAvailable: Boolean,
     )
 
-    fun runtimeStatus(context: Context): PatrolStatusSnapshot {
+    fun runtimeStatus(context: Context, assistantId: Uuid): PatrolStatusSnapshot {
         val app = context.applicationContext
-        val state = SentinelPatrolStore.load(app)
+        val state = SentinelPatrolStore.load(app, assistantId)
         return PatrolStatusSnapshot(
-            masterEnabled = SentinelStore.load(app).masterEnabled,
+            masterEnabled = SentinelStore.load(app, assistantId).masterEnabled,
             config = state.config,
             state = state,
             usageAccess = SentinelPatrolSignals.hasUsageAccess(app),
@@ -86,15 +89,15 @@ object SentinelPatrol : KoinComponent {
     }
 
     /** 供工具/后续设置页修改配置；写入前统一收窄到安全范围。 */
-    fun updateConfig(context: Context, transform: (SentinelPatrolConfig) -> SentinelPatrolConfig): SentinelPatrolConfig =
-        SentinelPatrolStore.update(context.applicationContext) { state ->
+    fun updateConfig(context: Context, assistantId: Uuid, transform: (SentinelPatrolConfig) -> SentinelPatrolConfig): SentinelPatrolConfig =
+        SentinelPatrolStore.update(context.applicationContext, assistantId) { state ->
             state.copy(config = transform(state.config).normalized())
         }.config
 
-    fun recordFailure(context: Context, error: Throwable) {
+    fun recordFailure(context: Context, assistantId: Uuid, error: Throwable) {
         val app = context.applicationContext
         runCatching {
-            SentinelPatrolStore.update(app) { state ->
+            SentinelPatrolStore.update(app, assistantId) { state ->
                 state.copy(
                     lastResult = "error:${error.javaClass.simpleName}",
                     lastResultAtMs = System.currentTimeMillis(),
@@ -106,31 +109,32 @@ object SentinelPatrol : KoinComponent {
     // ---- 主流程 ----
 
     /** 跑一次巡检。返回简短状态字符串（给工具/日志用），不抛业务异常。 */
-    suspend fun tick(context: Context, nowMs: Long = System.currentTimeMillis()): String {
+    suspend fun tick(context: Context, assistantId: Uuid, nowMs: Long = System.currentTimeMillis()): String {
         val app = context.applicationContext
         return try {
-            withContext(Dispatchers.IO) { tickInternal(app, nowMs) }
+            withContext(Dispatchers.IO) { tickInternal(app, assistantId, nowMs) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            recordFailure(app, e)
+            recordFailure(app, assistantId, e)
             "error:${e.javaClass.simpleName}"
         }
     }
 
-    private suspend fun tickInternal(app: Context, nowMs: Long): String {
-        val masterEnabled = SentinelStore.load(app).masterEnabled
-        var state = SentinelPatrolStore.load(app)
+    private suspend fun tickInternal(app: Context, assistantId: Uuid, nowMs: Long): String {
+        if (settingsStore.settingsFlow.value.isAssistantArchived(assistantId)) return "archived"
+        val masterEnabled = SentinelStore.load(app, assistantId).masterEnabled
+        var state = SentinelPatrolStore.load(app, assistantId)
         val cfg = state.config.normalized()
         if (state.config != cfg) {
             state = state.copy(config = cfg)
-            SentinelPatrolStore.save(app, state)
+            SentinelPatrolStore.save(app, assistantId, state)
         }
         if (!masterEnabled) return "master_off"
         if (!cfg.enabled) return "patrol_off"
 
         // 1) 采集信号：对话快照（用于晚安检测 + 给 Agent 的最近对话）只读最近几段会话。
-        val snapshot = runCatching { loadDialogue(app, nowMs) }.getOrElse { e ->
+        val snapshot = runCatching { loadDialogue(app, assistantId, nowMs) }.getOrElse { e ->
             if (e is CancellationException) throw e
             DialogueSnapshot()
         }
@@ -168,6 +172,7 @@ object SentinelPatrol : KoinComponent {
         if (candidates.isEmpty()) {
             SentinelPatrolStore.save(
                 app,
+                assistantId,
                 state.copy(lastObservationAtMs = nowMs, lastObservationSummary = observationSummary),
             )
             return "no_signal"
@@ -179,12 +184,12 @@ object SentinelPatrol : KoinComponent {
         val cooldownMs = cfg.cooldownMinutes * 60_000L
         if (state.lastFiredAtMs > 0 && nowMs - state.lastFiredAtMs in 0 until cooldownMs) {
             val why = "查岗冷却中（两次至少间隔 ${cfg.cooldownMinutes} 分钟）"
-            saveSkip(app, state, observationSummary, why, nowMs)
+            saveSkip(app, assistantId, state, observationSummary, why, nowMs)
             return "cooldown"
         }
         if (firedToday >= cfg.maxPerDay) {
             val why = "今天已自主查岗 $firedToday 次（上限 ${cfg.maxPerDay}）"
-            saveSkip(app, state, observationSummary, why, nowMs)
+            saveSkip(app, assistantId, state, observationSummary, why, nowMs)
             return "daily_limit"
         }
         val signalCooldownMs = cfg.signalCooldownMinutes * 60_000L
@@ -195,7 +200,7 @@ object SentinelPatrol : KoinComponent {
         val observation = ready.firstOrNull()
         if (observation == null) {
             val why = "信号（${candidates.joinToString("、") { it.kind.label }}）都在冷却中"
-            saveSkip(app, state, observationSummary, why, nowMs)
+            saveSkip(app, assistantId, state, observationSummary, why, nowMs)
             return "signal_cooldown"
         }
 
@@ -206,7 +211,7 @@ object SentinelPatrol : KoinComponent {
         val trace = WakeTraceGate.check(app, nowMs = nowMs, ignoreQuietHours = true)
         if (trace.managed && trace.outcome == WakeTraceMode.SILENT) {
             val why = trace.reason.ifBlank { "按设置只记录，不打扰" }
-            saveSkip(app, state, observationSummary, why, nowMs, ruleName)
+            saveSkip(app, assistantId, state, observationSummary, why, nowMs, ruleName)
             WakeTraceStore.record(
                 app,
                 WakeTrace.silent(source = SOURCE, ruleName = ruleName, reason = why, fact = observation.detail, atMs = nowMs),
@@ -215,13 +220,14 @@ object SentinelPatrol : KoinComponent {
         }
         val gate = ActiveRuleGate.check(
             context = app,
+            assistantId = assistantId,
             text = gateText,
             nowMs = nowMs,
             ignoreRateLimits = trace.managed,
             ignoreQuietHours = true,
         )
         if (!gate.allowed) {
-            saveSkip(app, state, observationSummary, gate.reason, nowMs, ruleName)
+            saveSkip(app, assistantId, state, observationSummary, gate.reason, nowMs, ruleName)
             if (trace.managed) {
                 WakeTraceStore.record(
                     app,
@@ -233,8 +239,8 @@ object SentinelPatrol : KoinComponent {
 
         // 只留痕档位：算查岗发生过（避免 15 分钟后又来一遍），但不截屏、不写对话、不弹通知。
         if (trace.managed && trace.outcome == WakeTraceMode.TRACE) {
-            recordPatrolFired(app, state, observation, observationSummary, nowMs, result = "trace_only")
-            SentinelStore.recordWake(app, ruleName, "自主查岗只留痕：${kind.label}")
+            recordPatrolFired(app, assistantId, state, observation, observationSummary, nowMs, result = "trace_only")
+            SentinelStore.recordWake(app, assistantId, ruleName, "自主查岗只留痕：${kind.label}")
             WakeTraceStore.record(
                 app,
                 WakeTrace.trace(
@@ -262,7 +268,7 @@ object SentinelPatrol : KoinComponent {
         // 5) 投给 Agent：拼检查上下文，放进她最近在聊的那个会话里，由 Agent 自己决定说什么。
         val title = "自主查岗 · ${kind.label}"
         val prompt = buildPrompt(nowMs, kind, observation, snapshot, shot)
-        val targetConversationId = runCatching { resolveTargetConversation(app, snapshot.newestConversationId) }
+        val targetConversationId = runCatching { resolveTargetConversation(app, assistantId, snapshot.newestConversationId) }
             .getOrNull()
         val notice = UIMessagePart.Notice(
             title = title,
@@ -290,6 +296,7 @@ object SentinelPatrol : KoinComponent {
             runCatching {
                 SentinelPatrolNotifier.pullBack(
                     context = app,
+                    assistantId = assistantId,
                     conversationId = targetConversationId?.toString(),
                     title = "Elowen 在等你回来",
                 )
@@ -302,7 +309,7 @@ object SentinelPatrol : KoinComponent {
         }
         val fallbackShown = if (!delivered && pull?.delivered != true) {
             runCatching {
-                HeartbeatNotifier.show(app, title, "点开回到 Elowen 的对话。")
+                HeartbeatNotifier.show(app, assistantId, title, "点开回到 Elowen 的对话。")
             }.getOrDefault(false)
         } else {
             false
@@ -328,6 +335,7 @@ object SentinelPatrol : KoinComponent {
             val why = "查岗没能送达（Agent 对话：${if (delivered) "ok" else "失败"}；通知：${pull?.reason?.ifBlank { "失败" } ?: "未开启"}）"
             SentinelPatrolStore.save(
                 app,
+                assistantId,
                 state.copy(
                     lastObservationAtMs = nowMs,
                     lastObservationSummary = observationSummary,
@@ -337,7 +345,7 @@ object SentinelPatrol : KoinComponent {
                     lastResultAtMs = nowMs,
                 ),
             )
-            SentinelStore.recordSkips(app, listOf(SOURCE to why))
+            SentinelStore.recordSkips(app, assistantId, listOf(SOURCE to why))
             if (trace.managed) {
                 WakeTraceStore.record(
                     app,
@@ -348,9 +356,9 @@ object SentinelPatrol : KoinComponent {
         }
 
         // 7) 记账：查岗冷却/次数/信号冷却 + 现有两套闸门的记账 + 本地留痕（不含截图内容）。
-        recordPatrolFired(app, state, observation, observationSummary, nowMs, result = resultNote)
-        SentinelStore.recordWake(app, ruleName, "自主查岗·${kind.label}：${observation.detail}")
-        ActiveRuleGate.markSent(app, gate, nowMs)
+        recordPatrolFired(app, assistantId, state, observation, observationSummary, nowMs, result = resultNote)
+        SentinelStore.recordWake(app, assistantId, ruleName, "自主查岗·${kind.label}：${observation.detail}")
+        ActiveRuleGate.markSent(app, assistantId, gate, nowMs)
         if (trace.managed) {
             WakeTraceStore.markMessage(app, nowMs)
             WakeTraceStore.record(
@@ -369,6 +377,7 @@ object SentinelPatrol : KoinComponent {
 
     private fun recordPatrolFired(
         app: Context,
+        assistantId: Uuid,
         state: SentinelPatrolState,
         observation: PatrolObservation,
         observationSummary: String,
@@ -379,6 +388,7 @@ object SentinelPatrol : KoinComponent {
         val keepFrom = SentinelStore.dayKey(nowMs - KEEP_DAYS_MS)
         SentinelPatrolStore.save(
             app,
+            assistantId,
             state.copy(
                 lastFiredAtMs = nowMs,
                 firedByDay = (state.firedByDay + (dayKey to ((state.firedByDay[dayKey] ?: 0) + 1)))
@@ -395,6 +405,7 @@ object SentinelPatrol : KoinComponent {
 
     private fun saveSkip(
         app: Context,
+        assistantId: Uuid,
         state: SentinelPatrolState,
         observationSummary: String,
         reason: String,
@@ -407,10 +418,10 @@ object SentinelPatrol : KoinComponent {
             lastSkipReason = reason,
             lastSkipAtMs = nowMs,
         )
-        SentinelPatrolStore.save(app, next)
+        SentinelPatrolStore.save(app, assistantId, next)
         // 同一原因最多每 30 分钟记一条，免得每 15 分钟刷屏"正在聊天/冷却中"。
         if (state.lastSkipReason != reason || nowMs - state.lastSkipAtMs >= 30 * 60_000L) {
-            SentinelStore.recordSkips(app, listOf(ruleName to reason))
+            SentinelStore.recordSkips(app, assistantId, listOf(ruleName to reason))
         }
     }
 
@@ -428,11 +439,10 @@ object SentinelPatrol : KoinComponent {
         RegexOption.IGNORE_CASE,
     )
 
-    private suspend fun loadDialogue(app: Context, nowMs: Long): DialogueSnapshot {
-        val settings = settingsStore.settingsFlow.value
-        val conversations = settings.assistants.flatMap { assistant ->
-            conversationRepository.getRecentConversations(assistant.id, limit = 4)
-        }.sortedByDescending { it.updateAt }
+    private suspend fun loadDialogue(app: Context, assistantId: Uuid, nowMs: Long): DialogueSnapshot {
+        // ELO-002：只读目标助手自己的最近会话，绝不 flatMap 所有助手。
+        val conversations = conversationRepository.getRecentConversations(assistantId, limit = 4)
+            .sortedByDescending { it.updateAt }
         if (conversations.isEmpty()) return DialogueSnapshot()
 
         val newest = conversations.first()
@@ -490,15 +500,15 @@ object SentinelPatrol : KoinComponent {
 
     private suspend fun resolveTargetConversation(
         app: Context,
+        assistantId: Uuid,
         fallbackId: kotlin.uuid.Uuid?,
     ): kotlin.uuid.Uuid? {
-        val raw = GamePrefs.lastConversationId(app)
-        val lastId = raw?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
-        if (lastId != null && runCatching { chatDelivery.getConversation(lastId) }.getOrNull() != null) {
-            return lastId
+        // ELO-002：绝不使用全局 lastConversationId；只接受属于该助手的会话。
+        val owned = listOfNotNull(fallbackId) +
+            conversationRepository.getRecentConversations(assistantId, limit = 4).map { it.id }
+        return owned.distinct().firstOrNull { id ->
+            runCatching { chatDelivery.getConversation(id)?.assistantId == assistantId }.getOrDefault(false)
         }
-        // 她很久没在这个进程里打开过对话时，退回到最近更新过的那段会话。
-        return fallbackId?.takeIf { runCatching { chatDelivery.getConversation(it) }.getOrNull() != null }
     }
 
     private fun buildPrompt(
@@ -634,12 +644,12 @@ internal data class PatrolObservation(
 internal const val GOODNIGHT_MAX_AGE_MS = 8L * 60 * 60 * 1000
 
 object SentinelPatrolStore {
-    private fun file(context: Context) =
-        File(context.applicationContext.filesDir, "heartbeat/patrol.json").apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "heartbeat/patrol.json")
 
     @Synchronized
-    fun load(context: Context): SentinelPatrolState {
-        val f = file(context)
+    fun load(context: Context, assistantId: Uuid): SentinelPatrolState {
+        val f = file(context, assistantId)
         if (!f.exists()) return SentinelPatrolState()
         return runCatching {
             sentinelJson.decodeFromString<SentinelPatrolState>(f.readText())
@@ -647,16 +657,16 @@ object SentinelPatrolStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: SentinelPatrolState) {
+    fun save(context: Context, assistantId: Uuid, state: SentinelPatrolState) {
         runCatching {
-            file(context).writeText(sentinelJson.encodeToString(state))
+            file(context, assistantId).writeText(sentinelJson.encodeToString(state))
         }
     }
 
     @Synchronized
-    fun update(context: Context, transform: (SentinelPatrolState) -> SentinelPatrolState): SentinelPatrolState {
-        val next = transform(load(context))
-        save(context, next)
+    fun update(context: Context, assistantId: Uuid, transform: (SentinelPatrolState) -> SentinelPatrolState): SentinelPatrolState {
+        val next = transform(load(context, assistantId))
+        save(context, assistantId, next)
         return next
     }
 }

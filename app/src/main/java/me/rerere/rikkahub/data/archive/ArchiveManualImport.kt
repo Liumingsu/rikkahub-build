@@ -149,6 +149,7 @@ object ArchiveManualImport {
      * @param wholeAsOne 整段文字只算一条（整段是同一个人说的话时用）
      */
     fun importText(
+        assistantId: Uuid,
         context: Context,
         text: String,
         startAt: Long,
@@ -158,7 +159,7 @@ object ArchiveManualImport {
         val bubbles = parse(text, firstIsUser, wholeAsOne).bubbles
         if (bubbles.isEmpty()) return Result()
 
-        val state = ArchiveStore.load(context)
+        val state = ArchiveStore.load(context, assistantId)
         val existingKeys = HashSet<String>(state.entries.size * 2 + 8)
         state.entries.forEach { existingKeys.add(keyOf(it.sessionId, it.at, it.text)) }
 
@@ -222,7 +223,7 @@ object ArchiveManualImport {
                 )
             )
         }
-        ArchiveStore.save(context, state.copy(sessions = sessions, entries = state.entries + newEntries))
+        ArchiveStore.save(context, assistantId, state.copy(sessions = sessions, entries = state.entries + newEntries))
         return Result(newEntries.size, skipped, sessionId, first, last)
     }
 

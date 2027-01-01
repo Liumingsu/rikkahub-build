@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /** 一个要记住的日子。date 一律是 yyyy-MM-dd；repeatYearly 为 true 时每年同月同日都算。 */
 @Serializable
@@ -49,10 +50,8 @@ object JinianriStore {
 
     private val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "jinianri/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "jinianri/state.json")
 
     /** 解析 yyyy-MM-dd；格式不对或日历上没这一天（如 2026-02-30）都返回 null。 */
     fun parseDate(raw: String): LocalDate? {
@@ -62,8 +61,9 @@ object JinianriStore {
     }
 
     @Synchronized
-    fun load(context: Context): JinianriState {
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): JinianriState {
+        val f = file(context, assistantId)
         if (!f.exists()) return JinianriState()
         return runCatching {
             jinianriJson.decodeFromString<JinianriState>(f.readText())
@@ -82,9 +82,10 @@ object JinianriStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: JinianriState) {
+    fun save(context: Context,
+        assistantId: Uuid, state: JinianriState) {
         runCatching {
-            val target = file(context)
+            val target = file(context, assistantId)
             val tmp = File(target.parentFile, "$FILE_NAME.tmp")
             tmp.writeText(jinianriJson.encodeToString(state))
             if (!tmp.renameTo(target)) {
@@ -96,7 +97,8 @@ object JinianriStore {
 
     /** 加一个日子。名称空或日期不合法返回 null，不写盘。 */
     @Synchronized
-    fun add(context: Context, name: String, date: String, repeatYearly: Boolean): Jinianri? {
+    fun add(context: Context,
+        assistantId: Uuid, name: String, date: String, repeatYearly: Boolean): Jinianri? {
         val cleanName = name.trim().take(MAX_NAME_LENGTH)
         if (cleanName.isEmpty()) return null
         val parsed = parseDate(date) ?: return null
@@ -105,18 +107,19 @@ object JinianriStore {
             date = parsed.toString(),
             repeatYearly = repeatYearly,
         )
-        val state = load(context)
-        save(context, state.copy(entries = (state.entries + entry).takeLast(MAX_ENTRIES)))
+        val state = load(context, assistantId)
+        save(context, assistantId, state.copy(entries = (state.entries + entry).takeLast(MAX_ENTRIES)))
         return entry
     }
 
     /** 删掉一个日子。找不到就算了。 */
     @Synchronized
-    fun remove(context: Context, id: String) {
-        val state = load(context)
+    fun remove(context: Context,
+        assistantId: Uuid, id: String) {
+        val state = load(context, assistantId)
         val left = state.entries.filterNot { it.id == id }
         if (left.size != state.entries.size) {
-            save(context, state.copy(entries = left))
+            save(context, assistantId, state.copy(entries = left))
         }
     }
 

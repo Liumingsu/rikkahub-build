@@ -59,6 +59,7 @@ import me.rerere.rikkahub.data.homestead.FishingSpots
 import me.rerere.rikkahub.data.homestead.FishingStore
 import me.rerere.rikkahub.data.homestead.activeBait
 import me.rerere.rikkahub.data.homestead.formatCm
+import kotlin.uuid.Uuid
 
 /**
  * 池塘 · 钓鱼小游戏。
@@ -71,6 +72,7 @@ import me.rerere.rikkahub.data.homestead.formatCm
  */
 @Composable
 fun FishingView(
+    assistantId: Uuid,
     fishCaught: Int,
     onCatch: () -> Unit,
     onClose: () -> Unit,
@@ -85,7 +87,7 @@ fun FishingView(
     val diveArt = remember { sceneArt(context, "btn_dive") }
     val rippleFrames = remember { (0 until 4).map { sceneArt(context, "ripple_$it") } }
     val biteArt = remember { sceneArt(context, "bite_alert") }
-    var fishing by remember { mutableStateOf(FishingStore.load(context)) }
+    var fishing by remember { mutableStateOf(FishingStore.load(context, assistantId)) }
     var panel by remember { mutableStateOf("fishing") }
     var assistantMessage by remember { mutableStateOf("") }
     val season = remember { FishingSeason.of() }
@@ -102,7 +104,7 @@ fun FishingView(
 
     // 进入页面时把已经满足条件的钓点补记解锁（老存档也能自然解锁）
     LaunchedEffect(Unit) {
-        fishing = FishingStore.refresh(context)
+        fishing = FishingStore.refresh(context, assistantId)
     }
 
     // 每次下竿：随机等一会儿，然后开始咬钩窗口
@@ -204,7 +206,7 @@ fun FishingView(
                                 enabled = true,
                                 onClick = {
                                     if (unlocked) {
-                                        fishing = FishingStore.configure(context, spotId = item.id)
+                                        fishing = FishingStore.configure(context, assistantId, spotId = item.id)
                                         message = "换到「${item.label}」：${item.intro}"
                                     } else {
                                         message = "「${item.label}」还没解锁：${FishingSpots.conditionLabel(fishing, item)}"
@@ -229,7 +231,7 @@ fun FishingView(
                                 enabled = stock > 0,
                                 onClick = {
                                     if (stock > 0) {
-                                        fishing = FishingStore.configure(context, baitId = item.id)
+                                        fishing = FishingStore.configure(context, assistantId, baitId = item.id)
                                         message = "换成${item.label}：${item.description}"
                                     } else {
                                         message = "${item.label}用完了，潜水有机会捞到。"
@@ -372,8 +374,8 @@ fun FishingView(
                         "bite" -> {
                             val x = marker.value
                             if (x in 0.40f..0.60f) {
-                                val result = FishingStore.cast(context, Angler.USER)
-                                fishing = FishingStore.load(context)
+                                val result = FishingStore.cast(context, assistantId, Angler.USER)
+                                fishing = FishingStore.load(context, assistantId)
                                 phase = "got"
                                 ticket = CatchTicket(
                                     name = result.species.name,
@@ -428,8 +430,8 @@ fun FishingView(
                 }
 
                 val onDive: () -> Unit = {
-                    val diveResult = FishingStore.dive(context)
-                    fishing = FishingStore.load(context)
+                    val diveResult = FishingStore.dive(context, assistantId)
+                    fishing = FishingStore.load(context, assistantId)
                     message = diveResult.message
                     phase = "wait"
                     ticket = null
@@ -474,7 +476,8 @@ fun FishingView(
                 ) {
                     DriftBottlePanel(
                         state = fishing,
-                        onChanged = { fishing = FishingStore.load(context) },
+                        assistantId = assistantId,
+                        onChanged = { fishing = FishingStore.load(context, assistantId) },
                     )
                 }
             }
@@ -489,8 +492,8 @@ fun FishingView(
                         book = fishing.assistant,
                         message = assistantMessage,
                         onCast = {
-                            val result = FishingStore.cast(context, Angler.ASSISTANT)
-                            fishing = FishingStore.load(context)
+                            val result = FishingStore.cast(context, assistantId, Angler.ASSISTANT)
+                            fishing = FishingStore.load(context, assistantId)
                             assistantMessage = buildString {
                                 append("先生钓到了「${result.species.name}」")
                                 append(" ${formatCm(result.catch.lengthCm)}cm")

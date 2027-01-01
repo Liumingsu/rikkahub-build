@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.data.schedule
 
 import android.content.Context
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -104,6 +106,11 @@ object FutureInstructionStore {
 
     private fun file(context: Context): File = File(dir(context), FILE_NAME)
 
+    /** 只认条目上记录的助手 UUID；无归属的旧条目只归旧共享池的唯一继承者。 */
+    private fun ownedBy(context: Context, item: FutureInstruction, assistantId: Uuid): Boolean =
+        if (item.assistantId == null) LegacyOwnerStore.legacyOwnerId(context) == assistantId
+        else item.assistantId == assistantId.toString()
+
     private fun normalize(item: FutureInstruction): FutureInstruction {
         // 旧版没有 nextTriggerAt：一次性待触发项的下一触发点就是 triggerAt。
         if (item.agreement == null && item.nextTriggerAt == null && item.status == FutureInstructionStatus.PENDING) {
@@ -174,13 +181,14 @@ object FutureInstructionStore {
         return keep
     }
 
-    fun all(context: Context): List<FutureInstruction> = synchronized(lock) { load(context).items }
+    fun all(context: Context, assistantId: Uuid): List<FutureInstruction> =
+        synchronized(lock) { load(context).items.filter { ownedBy(context, it, assistantId) } }
 
-    fun get(context: Context, id: String): FutureInstruction? =
-        synchronized(lock) { load(context).items.firstOrNull { it.id == id } }
+    fun get(context: Context, assistantId: Uuid, id: String): FutureInstruction? =
+        synchronized(lock) { load(context).items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } }
 
-    fun pending(context: Context): List<FutureInstruction> =
-        all(context).filter { it.status == FutureInstructionStatus.PENDING }
+    fun pending(context: Context, assistantId: Uuid): List<FutureInstruction> =
+        all(context, assistantId).filter { it.status == FutureInstructionStatus.PENDING }
 
     fun titleOf(item: FutureInstruction): String =
         item.title.ifBlank { if (item.isAgreement) "约定" else "给未来的指令" }
@@ -311,7 +319,7 @@ object FutureInstructionStore {
                 instruction = instruction.trim(),
                 triggerAt = first,
                 conversationId = origin.conversationId,
-                assistantId = origin.assistantId,
+                assistantId = origin.assistantId ?: LegacyOwnerStore.legacyOwnerId(context)?.toString(),
                 createdAt = now,
                 agreement = rule,
                 nextTriggerAt = first,
@@ -332,6 +340,7 @@ object FutureInstructionStore {
      */
     fun updateAgreement(
         context: Context,
+        assistantId: Uuid,
         id: String,
         instruction: String,
         title: String,
@@ -341,7 +350,7 @@ object FutureInstructionStore {
     ): FutureInstruction? {
         val updated = synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == id } ?: return@synchronized null
+            val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized null
             val oldRule = item.agreement ?: return@synchronized null
             if (item.status != FutureInstructionStatus.PENDING && item.status != FutureInstructionStatus.PAUSED) {
                 return@synchronized null
@@ -383,10 +392,10 @@ object FutureInstructionStore {
     // ---------------------------------------------------------------------
 
     /** 取消待触发或已暂停的条目；已触发/已取消的返回 false。 */
-    fun cancel(context: Context, id: String, now: Long = System.currentTimeMillis()): Boolean {
+    fun cancel(context: Context, assistantId: Uuid, id: String, now: Long = System.currentTimeMillis()): Boolean {
         val ok = synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == id } ?: return@synchronized false
+            val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized false
             val cancellable = when (item.status) {
                 FutureInstructionStatus.PENDING -> true
                 FutureInstructionStatus.PAUSED -> item.agreement != null
@@ -408,10 +417,10 @@ object FutureInstructionStore {
     }
 
     /** 手动暂停待触发的约定：清空下次时间并撤掉本地任务。 */
-    fun pause(context: Context, id: String, now: Long = System.currentTimeMillis()): Boolean {
+    fun pause(context: Context, assistantId: Uuid, id: String, now: Long = System.currentTimeMillis()): Boolean {
         val ok = synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == id } ?: return@synchronized false
+            val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized false
             if (item.status != FutureInstructionStatus.PENDING || item.agreement == null) return@synchronized false
             val updated = item.copy(
                 status = FutureInstructionStatus.PAUSED,
@@ -431,10 +440,10 @@ object FutureInstructionStore {
      * 恢复已暂停的约定：按当前时刻重算下一次（停机期间错过的点不补发）。
      * 已到结束日期或次数已用完时返回 null，保持暂停。
      */
-    fun resume(context: Context, id: String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): FutureInstruction? {
+    fun resume(context: Context, assistantId: Uuid, id: String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): FutureInstruction? {
         val updated = synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == id } ?: return@synchronized null
+            val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized null
             val rule = item.agreement ?: return@synchronized null
             if (item.status != FutureInstructionStatus.PAUSED) return@synchronized null
             if (!AgreementSchedule.canResume(rule, item.executions, now, zone)) return@synchronized null
@@ -470,6 +479,7 @@ object FutureInstructionStore {
      */
     fun claim(
         context: Context,
+        assistantId: Uuid,
         id: String,
         forced: Boolean = false,
         recover: Boolean = false,
@@ -477,7 +487,7 @@ object FutureInstructionStore {
         zone: ZoneId = ZoneId.systemDefault(),
     ): InstructionClaim? = synchronized(lock) {
         val state = load(context)
-        val item = state.items.firstOrNull { it.id == id } ?: return@synchronized null
+        val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized null
         val rule = item.agreement
 
         if (rule == null) {
@@ -642,6 +652,7 @@ object FutureInstructionStore {
      */
     fun finishAgreementRun(
         context: Context,
+        assistantId: Uuid,
         claim: InstructionClaim,
         status: AgreementRunStatus,
         delivery: FutureInstructionDelivery,
@@ -652,7 +663,7 @@ object FutureInstructionStore {
         if (status == AgreementRunStatus.CLAIMED) return null
         val updated = synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == claim.item.id } ?: return@synchronized null
+            val item = state.items.firstOrNull { it.id == claim.item.id && ownedBy(context, it, assistantId) } ?: return@synchronized null
             val rule = item.agreement ?: return@synchronized null
             val runIdx = item.runs.indexOfFirst { it.triggerKey == claim.triggerKey }
             if (runIdx < 0) return@synchronized null
@@ -719,10 +730,10 @@ object FutureInstructionStore {
     }
 
     /** 一次性指令：记下投递结果，并把占用的触发记录结算为终态。 */
-    fun setDelivery(context: Context, id: String, delivery: FutureInstructionDelivery, now: Long = System.currentTimeMillis()) {
+    fun setDelivery(context: Context, assistantId: Uuid, id: String, delivery: FutureInstructionDelivery, now: Long = System.currentTimeMillis()) {
         synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == id } ?: return@synchronized
+            val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized
             val runIdx = item.runs.indexOfLast { it.status == AgreementRunStatus.CLAIMED }
             var updated = item.copy(delivery = delivery)
             if (runIdx >= 0) {
@@ -746,18 +757,18 @@ object FutureInstructionStore {
     }
 
     /** 已记录成功投递时记一笔到全局每日上限（仅定时约定；手动立即执行不计）。 */
-    fun markDailySent(context: Context, item: FutureInstruction, now: Long = System.currentTimeMillis()) {
-        runCatching { ActiveRuleStore.markSent(context, "agreement:${item.id}", now) }
+    fun markDailySent(context: Context, assistantId: Uuid, item: FutureInstruction, now: Long = System.currentTimeMillis()) {
+        runCatching { ActiveRuleStore.markSent(context, assistantId, "agreement:${item.id}", now) }
     }
 
     /**
      * 恢复调度时发现 PENDING 约定没有 nextTriggerAt 也没有进行中的记录：从 now 重算，
      * 没有下一次就按到期动作停用。返回更新后的条目。
      */
-    fun recoverSchedule(context: Context, id: String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): FutureInstruction? {
+    fun recoverSchedule(context: Context, assistantId: Uuid, id: String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): FutureInstruction? {
         val updated = synchronized(lock) {
             val state = load(context)
-            val item = state.items.firstOrNull { it.id == id } ?: return@synchronized null
+            val item = state.items.firstOrNull { it.id == id && ownedBy(context, it, assistantId) } ?: return@synchronized null
             val rule = item.agreement ?: return@synchronized null
             if (item.status != FutureInstructionStatus.PENDING) return@synchronized item
             if (item.nextTriggerAt != null) return@synchronized item

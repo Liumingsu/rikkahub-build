@@ -124,7 +124,7 @@ object LocalMemorySync {
                     if (cloudItem != null) {
                         // 即使本轮云端删除成功，快照里仍留着这条；标记已处理，避免下面把同一条又导入回本机。
                         usedCloud += link.cloudId
-                        val ok = runCatching { MemoryCloudClient.delete(link.cloudId, "本机已删除") }.getOrDefault(false)
+                        val ok = runCatching { MemoryCloudClient.delete(link.cloudId, "本机已删除", character = character) }.getOrDefault(false)
                         if (ok) {
                             deletedCloud++
                             links.remove(entry.id)
@@ -153,6 +153,7 @@ object LocalMemorySync {
                         importance = if (entry.important) 4 else 3,
                         pinned = entry.pinned,
                         reason = "本机记忆同步",
+                        character = character,
                     )
                 }.getOrDefault(false)
                 if (ok) {
@@ -178,6 +179,7 @@ object LocalMemorySync {
                         importance = if (entry.important) 4 else 3,
                         pinned = entry.pinned,
                         reason = "本机记忆同步：建立映射",
+                        character = character,
                     )
                 }.getOrDefault(false)
                 if (ok) {

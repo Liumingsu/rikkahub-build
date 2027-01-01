@@ -62,13 +62,26 @@ fun Settings.getCurrentChatModel(): Model? {
  * 已持久化的会话应改用 [me.rerere.rikkahub.data.model.getAssistantOf]。
  */
 fun Settings.getCurrentAssistant(): Assistant {
-    return this.assistants.find { it.id == assistantId } ?: this.assistants.first()
+    return this.activeAssistants.find { it.id == assistantId }
+        ?: this.activeAssistants.firstOrNull()
+        ?: this.assistants.first()
 }
 
 /** 按 ID 查找助手，不存在时返回 null，不做回退。 */
 fun Settings.getAssistantById(id: Uuid): Assistant? {
     return this.assistants.find { it.id == id }
 }
+
+/** 指定助手是否已归档；不存在时返回 false，由调用方自行决定如何回退。 */
+fun Settings.isAssistantArchived(id: Uuid): Boolean =
+    assistants.any { it.id == id && it.archivedAt != null }
+
+/** 当前可用的助手（未归档）；归档助手只从归档入口只读查看。 */
+val Settings.activeAssistants: List<Assistant>
+    get() = assistants.filter { it.archivedAt == null }
+
+val Settings.archivedAssistants: List<Assistant>
+    get() = assistants.filter { it.archivedAt != null }
 
 /** 该助手绑定的快捷消息，顺序跟随全局快捷消息列表。 */
 fun Settings.getQuickMessagesOfAssistant(assistant: Assistant) =

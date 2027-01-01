@@ -16,6 +16,7 @@ import me.rerere.rikkahub.data.privacy.PrivacyStore
 import me.rerere.rikkahub.data.privacy.ProbeLevel
 import me.rerere.rikkahub.data.privacy.SettingChanges
 import org.koin.core.context.GlobalContext
+import kotlin.uuid.Uuid
 
 /** 私密聊天列表项：只保留页面展示需要的字段。 */
 data class PrivacyChatItem(
@@ -74,14 +75,14 @@ class PrivacyVM(
     var gardenEntries by mutableStateOf<List<PrivacyGardenItem>>(emptyList())
         private set
 
-    fun load() {
+    fun load(assistantId: Uuid = Uuid.NIL) {
         scope.launch {
             chats = runCatching { conversationDao.getAll().first() }
                 .getOrElse { emptyList() }
                 .sortedByDescending { it.updateAt }
                 .map { PrivacyChatItem(id = it.id, title = it.title, updateAt = it.updateAt) }
             chatsLoading = false
-            gardenEntries = runCatching { GardenStore.all(appContext) }
+            gardenEntries = runCatching { GardenStore.all(appContext, assistantId) }
                 .getOrElse { emptyList() }
                 .map { PrivacyGardenItem(id = it.id, title = it.title, kindLabel = it.kind.label) }
         }

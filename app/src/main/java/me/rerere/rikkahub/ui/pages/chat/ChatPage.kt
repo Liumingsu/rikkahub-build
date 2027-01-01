@@ -93,6 +93,7 @@ import me.rerere.rikkahub.ui.components.ai.rememberModelListState
 import me.rerere.rikkahub.ui.components.message.LocalChatBackdrop
 import me.rerere.rikkahub.ui.components.message.LocalChatBubbleEdgeFlow
 import me.rerere.rikkahub.ui.components.message.LocalChatBubbleHaze
+import me.rerere.rikkahub.ui.pages.assistant.ArchivedConversationPage
 import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
 import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -126,6 +127,12 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     val currentChatModel by vm.currentChatModel.collectAsStateWithLifecycle()
     val assistant by vm.assistant.collectAsStateWithLifecycle()
     val errors by vm.errors.collectAsStateWithLifecycle()
+
+    // 已归档助手的历史只能只读回看；旧链接、最近会话等入口也不能进入可发送的聊天页。
+    if (assistant?.archivedAt != null) {
+        ArchivedConversationPage(id.toString())
+        return
+    }
 
     // 新会话发出第一条消息前，跟随抽屉当前选中的文件夹（#2133）
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
@@ -930,7 +937,7 @@ private fun ChatPageContent(
                 onQuoteMessage = { node -> applyQuote(listOf(node)) },
                 onFollowUpMessage = { node ->
                     val raw = node.currentMessage.toText().trim()
-                    if (!FollowUpStore.isEnabled(pageContext)) {
+                    if (!FollowUpStore.isEnabled(pageContext, conversation.assistantId)) {
                         toaster.show("主动跟进还关着，先去设置里打开「主动跟进」", type = ToastType.Warning)
                     } else if (raw.isBlank()) {
                         toaster.show("这条消息没有可跟进的文字", type = ToastType.Warning)
@@ -940,6 +947,7 @@ private fun ChatPageContent(
                         val title = FollowUpPlanner.normalizeTitle("", raw)
                         val added = FollowUpStore.add(
                             context = pageContext,
+                            assistantId = conversation.assistantId,
                             question = "问问她「$title」这件事后来怎么样了",
                             quote = raw,
                             title = title,
@@ -950,7 +958,7 @@ private fun ChatPageContent(
                         if (added == null) {
                             toaster.show("待续清单满了，先处理掉一些吧", type = ToastType.Warning)
                         } else {
-                            FollowUpScheduler.reschedule(pageContext)
+                            FollowUpScheduler.reschedule(pageContext, conversation.assistantId)
                             toaster.show("放进待续清单了，明天 10:00 左右他会回来问", type = ToastType.Success)
                         }
                     }

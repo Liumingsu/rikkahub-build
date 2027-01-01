@@ -56,6 +56,7 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.db.dao.ConversationDAO
@@ -69,6 +70,8 @@ import me.rerere.rikkahub.data.garden.GardenEntry
 import me.rerere.rikkahub.data.garden.GardenStore
 import me.rerere.rikkahub.data.garden.GeneratedDiary
 import org.koin.compose.koinInject
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeLabel
 
 internal fun gardenWeekdayCn(date: LocalDate): String =
     listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[date.dayOfWeek.value - 1]
@@ -90,6 +93,7 @@ private data class OrganizerDraft(
  */
 @Composable
 internal fun DiaryOrganizerScreen(
+    assistantId: Uuid,
     date: LocalDate,
     focusEntry: GardenEntry?,
     onDismiss: () -> Unit,
@@ -127,6 +131,7 @@ internal fun DiaryOrganizerScreen(
         try {
             snapshot = DiaryOrganizer.collectSources(
                 context = context.applicationContext,
+                assistantId = assistantId,
                 messageNodeDAO = messageNodeDAO,
                 conversationDAO = conversationDAO,
                 date = date,
@@ -160,6 +165,7 @@ internal fun DiaryOrganizerScreen(
                 val fresh = try {
                     DiaryOrganizer.collectSources(
                         context = context.applicationContext,
+                        assistantId = assistantId,
                         messageNodeDAO = messageNodeDAO,
                         conversationDAO = conversationDAO,
                         date = date,
@@ -174,6 +180,7 @@ internal fun DiaryOrganizerScreen(
                 val focusId = focusEntry?.id?.takeIf { id -> fresh.diaries.any { it.id == id } }
                 val result = DiaryOrganizer.generate(
                     settings = settings,
+                    assistantId = assistantId,
                     providerManager = providerManager,
                     usageRecorder = usageRecorder,
                     snapshot = fresh,
@@ -228,6 +235,7 @@ internal fun DiaryOrganizerScreen(
                 withContext(Dispatchers.IO) {
                     GardenStore.addDiary(
                         context = context.applicationContext,
+                        assistantId = assistantId,
                         targetDate = targetDate,
                         title = title,
                         body = body,
@@ -289,6 +297,7 @@ internal fun DiaryOrganizerScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             OrganizerTopBar(title = screenTitle, onBack = { handleBack() })
+            AssistantScopeLabel(assistantId = assistantId, label = "正在整理")
 
             Column(
                 modifier = Modifier
@@ -330,6 +339,7 @@ internal fun DiaryOrganizerScreen(
                     )
                     else -> OrganizerOverviewContent(
                         date = date,
+                        assistantId = assistantId,
                         snapshot = currentSnapshot,
                         focusEntry = focusEntry,
                         attemptError = attemptError,
@@ -486,6 +496,7 @@ private fun OrganizerScanErrorCard(message: String, onRetry: () -> Unit, onBack:
 @Composable
 private fun OrganizerOverviewContent(
     date: LocalDate,
+    assistantId: Uuid,
     snapshot: DiarySourceSnapshot,
     focusEntry: GardenEntry?,
     attemptError: String?,
@@ -494,7 +505,7 @@ private fun OrganizerOverviewContent(
 ) {
     val model = settings.getCurrentChatModel()
     val provider = model?.findProvider(settings.providers)
-    val assistantName = settings.getCurrentAssistant().name.trim().ifBlank { "先生" }
+    val assistantName = settings.getAssistantById(assistantId)?.name?.trim()?.ifBlank { "先生" } ?: "先生"
     val plannedChunks = remember(snapshot, assistantName) {
         DiaryOrganizer.buildChunkPrompts(snapshot, assistantName).size
     }

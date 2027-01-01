@@ -25,7 +25,6 @@ import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.moments.MomentComment
 import me.rerere.rikkahub.data.moments.MomentOutcome
@@ -79,9 +78,20 @@ class MomentsVM(
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(
-        MomentsUiState(posts = MomentsStore.load(context).posts)
+        MomentsUiState(posts = MomentsStore.load(context, assistantId).posts)
     )
     val ui: StateFlow<MomentsUiState> = _ui.asStateFlow()
+
+    /** ELO-002：页面显式选择的助手 UUID；切换后整页按新助手重载。 */
+    @Volatile
+    private var assistantId: Uuid = Uuid.NIL
+
+    fun setAssistantId(id: Uuid) {
+        if (assistantId == id) return
+        assistantId = id
+        _ui.value = MomentsUiState()
+        reloadPosts()
+    }
 
     private val _events = Channel<MomentsEvent>(Channel.UNLIMITED)
     val events: Flow<MomentsEvent> = _events.receiveAsFlow()
@@ -91,7 +101,7 @@ class MomentsVM(
     }
 
     private suspend fun reloadPosts() {
-        val posts = withContext(Dispatchers.IO) { MomentsStore.load(context).posts }
+        val posts = withContext(Dispatchers.IO) { MomentsStore.load(context, assistantId).posts }
         _ui.update { it.copy(posts = posts) }
     }
 
@@ -100,6 +110,11 @@ class MomentsVM(
     fun generateHimPost() {
         if (_ui.value.generating) return
         val settings = settingsStore.settingsFlow.value
+        val assistant = settings.getAssistantById(assistantId)
+        if (assistant == null) {
+            emitToast("还没有选择助手", MomentsToastType.Warning)
+            return
+        }
         if (settings.getCurrentChatModel() == null) {
             emitToast("还没有可用的聊天模型，请先到设置里选一个模型", MomentsToastType.Warning)
             return
@@ -111,10 +126,10 @@ class MomentsVM(
                     settings = settings,
                     providerManager = providerManager,
                     usageRecorder = usageRecorder,
-                    posts = withContext(Dispatchers.IO) { MomentsStore.load(context).posts },
+                    posts = withContext(Dispatchers.IO) { MomentsStore.load(context, assistantId).posts },
                 )
                 withContext(Dispatchers.IO) {
-                    MomentsStore.addPost(context, MomentsStore.AUTHOR_HIM, text) ?: error("内容为空")
+                    MomentsStore.addPost(context, assistantId, MomentsStore.AUTHOR_HIM, text) ?: error("内容为空")
                 }
                 reloadPosts()
                 emitToast("先生发了一条朋友圈", MomentsToastType.Success)
@@ -141,7 +156,7 @@ class MomentsVM(
             // 界面只以诉诉（me）的身份点赞/取消赞，绝不改动先生的赞。
             val liked = !target.isLikedBy(MomentsStore.AUTHOR_ME)
             when (val result = withContext(Dispatchers.IO) {
-                MomentsStore.setLike(context, target.id, MomentsStore.AUTHOR_ME, liked)
+                MomentsStore.setLike(context, assistantId, target.id, MomentsStore.AUTHOR_ME, liked)
             }) {
                 is MomentOutcome.Success -> reloadPosts()
                 is MomentOutcome.Failure -> {
@@ -155,7 +170,7 @@ class MomentsVM(
     fun importImage(uri: Uri) {
         viewModelScope.launch {
             val rel = withContext(Dispatchers.IO) {
-                runCatching { MomentsStore.importImage(context, uri) }.getOrNull()
+                runCatching { MomentsStore.importImage(context, assistantId, uri) }.getOrNull()
             }
             if (rel != null) {
                 _ui.update { state ->
@@ -220,6 +235,7 @@ class MomentsVM(
                     runCatching {
                         MomentsStore.addPost(
                             context = context,
+                            assistantId = assistantId,
                             author = MomentsStore.AUTHOR_ME,
                             text = text,
                             images = images,
@@ -266,7 +282,7 @@ class MomentsVM(
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    MomentsStore.deletePost(context, target.id, MomentsStore.AUTHOR_ME)
+                    MomentsStore.deletePost(context, assistantId, target.id, MomentsStore.AUTHOR_ME)
                 }
                 // 与原页面一致：先关掉确认框并提示结果，再刷新列表；deleting 在 finally 复位。
                 _ui.update { it.copy(pendingDelete = null) }
@@ -359,6 +375,7 @@ class MomentsVM(
                 val result = withContext(Dispatchers.IO) {
                     MomentsStore.addComment(
                         context = context,
+                        assistantId = assistantId,
                         postId = postId,
                         author = MomentsStore.AUTHOR_ME,
                         text = text,
@@ -499,11 +516,12 @@ private suspend fun generateHimMomentText(
     usageRecorder: UsageRecorder,
     posts: List<MomentPost>,
 ): String {
-    val model = settings.getCurrentChatModel()
+    val assistant = settings.getAssistantById(assistantId) ?: error("助手不存在")
+    val model = assistant.chatModelId?.let { settings.findModelById(it, settings.chatModelId) }
+        ?: settings.getCurrentChatModel()
         ?: error("还没有可用的聊天模型，请先到设置里选一个模型")
     val provider = model.findProvider(settings.providers)
         ?: error("找不到这个模型所属的供应商配置")
-    val assistant = settings.getCurrentAssistant()
     val providerHandler = usageRecorder.wrap(
         providerManager.getProviderByType(provider),
         UsageTag(source = UsageSource.CHAT, assistantId = assistant.id),

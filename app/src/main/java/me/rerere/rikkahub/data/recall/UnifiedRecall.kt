@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.recall
 
 import android.content.Context
+import kotlin.uuid.Uuid
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -112,21 +113,21 @@ object UnifiedRecall {
     }
 
     /** 汇总所有来源；只在底层文件真的变化时重新解析 JSON。 */
-    fun allDocs(context: Context): List<RecallDoc> {
+    fun allDocs(context: Context, assistantId: Uuid? = null): List<RecallDoc> {
         val fs = files(context)
         val fingerprint = fs.joinToString("|") { "${it.length()}:${it.lastModified()}" }
         synchronized(docsLock) {
             cached?.let { if (it.fingerprint == fingerprint) return it.docs }
         }
-        val docs = buildDocs(context)
+        val docs = buildDocs(context, assistantId)
         synchronized(docsLock) { cached = Cached(fingerprint, docs) }
         return docs
     }
 
-    private fun buildDocs(context: Context): List<RecallDoc> {
+    private fun buildDocs(context: Context, assistantId: Uuid?): List<RecallDoc> {
         val out = ArrayList<RecallDoc>(64)
 
-        val summaries = runCatching { ArchiveSummaryStore.load(context).summaries }.getOrElse {
+        val summaries = runCatching { assistantId?.let { ArchiveSummaryStore.load(context, it).summaries }.orEmpty() }.getOrElse {
             Log.w(TAG, "读取往昔摘要失败", it); emptyList()
         }
         for (s in summaries) {
@@ -142,7 +143,12 @@ object UnifiedRecall {
             )
         }
 
-        val selfRead = runCatching { HeartbeatSelfReadStore.load(context) }.getOrNull()
+        val recallSettings = runCatching {
+            org.koin.core.context.GlobalContext.get()
+                .get<me.rerere.rikkahub.data.datastore.SettingsStore>().settingsFlow.value
+        }.getOrNull()
+        val recallAssistantId = recallSettings?.assistants?.firstOrNull { it.id == recallSettings.assistantId }?.id
+        val selfRead = recallAssistantId?.let { id -> runCatching { HeartbeatSelfReadStore.load(context, id) }.getOrNull() }
         if (selfRead != null) {
             for (r in selfRead.rounds) {
                 if (r.summary.isBlank()) continue
@@ -165,9 +171,12 @@ object UnifiedRecall {
             }
         }
 
-        val heartbeats = runCatching { HeartbeatArchiveStore.load(context) }.getOrElse {
-            Log.w(TAG, "读取心跳记录失败", it); emptyList()
-        }
+        val heartbeats = recallAssistantId?.let { id ->
+            runCatching { HeartbeatArchiveStore.load(context, id) }.getOrElse { error ->
+                Log.w(TAG, "读取心跳记录失败", error)
+                emptyList()
+            }
+        } ?: emptyList()
         for (h in heartbeats) {
             val readable = runCatching { HeartbeatSelfReadPlanner.readableHeartbeat(h) }.getOrNull()
                 ?: h.text
@@ -261,7 +270,8 @@ object UnifiedRecall {
         val q = query.trim()
         if (q.isBlank() || limit <= 0) return Result(emptyList(), false, emptyList())
         val privacy = runCatching { PrivacyStore.load(context) }.getOrNull()
-        val docs = allDocs(context).filter {
+        val targetAssistantId = assistantId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        val docs = allDocs(context, targetAssistantId).filter {
             (allowedSources == null || it.source in allowedSources) &&
                 (includeHeartbeatFinal || it.source != SOURCE_HEARTBEAT_FINAL) &&
                 (it.source != SOURCE_ARCHIVE_SUMMARY || privacy == null ||
@@ -352,7 +362,7 @@ object UnifiedRecall {
 
         // ② 往昔对话原文：复用往昔自己的 BM25 + 落盘 bge-small 向量，只在非私密、未归档的条目里找。
         var archiveSemanticUsed = false
-        val archiveEntries = runCatching { ArchiveStore.load(context) }.getOrNull()?.entries.orEmpty()
+        val archiveEntries = assistantId?.let { runCatching { ArchiveStore.load(context, it) }.getOrNull()?.entries }.orEmpty()
             .filter {
                 !it.archived && it.text.isNotBlank() &&
                     (privacy == null || !PrivacyStore.isPrivateChat(privacy, it.sessionId))

@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.data.followup
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.data.schedule.FutureInstructionStore
@@ -229,8 +231,8 @@ object FollowUpStore {
     private const val FILE_NAME = "state.json"
     private val lock = Any()
 
-    private fun file(context: Context): File =
-        File(File(context.applicationContext.filesDir, DIR), FILE_NAME)
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "$DIR/$FILE_NAME")
 
     private fun loadFile(f: File): FollowUpState {
         if (!f.exists()) return FollowUpState()
@@ -268,23 +270,29 @@ object FollowUpStore {
         }
     }
 
-    private fun mutate(context: Context, transform: (FollowUpState) -> FollowUpState): FollowUpState =
+    private fun mutate(
+        context: Context,
+        assistantId: Uuid,
+        transform: (FollowUpState) -> FollowUpState,
+    ): FollowUpState =
         synchronized(lock) {
-            val f = file(context)
+            val f = file(context, assistantId)
             val next = transform(loadFile(f))
             saveFile(f, next)
             next
         }
 
-    fun load(context: Context): FollowUpState = synchronized(lock) { loadFile(file(context)) }
+    fun load(context: Context, assistantId: Uuid): FollowUpState = synchronized(lock) { loadFile(file(context, assistantId)) }
 
-    fun isEnabled(context: Context): Boolean = load(context).enabled
+    fun isEnabled(context: Context, assistantId: Uuid): Boolean = load(context, assistantId).enabled
 
-    fun setEnabled(context: Context, enabled: Boolean): FollowUpState =
-        mutate(context) { it.copy(enabled = enabled) }
+    fun setEnabled(context: Context,
+        assistantId: Uuid, enabled: Boolean): FollowUpState =
+        mutate(context, assistantId) { it.copy(enabled = enabled) }
 
     fun add(
         context: Context,
+        assistantId: Uuid,
         question: String,
         quote: String,
         title: String,
@@ -297,7 +305,7 @@ object FollowUpStore {
         val cleanConversation = conversationId.trim()
         if (cleanQuestion.isBlank() || cleanConversation.isBlank() || dueAt <= now) return null
         var created: FollowUpItem? = null
-        mutate(context) { state ->
+        mutate(context, assistantId) { state ->
             if (state.items.count { it.status == FollowUpStatus.PENDING } >= MAX_ITEMS) return@mutate state
             val item = FollowUpItem(
                 id = UUID.randomUUID().toString(),
@@ -316,11 +324,12 @@ object FollowUpStore {
 
     private fun updateItem(
         context: Context,
+        assistantId: Uuid,
         id: String,
         transform: (FollowUpItem) -> FollowUpItem,
     ): FollowUpItem? {
         var changed: FollowUpItem? = null
-        mutate(context) { state ->
+        mutate(context, assistantId) { state ->
             val index = state.items.indexOfFirst { it.id == id }
             if (index < 0) return@mutate state
             val next = transform(state.items[index])
@@ -330,11 +339,12 @@ object FollowUpStore {
         return changed
     }
 
-    fun pending(context: Context): List<FollowUpItem> =
-        FollowUpPlanner.pending(load(context).items).sortedBy { it.nextDueAt }
+    fun pending(context: Context, assistantId: Uuid): List<FollowUpItem> =
+        FollowUpPlanner.pending(load(context, assistantId).items).sortedBy { it.nextDueAt }
 
-    fun complete(context: Context, id: String, note: String, now: Long = System.currentTimeMillis()): FollowUpItem? =
-        updateItem(context, id) { item ->
+    fun complete(context: Context,
+        assistantId: Uuid, id: String, note: String, now: Long = System.currentTimeMillis()): FollowUpItem? =
+        updateItem(context, assistantId, id) { item ->
             if (item.status != FollowUpStatus.PENDING) return@updateItem item
             item.copy(
                 status = FollowUpStatus.DONE,
@@ -345,8 +355,9 @@ object FollowUpStore {
             )
         }
 
-    fun cancel(context: Context, id: String, reason: String, now: Long = System.currentTimeMillis()): FollowUpItem? =
-        updateItem(context, id) { item ->
+    fun cancel(context: Context,
+        assistantId: Uuid, id: String, reason: String, now: Long = System.currentTimeMillis()): FollowUpItem? =
+        updateItem(context, assistantId, id) { item ->
             if (item.status != FollowUpStatus.PENDING) return@updateItem item
             item.copy(
                 status = FollowUpStatus.CANCELLED,
@@ -359,40 +370,44 @@ object FollowUpStore {
 
     fun recordDelivered(
         context: Context,
+        assistantId: Uuid,
         id: String,
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         random: Random = Random.Default,
-    ): FollowUpItem? = updateItem(context, id) { item ->
+    ): FollowUpItem? = updateItem(context, assistantId, id) { item ->
         if (item.status != FollowUpStatus.PENDING) item
         else FollowUpPlanner.advanceAfterDelivered(item, now, zone, random)
     }
 
     fun recordFailed(
         context: Context,
+        assistantId: Uuid,
         id: String,
         now: Long,
         error: String,
         zone: ZoneId = ZoneId.systemDefault(),
         random: Random = Random.Default,
-    ): FollowUpItem? = updateItem(context, id) { item ->
+    ): FollowUpItem? = updateItem(context, assistantId, id) { item ->
         if (item.status != FollowUpStatus.PENDING) item
         else FollowUpPlanner.advanceAfterFailed(item, now, error, zone, random)
     }
 
     fun stop(
         context: Context,
+        assistantId: Uuid,
         id: String,
         now: Long,
         note: String,
         error: String = "",
-    ): FollowUpItem? = updateItem(context, id) { item ->
+    ): FollowUpItem? = updateItem(context, assistantId, id) { item ->
         if (item.status != FollowUpStatus.PENDING) item
         else FollowUpPlanner.stopNow(item, now, note, error)
     }
 
-    fun defer(context: Context, id: String, nextDueAt: Long, reason: String): FollowUpItem? =
-        updateItem(context, id) { item ->
+    fun defer(context: Context,
+        assistantId: Uuid, id: String, nextDueAt: Long, reason: String): FollowUpItem? =
+        updateItem(context, assistantId, id) { item ->
             if (item.status != FollowUpStatus.PENDING) return@updateItem item
             item.copy(
                 nextDueAt = nextDueAt,
@@ -402,9 +417,10 @@ object FollowUpStore {
 
     fun markAutoAttempt(
         context: Context,
+        assistantId: Uuid,
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): FollowUpState = mutate(context) {
+    ): FollowUpState = mutate(context, assistantId) {
         it.copy(lastAutoDay = FollowUpPlanner.dayKey(now, zone), lastRunAt = now)
     }
 }

@@ -44,27 +44,28 @@ import me.rerere.rikkahub.data.followup.FollowUpStore
 import me.rerere.rikkahub.ui.pages.home.HomeSkin
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.uuid.Uuid
 
 /**
  * 哨兵页的「主动跟进」：她聊到还没结果的事，或明确让之后问时，记进待续清单；
  * 到点先生只回原对话轻轻问一次，最多 3 次。默认关闭，手动试一次不受限制。
  */
 @Composable
-internal fun FollowUpCard(skin: HomeSkin, hazeState: HazeState) {
+internal fun FollowUpCard(skin: HomeSkin, hazeState: HazeState, assistantId: Uuid) {
     val context = LocalContext.current
-    var state by remember { mutableStateOf(FollowUpStore.load(context)) }
+    var state by remember(assistantId) { mutableStateOf(FollowUpStore.load(context, assistantId)) }
     var confirmItem by remember { mutableStateOf<FollowUpItem?>(null) }
 
     fun refresh() {
-        state = FollowUpStore.load(context)
+        state = FollowUpStore.load(context, assistantId)
     }
 
     LaunchedEffect(context) {
-        FollowUpScheduler.ensureScheduled(context)
+        FollowUpScheduler.ensureScheduled(context, assistantId)
         refresh()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        FollowUpScheduler.ensureScheduled(context)
+        FollowUpScheduler.ensureScheduled(context, assistantId)
         refresh()
     }
 
@@ -100,8 +101,8 @@ internal fun FollowUpCard(skin: HomeSkin, hazeState: HazeState) {
                 SentinelGlassSwitch(
                     checked = state.enabled,
                     onCheckedChange = { checked ->
-                        FollowUpStore.setEnabled(context, checked)
-                        FollowUpScheduler.reschedule(context)
+                        FollowUpStore.setEnabled(context, assistantId, checked)
+                        FollowUpScheduler.reschedule(context, assistantId)
                         refresh()
                     },
                     skin = skin,
@@ -167,7 +168,7 @@ internal fun FollowUpCard(skin: HomeSkin, hazeState: HazeState) {
             title = "现在跟进一次",
             subtitle = "不等定时，立刻回原会话问最早的一条待续；手动试一次不受开关、时间和间隔限制，也不会占用自动跟进的每日一次。",
             onClick = {
-                val started = FollowUpScheduler.triggerNow(context)
+                val started = FollowUpScheduler.triggerNow(context, assistantId)
                 Toast.makeText(
                     context,
                     if (started) "已经请先生现在回来跟进，稍等片刻看看原对话" else "现在没有待续的事",
@@ -192,8 +193,8 @@ internal fun FollowUpCard(skin: HomeSkin, hazeState: HazeState) {
                 TextButton(
                     onClick = {
                         confirmItem = null
-                        FollowUpStore.complete(context, target.id, "她自己在设置里标为已完成")
-                        FollowUpScheduler.reschedule(context)
+                        FollowUpStore.complete(context, assistantId, target.id, "她自己在设置里标为已完成")
+                        FollowUpScheduler.reschedule(context, assistantId)
                         refresh()
                     },
                 ) {

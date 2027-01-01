@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.conversationIntent
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
+import org.koin.core.context.GlobalContext
 
 /** 通知点击回会话时带的 action：与 RouteActivity 其他入口（翻译 / 收音机 / 宠物 / 分享）区分开，也不会和聊天通知的 PendingIntent 撞车。 */
 const val ACTION_NOTIFY_USER_OPEN = "me.rerere.rikkahub.ACTION_NOTIFY_USER_OPEN"
@@ -87,6 +90,14 @@ object NotifyUserNotifier {
         fingerprint: String,
         source: String = "immediate",
     ): NotifyUserDeliverResult {
+        if (isArchivedAssistant(assistantId)) {
+            audit(context, assistantId, conversationId, request, NotifyUserCodes.CANCELLED, "助手已归档，未发送")
+            return NotifyUserDeliverResult(
+                ok = false,
+                code = NotifyUserCodes.CANCELLED,
+                message = "助手已归档，不会发送主动通知",
+            )
+        }
         val now = System.currentTimeMillis()
         val dayKey = localDayKey(now)
         val minuteOfDay = localMinuteOfDay(now)
@@ -197,6 +208,14 @@ object NotifyUserNotifier {
         request: NotifyUserRequest,
         fingerprint: String,
     ): NotifyUserDeliverResult {
+        if (isArchivedAssistant(assistantId)) {
+            audit(context, assistantId, conversationId, request, NotifyUserCodes.CANCELLED, "助手已归档，未安排定时提醒")
+            return NotifyUserDeliverResult(
+                ok = false,
+                code = NotifyUserCodes.CANCELLED,
+                message = "助手已归档，不会安排主动通知",
+            )
+        }
         if (request.delaySeconds <= 0) {
             return deliver(context, assistantId, conversationId, request, fingerprint, source = "immediate")
         }
@@ -319,6 +338,23 @@ object NotifyUserNotifier {
                 NotifyUserSlots.notificationId(assistantId, conversationId),
             )
         }
+    }
+
+    /** 助手归档时撤掉它所有会话的待发主动通知。 */
+    fun cancelAllPending(context: Context, assistantId: String): Int {
+        val conversationIds = NotifyUserPrefs.pending(context)
+            .filter { it.assistantId == assistantId }
+            .map { it.conversationId }
+            .distinct()
+        conversationIds.forEach { cancelPending(context, assistantId, it) }
+        return conversationIds.size
+    }
+
+    private fun isArchivedAssistant(assistantId: String): Boolean {
+        val id = runCatching { kotlin.uuid.Uuid.parse(assistantId) }.getOrNull() ?: return false
+        return runCatching {
+            GlobalContext.get().get<SettingsStore>().settingsFlow.value.isAssistantArchived(id)
+        }.getOrDefault(false)
     }
 
     private fun ensureChannels(context: Context) {

@@ -18,6 +18,7 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadOrganizer
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadPlanner
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadRound
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadStatus
+import kotlin.uuid.Uuid
 
 /** 一次心跳的纯展示项：页面只拿已经拆好的字段来排版。 */
 data class HeartbeatBeatItem(
@@ -80,11 +81,12 @@ data class HeartbeatSelfReadUiState(
 class HeartbeatLoopVM(
     private val appContext: Context,
     private val scope: CoroutineScope,
+    private val assistantId: Uuid,
 ) {
-    var state by mutableStateOf(HeartbeatLoopStore.load(appContext).toUi())
+    var state by mutableStateOf(HeartbeatLoopStore.load(appContext, assistantId).toUi())
         private set
 
-    var selfRead by mutableStateOf(HeartbeatSelfReadOrganizer.state.value.toUi())
+    var selfRead by mutableStateOf(HeartbeatSelfReadOrganizer.state(assistantId).value.toUi())
         private set
 
     var manualBusy by mutableStateOf(false)
@@ -93,7 +95,7 @@ class HeartbeatLoopVM(
     init {
         // 与原来的 collectAsState 一致：进页面就订阅自读状态，离开组合即取消
         scope.launch {
-            HeartbeatSelfReadOrganizer.state.collect { next ->
+            HeartbeatSelfReadOrganizer.state(assistantId).collect { next ->
                 selfRead = next.toUi()
             }
         }
@@ -101,35 +103,35 @@ class HeartbeatLoopVM(
 
     /** 首次进入页面时（LaunchedEffect(Unit)）刷新自读状态；开着就确保看门狗已排上。 */
     fun onEnter() {
-        HeartbeatSelfReadOrganizer.refresh(appContext)
-        if (state.enabled) HeartbeatLoopWorker.ensureScheduled(appContext)
+        HeartbeatSelfReadOrganizer.refresh(appContext, assistantId)
+        if (state.enabled) HeartbeatLoopWorker.ensureScheduled(appContext, assistantId)
     }
 
     /** 开关整行点击：落盘后按新状态排上或取消看门狗。 */
     fun toggleEnabled() {
-        val next = HeartbeatLoopStore.setEnabled(appContext, !state.enabled)
+        val next = HeartbeatLoopStore.setEnabled(appContext, assistantId, !state.enabled)
         state = next.toUi()
         if (next.enabled) {
-            HeartbeatLoopWorker.ensureScheduled(appContext)
+            HeartbeatLoopWorker.ensureScheduled(appContext, assistantId)
         } else {
-            HeartbeatLoopWorker.cancel(appContext)
+            HeartbeatLoopWorker.cancel(appContext, assistantId)
         }
     }
 
     /** 默认间隔加减（-5 / +5），落盘后确保看门狗已排上。 */
     fun changeInterval(deltaMinutes: Int) {
         state = HeartbeatLoopStore
-            .setIntervalMinutes(appContext, state.intervalMinutes + deltaMinutes)
+            .setIntervalMinutes(appContext, assistantId, state.intervalMinutes + deltaMinutes)
             .toUi()
-        HeartbeatLoopWorker.ensureScheduled(appContext)
+        HeartbeatLoopWorker.ensureScheduled(appContext, assistantId)
     }
 
     /** 默认间隔和连续醒来上限一起改；用户填多少就按合法范围落盘，下一次从改完的默认间隔排起。 */
     fun setSchedule(intervalMinutes: Int, maxConsecutiveWakes: Int) {
         state = HeartbeatLoopStore
-            .setSchedule(appContext, intervalMinutes, maxConsecutiveWakes)
+            .setSchedule(appContext, assistantId, intervalMinutes, maxConsecutiveWakes)
             .toUi()
-        if (state.enabled) HeartbeatLoopWorker.ensureScheduled(appContext)
+        if (state.enabled) HeartbeatLoopWorker.ensureScheduled(appContext, assistantId)
     }
 
     /** 「现在醒一次」：在 IO 线程叫醒，结束（含异常）后重新读状态并收起忙碌标记。 */
@@ -138,25 +140,25 @@ class HeartbeatLoopVM(
             manualBusy = true
             try {
                 withContext(Dispatchers.IO) {
-                    HeartbeatLoopEngine.tick(appContext, manual = true)
+                    HeartbeatLoopEngine.tick(appContext, assistantId = assistantId, manual = true)
                 }
             } finally {
-                state = HeartbeatLoopStore.load(appContext).toUi()
+                state = HeartbeatLoopStore.load(appContext, assistantId).toUi()
                 manualBusy = false
             }
         }
     }
 
     fun startSelfRead() {
-        HeartbeatSelfReadOrganizer.start(appContext)
+        HeartbeatSelfReadOrganizer.start(appContext, assistantId)
     }
 
     fun stopSelfRead() {
-        HeartbeatSelfReadOrganizer.stop()
+        HeartbeatSelfReadOrganizer.stop(assistantId)
     }
 
     fun restartSelfRead() {
-        HeartbeatSelfReadOrganizer.restart(appContext)
+        HeartbeatSelfReadOrganizer.restart(appContext, assistantId)
     }
 }
 

@@ -11,15 +11,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.time.ZoneId
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.koin.core.context.GlobalContext
+import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.HEARTBEAT_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.conversationIntent
-import me.rerere.rikkahub.data.game.GamePrefs
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
 import me.rerere.rikkahub.data.heartbeat.HeartbeatStore
 import me.rerere.rikkahub.utils.base64Encode
 
 private const val EXTRA_KIND = "presence_kind"
 private const val EXTRA_AT = "presence_at"
+private const val EXTRA_ASSISTANT_ID = "presence_assistant_id"
 private const val ALARM_ACTION = "me.rerere.rikkahub.PRESENCE_ALARM"
 private const val REQUEST_ALARM = 4300
 private const val REQUEST_CHAT = 4301
@@ -27,7 +33,6 @@ private const val REQUEST_MEETING = 4302
 private const val NOTIFY_PRESENCE = 4301
 private const val NOTIFY_MEETING = 4302
 private const val MAX_MINUTES = 7 * 24 * 60
-private const val FALLBACK_CHAT_ID = "conversationId"
 
 /** 一次要弹的提醒。isMeeting 为 true 时点通知会带开场白开新对话。 */
 data class PresenceEvent(
@@ -47,19 +52,24 @@ object PresenceScheduler {
     /** 见面通知点的那个 action；RouteActivity 需要按它开新对话并带上开场白（见交付报告接线）。 */
     const val ACTION_MEETING = "me.rerere.rikkahub.ACTION_PRESENCE_MEETING"
     const val EXTRA_MEETING_PROMPT = "presence_meeting_prompt"
+    const val EXTRA_ASSISTANT_ID = "me.rerere.rikkahub.PRESENCE_ASSISTANT_ID"
 
     private fun alarmManager(context: Context): AlarmManager? =
         context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
-    private fun alarmPendingIntent(context: Context, kind: String, atMs: Long): PendingIntent {
+    /** 每助手独立 requestCode / 通知 id，避免取消或重排 A 影响 B。 */
+    private fun slot(assistantId: Uuid): Int = kotlin.math.abs(assistantId.hashCode() % 10_000) * 10
+
+    private fun alarmPendingIntent(context: Context, assistantId: Uuid, kind: String, atMs: Long): PendingIntent {
         val intent = Intent(context, PresenceAlarmReceiver::class.java).apply {
             action = ALARM_ACTION
             putExtra(EXTRA_KIND, kind)
             putExtra(EXTRA_AT, atMs)
+            putExtra(EXTRA_ASSISTANT_ID, assistantId.toString())
         }
         return PendingIntent.getBroadcast(
             context,
-            REQUEST_ALARM,
+            REQUEST_ALARM + slot(assistantId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -73,18 +83,28 @@ object PresenceScheduler {
     }
 
     /** 设置改了、开机了、到点响完了，都调这个：清掉旧闹钟，重新挂最近的一条。 */
+    /** 按所有已配置助手 UUID 分别挂闹钟。 */
+    fun rescheduleAll(context: Context) {
+        val ids = runCatching {
+            GlobalContext.get().get<me.rerere.rikkahub.data.datastore.SettingsStore>()
+                .settingsFlow.value.assistants.map { it.id }
+        }.getOrDefault(emptyList())
+        ids.forEach { id -> runCatching { reschedule(context, id) } }
+    }
+
     @Synchronized
-    fun reschedule(context: Context) {
+    fun reschedule(context: Context, assistantId: Uuid) {
         val app = context.applicationContext
         val am = alarmManager(app) ?: return
-        val stale = alarmPendingIntent(app, "", 0L)
+        val stale = alarmPendingIntent(app, assistantId, "", 0L)
         runCatching { am.cancel(stale) }
+        if (isArchived(assistantId)) return
 
-        val state = PresenceStore.load(app)
+        val state = PresenceStore.load(app, assistantId)
         val now = System.currentTimeMillis()
-        val next = nextEvent(app, state, now) ?: return
+        val next = nextEvent(app, assistantId, state, now) ?: return
         val at = maxOf(next.atMs, now + 1_000L)
-        val pi = alarmPendingIntent(app, next.kind, at)
+        val pi = alarmPendingIntent(app, assistantId, next.kind, at)
         runCatching {
             if (exactAlarmAvailable(app)) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -94,28 +114,29 @@ object PresenceScheduler {
         }
     }
 
-    fun cancel(context: Context) {
+    fun cancel(context: Context, assistantId: Uuid) {
         val app = context.applicationContext
         val am = alarmManager(app) ?: return
-        val pi = alarmPendingIntent(app, "", 0L)
+        val pi = alarmPendingIntent(app, assistantId, "", 0L)
         runCatching { am.cancel(pi) }
     }
 
     /** 闹钟到点：确认规则还开着 → 弹通知（没权限就什么也不发生）→ 记一笔 → 算下一条。 */
     @Synchronized
-    fun onAlarm(context: Context, kind: String, atMs: Long) {
+    fun onAlarm(context: Context, assistantId: Uuid, kind: String, atMs: Long) {
         val app = context.applicationContext
+        if (isArchived(assistantId)) return
         if (kind.isBlank()) {
-            reschedule(app)
+            reschedule(app, assistantId)
             return
         }
-        val state = PresenceStore.load(app)
+        val state = PresenceStore.load(app, assistantId)
         if (!isKindEnabled(state, kind)) {
-            reschedule(app)
+            reschedule(app, assistantId)
             return
         }
         val now = System.currentTimeMillis()
-        val anchor = if (kind == PresenceKind.IDLE) idleAnchor(app, state) else state.idleNotifiedFor
+        val anchor = if (kind == PresenceKind.IDLE) idleAnchor(app, assistantId, state) else state.idleNotifiedFor
         val content = contentFor(kind, state)
         val event = PresenceEvent(
             kind = kind,
@@ -125,7 +146,7 @@ object PresenceScheduler {
             prompt = content.third,
             isMeeting = PresenceKind.isMoment(kind),
         )
-        PresenceNotifier.show(app, event)
+        PresenceNotifier.show(app, assistantId, event)
 
         val updated = when (kind) {
             PresenceKind.DAILY -> state.copy(
@@ -145,12 +166,12 @@ object PresenceScheduler {
             )
             else -> state.copy(lastFiredAt = now, lastFiredKind = kind)
         }
-        PresenceStore.save(app, updated)
-        reschedule(app)
+        PresenceStore.save(app, assistantId, updated)
+        reschedule(app, assistantId)
     }
 
     /** 点「现在试一下」：不依赖规则和权限状态，能弹就弹一条测试通知。 */
-    fun fireTest(context: Context): Boolean {
+    fun fireTest(context: Context, assistantId: Uuid): Boolean {
         val app = context.applicationContext
         val event = PresenceEvent(
             kind = PresenceKind.DAILY,
@@ -159,7 +180,7 @@ object PresenceScheduler {
             atMs = System.currentTimeMillis(),
             isMeeting = false,
         )
-        return PresenceNotifier.show(app, event)
+        return PresenceNotifier.show(app, assistantId, event)
     }
 
     /**
@@ -168,6 +189,7 @@ object PresenceScheduler {
      */
     fun nextEvent(
         context: Context,
+        assistantId: Uuid,
         state: PresenceSettings,
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
@@ -197,7 +219,7 @@ object PresenceScheduler {
                 candidates += eventOf(PresenceKind.INTERVAL, state, at)
             }
             if (state.idleEnabled) {
-                val anchor = idleAnchor(app, state)
+                val anchor = idleAnchor(app, assistantId, state)
                 if (anchor > 0L && anchor != state.idleNotifiedFor) {
                     val minutes = state.idleMinutes.coerceIn(1, MAX_MINUTES)
                     var at = anchor + minutes * 60_000L
@@ -262,8 +284,8 @@ object PresenceScheduler {
             else -> Triple("他来找你", "来看看我吧，等你。", null)
         }
 
-    private fun idleAnchor(context: Context, state: PresenceSettings): Long =
-        maxOf(HeartbeatStore.lastUserMessageAt(context), state.idleAnchorAt)
+    private fun idleAnchor(context: Context, assistantId: Uuid, state: PresenceSettings): Long =
+        maxOf(HeartbeatStore.lastUserMessageAt(context, assistantId), state.idleAnchorAt)
 
     private fun isKindEnabled(state: PresenceSettings, kind: String): Boolean {
         if (PresenceKind.isMoment(kind)) {
@@ -283,20 +305,24 @@ object PresenceScheduler {
             else -> false
         }
     }
+
+    private fun isArchived(assistantId: Uuid): Boolean = runCatching {
+        GlobalContext.get().get<SettingsStore>().settingsFlow.value.isAssistantArchived(assistantId)
+    }.getOrDefault(false)
 }
 
 /** 通知本身：复用「心跳」渠道（高优先级，会像消息一样横幅弹出），点开进对话。 */
 internal object PresenceNotifier {
     @SuppressLint("MissingPermission")
-    fun show(context: Context, event: PresenceEvent): Boolean {
+    fun show(context: Context, assistantId: Uuid, event: PresenceEvent): Boolean {
         val app = context.applicationContext
         val manager = NotificationManagerCompat.from(app)
         // 用 areNotificationsEnabled 判断：Android 13 以下是系统总开关，13+ 也涵盖 POST_NOTIFICATIONS
         if (!manager.areNotificationsEnabled()) return false
         val contentIntent = if (event.isMeeting) {
-            meetingIntent(app, event.prompt.orEmpty())
+            meetingIntent(app, assistantId, event.prompt.orEmpty())
         } else {
-            chatIntent(app)
+            chatIntent(app, assistantId)
         }
         val notification = NotificationCompat.Builder(app, HEARTBEAT_NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -312,28 +338,34 @@ internal object PresenceNotifier {
             .build()
         return runCatching {
             manager.notify(
-                if (event.isMeeting) NOTIFY_MEETING else NOTIFY_PRESENCE,
+                (if (event.isMeeting) NOTIFY_MEETING else NOTIFY_PRESENCE) + slot(assistantId),
                 notification,
             )
             true
         }.getOrDefault(false)
     }
 
-    private fun chatIntent(context: Context): PendingIntent {
-        val lastId = GamePrefs.lastConversationId(context)
-            ?.takeIf { id -> runCatching { Uuid.parse(id) }.isSuccess }
-        val intent = if (lastId != null) {
-            conversationIntent(context, lastId).apply {
+    private fun chatIntent(context: Context, assistantId: Uuid): PendingIntent {
+        // 只打开属于该助手的最近会话，绝不借用全局 lastConversationId 串到其他助手。
+        val ownId = runCatching {
+            runBlocking(Dispatchers.IO) {
+                GlobalContext.get().get<ConversationRepository>()
+                    .getRecentConversations(assistantId, limit = 1).firstOrNull()?.id
+            }
+        }.getOrNull()
+        val intent = if (ownId != null) {
+            conversationIntent(context, ownId).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         } else {
             Intent(context, RouteActivity::class.java).apply {
+                putExtra(EXTRA_ASSISTANT_ID, assistantId.toString())
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
         }
         return PendingIntent.getActivity(
             context,
-            REQUEST_CHAT,
+            REQUEST_CHAT + slot(assistantId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -343,18 +375,16 @@ internal object PresenceNotifier {
      * 见面通知：action 让主窗口接线后的 RouteActivity 开新对话并把开场白填进输入框；
      * 同时带上 conversationId 作为没接线时的兜底（旧逻辑会回到最近对话，不会崩）。
      */
-    private fun meetingIntent(context: Context, prompt: String): PendingIntent {
+    private fun meetingIntent(context: Context, assistantId: Uuid, prompt: String): PendingIntent {
         val intent = Intent(context, RouteActivity::class.java).apply {
             action = PresenceScheduler.ACTION_MEETING
             putExtra(PresenceScheduler.EXTRA_MEETING_PROMPT, prompt.base64Encode())
-            GamePrefs.lastConversationId(context)
-                ?.takeIf { id -> runCatching { Uuid.parse(id) }.isSuccess }
-                ?.let { putExtra(FALLBACK_CHAT_ID, it) }
+            putExtra(PresenceScheduler.EXTRA_ASSISTANT_ID, assistantId.toString())
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return PendingIntent.getActivity(
             context,
-            REQUEST_MEETING,
+            REQUEST_MEETING + slot(assistantId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -366,7 +396,9 @@ class PresenceAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val kind = intent.getStringExtra(EXTRA_KIND).orEmpty()
         val atMs = intent.getLongExtra(EXTRA_AT, 0L)
-        runCatching { PresenceScheduler.onAlarm(context, kind, atMs) }
+        val rawId = intent.getStringExtra(PresenceScheduler.EXTRA_ASSISTANT_ID).orEmpty()
+        val assistantId = runCatching { Uuid.parse(rawId) }.getOrNull() ?: return
+        runCatching { PresenceScheduler.onAlarm(context, assistantId, kind, atMs) }
     }
 }
 
@@ -380,6 +412,6 @@ class PresenceBootReceiver : BroadcastReceiver() {
         ) {
             return
         }
-        runCatching { PresenceScheduler.reschedule(context) }
+        runCatching { PresenceScheduler.rescheduleAll(context) }
     }
 }

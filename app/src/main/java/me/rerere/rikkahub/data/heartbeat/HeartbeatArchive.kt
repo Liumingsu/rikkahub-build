@@ -6,6 +6,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 import java.security.MessageDigest
 
 /**
@@ -121,16 +123,15 @@ object HeartbeatArchiveStore {
         .thenBy { it.index }
         .thenByDescending { it.importedAt }
 
-    @Volatile
-    private var cache: HeartbeatArchiveState? = null
+    private val caches = java.util.concurrent.ConcurrentHashMap<Uuid, HeartbeatArchiveState>()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     @Synchronized
-    fun load(context: Context): List<HeartbeatRecord> {
-        cache?.let { return it.records }
-        val target = file(context)
+    fun load(context: Context, assistantId: Uuid): List<HeartbeatRecord> {
+        caches[assistantId]?.let { return it.records }
+        val target = file(context, assistantId)
         val parsed = if (!target.exists()) {
             HeartbeatArchiveState()
         } else {
@@ -146,7 +147,7 @@ object HeartbeatArchiveStore {
             }
         }
         val sorted = parsed.copy(records = parsed.records.sortedWith(order))
-        cache = sorted
+        caches[assistantId] = sorted
         return sorted.records
     }
 
@@ -154,16 +155,16 @@ object HeartbeatArchiveStore {
      * 合并一次导入。与现有记录相同的心跳（包括同一批里重复出现的）会被跳过。
      */
     @Synchronized
-    fun import(context: Context, incoming: List<HeartbeatRecord>): HeartbeatImportResult {
-        val current = load(context)
+    fun import(context: Context, assistantId: Uuid, incoming: List<HeartbeatRecord>): HeartbeatImportResult {
+        val current = load(context, assistantId)
         val known = current.mapTo(HashSet()) { it.id }
         val fresh = incoming.filter { it.id.isNotBlank() && it.text.isNotBlank() && known.add(it.id) }
         if (fresh.isEmpty()) {
             return HeartbeatImportResult(added = 0, skipped = incoming.size, total = current.size)
         }
         val next = HeartbeatArchiveState(records = (current + fresh).sortedWith(order))
-        writeTextAtomic(file(context), json.encodeToString(HeartbeatArchiveState.serializer(), next))
-        cache = next
+        writeTextAtomic(file(context, assistantId), json.encodeToString(HeartbeatArchiveState.serializer(), next))
+        caches[assistantId] = next
         return HeartbeatImportResult(
             added = fresh.size,
             skipped = incoming.size - fresh.size,

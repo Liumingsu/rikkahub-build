@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.schedule
 
 import android.content.Context
+import kotlin.uuid.Uuid
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -25,10 +26,10 @@ import java.time.ZoneId
  * #074 起 `future_instruction_create` 支持 repeat=once（旧行为）/daily/interval：
  * 约定会在每次触发时回到创建时的原会话、由原助手执行，并按 allowed_tools 白名单装配工具。
  */
-internal fun buildFutureInstructionTools(context: Context): List<Tool> = listOf(
-    futureInstructionCreateTool(context),
-    futureInstructionListTool(context),
-    futureInstructionCancelTool(context),
+internal fun buildFutureInstructionTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
+    futureInstructionCreateTool(context, assistantId),
+    futureInstructionListTool(context, assistantId),
+    futureInstructionCancelTool(context, assistantId),
 )
 
 private fun JsonObject.str(key: String): String? =
@@ -37,7 +38,7 @@ private fun JsonObject.str(key: String): String? =
 private fun JsonObject.int(key: String): Int? =
     runCatching { (this[key] as? JsonPrimitive)?.intOrNull }.getOrNull()
 
-private fun futureInstructionCreateTool(context: Context): Tool = Tool(
+private fun futureInstructionCreateTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "future_instruction_create",
     description = """
         定一条「给未来的指令」（一次性）或「约定」（反复触发）：到点时把 instruction 这句话交给助手（就是未来的你自己）。
@@ -135,8 +136,9 @@ private fun futureInstructionCreateTool(context: Context): Tool = Tool(
                     if (problem != null) {
                         errorPayload(problem)
                     } else {
-                        // 一次性指令保持旧行为：不绑定创建时会话，触发时仍按当时的 lastConversationId 投递。
+                        // 一次性指令按所属助手 UUID 归属，触发时只投递到该助手的会话。
                         val item = FutureInstructionStore.create(
+                            assistantId = assistantId.toString(),
                             context = context,
                             instruction = instruction,
                             triggerAt = triggerAt,
@@ -209,7 +211,9 @@ private fun futureInstructionCreateTool(context: Context): Tool = Tool(
                             if (problem != null) {
                                 errorPayload(problem)
                             } else {
-                                val origin = runCatching { AgreementOriginResolver.resolve(context) }.getOrNull()
+                                val origin = runCatching {
+                                    AgreementOriginResolver.resolve(context, assistantId = assistantId)
+                                }.getOrNull()
                                 if (origin == null) {
                                     errorPayload("现在找不到当前会话，没法把约定绑到原会话和原助手；请先打开一个会话再试")
                                 } else {
@@ -252,12 +256,12 @@ private fun futureInstructionCreateTool(context: Context): Tool = Tool(
     },
 )
 
-private fun futureInstructionListTool(context: Context): Tool = Tool(
+private fun futureInstructionListTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "future_instruction_list",
     description = "看定下的「给未来的指令」和「约定」（包括等待中、已暂停、最近触发/取消的）。要取消、编辑或避免重复定时，先看一眼。id 用方括号里的前八位。",
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
     execute = {
-        val items = FutureInstructionStore.all(context)
+        val items = FutureInstructionStore.all(context, assistantId)
         if (items.isEmpty()) {
             listOf(UIMessagePart.Text("还没有定下给未来的指令或约定。"))
         } else {
@@ -318,7 +322,7 @@ private fun futureInstructionListTool(context: Context): Tool = Tool(
     },
 )
 
-private fun futureInstructionCancelTool(context: Context): Tool = Tool(
+private fun futureInstructionCancelTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "future_instruction_cancel",
     description = "取消一条还没结束的「给未来的指令」或「约定」（等待中或已暂停都可以；一次性已触发的取消不了）。id 用 future_instruction_list 里方括号里的前八位（或完整 id）。",
     parameters = {
@@ -337,7 +341,7 @@ private fun futureInstructionCancelTool(context: Context): Tool = Tool(
         if (raw.isBlank()) {
             errorPayload("没给 id")
         } else {
-            val candidates = FutureInstructionStore.all(context).filter {
+            val candidates = FutureInstructionStore.all(context, assistantId).filter {
                 it.status == FutureInstructionStatus.PENDING ||
                     (it.status == FutureInstructionStatus.PAUSED && it.agreement != null)
             }
@@ -349,7 +353,7 @@ private fun futureInstructionCancelTool(context: Context): Tool = Tool(
                 matches.size > 1 -> errorPayload("匹配到多条还没结束的指令/约定，请给更长的 id")
                 else -> {
                     val hit = matches.first()
-                    val ok = FutureInstructionStore.cancel(context, hit.id)
+                    val ok = FutureInstructionStore.cancel(context, assistantId, hit.id)
                     val payload = buildJsonObject {
                         put("success", ok)
                         if (ok) {

@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.moments
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import android.net.Uri
 import java.io.File
 import kotlin.uuid.Uuid
@@ -121,15 +122,15 @@ object MomentsStore {
 
     private const val FILE_NAME = "state.json"
     private const val IMAGE_DIR = "moments/images"
-    private const val IMAGE_PREFIX = "$IMAGE_DIR/"
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "moments/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "moments/$FILE_NAME")
 
-    private fun imagesDir(context: Context): File =
-        File(context.applicationContext.filesDir, IMAGE_DIR).apply { mkdirs() }
+    private fun imagePrefix(context: Context, assistantId: Uuid): String =
+        LegacyOwnerStore.current(context).relativeDataPath(assistantId, IMAGE_DIR) + "/"
+
+    private fun imagesDir(context: Context, assistantId: Uuid): File =
+        File(context.applicationContext.filesDir, imagePrefix(context, assistantId)).apply { mkdirs() }
 
     private fun normalizeActor(value: String?): String? = when (value?.trim()) {
         AUTHOR_ME -> AUTHOR_ME
@@ -137,9 +138,9 @@ object MomentsStore {
         else -> null
     }
 
-    private fun sanitizeImages(images: List<String>?): List<String> = images.orEmpty()
+    private fun sanitizeImages(images: List<String>?, prefix: String): List<String> = images.orEmpty()
         .map { it.trim() }
-        .filter { it.startsWith(IMAGE_PREFIX) && !it.contains("..") && !it.contains('\\') }
+        .filter { it.startsWith(prefix) && !it.contains("..") && !it.contains('\\') }
         .distinct()
         .take(MAX_IMAGES)
 
@@ -212,7 +213,7 @@ object MomentsStore {
         }
     }
 
-    private fun migrate(raw: StoredMomentsState): MomentsState {
+    private fun migrate(raw: StoredMomentsState, prefix: String): MomentsState {
         val now = System.currentTimeMillis()
         val seenPostIds = mutableSetOf<String>()
         val posts = raw.posts.orEmpty().map { stored ->
@@ -246,7 +247,7 @@ object MomentsStore {
                 id = id,
                 author = author,
                 text = stored.text.orEmpty().trim().take(MAX_TEXT_LENGTH),
-                images = sanitizeImages(stored.images),
+                images = sanitizeImages(stored.images, prefix),
                 createdAt = stored.createdAt?.takeIf { it > 0L } ?: now,
                 likedBy = likedBy,
                 legacyLikes = legacyLikes,
@@ -257,12 +258,13 @@ object MomentsStore {
     }
 
     @Synchronized
-    fun load(context: Context): MomentsState {
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): MomentsState {
+        val f = file(context, assistantId)
         if (!f.exists()) return MomentsState()
         return runCatching {
             val raw = momentsJson.decodeFromString<StoredMomentsState>(f.readText())
-            migrate(raw)
+            migrate(raw, imagePrefix(context, assistantId))
         }.getOrElse {
             // 损坏的存档先另存一份（最多留最近两份），再回落为空
             runCatching {
@@ -279,8 +281,9 @@ object MomentsStore {
 
     /** 写盘成功返回 true；调用方据此决定是否向页面/模型报告成功。 */
     @Synchronized
-    private fun save(context: Context, state: MomentsState): Boolean = runCatching {
-        val target = file(context)
+    private fun save(context: Context,
+        assistantId: Uuid, state: MomentsState): Boolean = runCatching {
+        val target = file(context, assistantId)
         val tmp = File(target.parentFile, "$FILE_NAME.tmp")
         tmp.writeText(momentsJson.encodeToString(state.copy(posts = state.posts.takeLast(MAX_POSTS))))
         if (!tmp.renameTo(target)) {
@@ -300,6 +303,7 @@ object MomentsStore {
     @Synchronized
     fun addPost(
         context: Context,
+        assistantId: Uuid,
         author: String,
         text: String,
         images: List<String> = emptyList(),
@@ -307,7 +311,7 @@ object MomentsStore {
     ): MomentPost? {
         val who = normalizeActor(author) ?: return null
         val cleanText = text.trim().take(MAX_TEXT_LENGTH)
-        val cleanImages = sanitizeImages(images)
+        val cleanImages = sanitizeImages(images, imagePrefix(context, assistantId))
         if (cleanText.isEmpty() && cleanImages.isEmpty()) return null
         val post = MomentPost(
             author = who,
@@ -315,8 +319,8 @@ object MomentsStore {
             images = cleanImages,
             createdAt = now,
         )
-        val state = load(context)
-        if (!save(context, state.copy(posts = state.posts + post))) return null
+        val state = load(context, assistantId)
+        if (!save(context, assistantId, state.copy(posts = state.posts + post))) return null
         return post
     }
 
@@ -327,13 +331,14 @@ object MomentsStore {
     @Synchronized
     fun setLike(
         context: Context,
+        assistantId: Uuid,
         id: String,
         actor: String,
         liked: Boolean,
     ): MomentOutcome<MomentPost> {
         val who = normalizeActor(actor)
             ?: return MomentOutcome.Failure("invalid_actor", "不知道是谁在点赞")
-        val state = load(context)
+        val state = load(context, assistantId)
         val target = state.posts.firstOrNull { it.id == id }
             ?: return MomentOutcome.Failure("not_found", "这条朋友圈已经找不到了")
         if ((who in target.likedBy) == liked) {
@@ -342,7 +347,7 @@ object MomentsStore {
         val updated = target.copy(
             likedBy = if (liked) target.likedBy + who else target.likedBy - who,
         )
-        val saved = save(context, state.copy(posts = state.posts.map { if (it.id == id) updated else it }))
+        val saved = save(context, assistantId, state.copy(posts = state.posts.map { if (it.id == id) updated else it }))
         return if (saved) {
             MomentOutcome.Success(updated)
         } else {
@@ -354,16 +359,17 @@ object MomentsStore {
     @Synchronized
     fun toggleLike(
         context: Context,
+        assistantId: Uuid,
         id: String,
         actor: String = AUTHOR_ME,
     ): MomentPost? {
         val who = normalizeActor(actor) ?: return null
-        val state = load(context)
+        val state = load(context, assistantId)
         val target = state.posts.firstOrNull { it.id == id } ?: return null
         val updated = target.copy(
             likedBy = if (who in target.likedBy) target.likedBy - who else target.likedBy + who,
         )
-        if (!save(context, state.copy(posts = state.posts.map { if (it.id == id) updated else it }))) {
+        if (!save(context, assistantId, state.copy(posts = state.posts.map { if (it.id == id) updated else it }))) {
             return null
         }
         return updated
@@ -376,6 +382,7 @@ object MomentsStore {
     @Synchronized
     fun addComment(
         context: Context,
+        assistantId: Uuid,
         postId: String,
         author: String,
         text: String,
@@ -384,7 +391,7 @@ object MomentsStore {
     ): MomentOutcome<MomentComment> {
         val who = normalizeActor(author)
             ?: return MomentOutcome.Failure("invalid_actor", "不知道是谁在评论")
-        val state = load(context)
+        val state = load(context, assistantId)
         val post = state.posts.firstOrNull { it.id == postId }
             ?: return MomentOutcome.Failure("not_found", "这条朋友圈已经找不到了")
         val cleanText = text.trim()
@@ -411,7 +418,7 @@ object MomentsStore {
             createdAt = now,
         )
         val updated = post.copy(comments = post.comments + comment)
-        val saved = save(context, state.copy(posts = state.posts.map { if (it.id == postId) updated else it }))
+        val saved = save(context, assistantId, state.copy(posts = state.posts.map { if (it.id == postId) updated else it }))
         return if (saved) {
             MomentOutcome.Success(comment)
         } else {
@@ -428,19 +435,20 @@ object MomentsStore {
     @Synchronized
     fun deletePost(
         context: Context,
+        assistantId: Uuid,
         id: String,
         actor: String,
     ): MomentOutcome<MomentPost> {
         val who = normalizeActor(actor)
             ?: return MomentOutcome.Failure("invalid_actor", "不知道是谁在删除")
-        val state = load(context)
+        val state = load(context, assistantId)
         val target = state.posts.firstOrNull { it.id == id }
             ?: return MomentOutcome.Failure("not_found", "这条朋友圈已经找不到了")
         if (who != AUTHOR_ME && target.author != who) {
             return MomentOutcome.Failure("forbidden", "只能删除自己发布的动态")
         }
         val remaining = state.posts.filterNot { it.id == id }
-        if (!save(context, state.copy(posts = remaining))) {
+        if (!save(context, assistantId, state.copy(posts = remaining))) {
             return MomentOutcome.Failure("save_failed", "没保存成功，请稍后再试")
         }
         val stillUsed = remaining.flatMap { it.images }.toSet()
@@ -455,7 +463,8 @@ object MomentsStore {
      * 只接受图片，先写 .tmp 再重命名。工具不接收任意路径，只有宿主的选图流程会调用这里。
      */
     @Synchronized
-    fun importImage(context: Context, uri: Uri): String? {
+    fun importImage(context: Context,
+        assistantId: Uuid, uri: Uri): String? {
         return runCatching {
             val resolver = context.applicationContext.contentResolver
             val mime = resolver.getType(uri)?.lowercase()
@@ -466,7 +475,7 @@ object MomentsStore {
                 "image/gif" -> "gif"
                 else -> "jpg"
             }
-            val dir = imagesDir(context)
+            val dir = imagesDir(context, assistantId)
             val name = "${Uuid.random()}.$ext"
             val tmp = File(dir, "$name.tmp")
             val target = File(dir, name)
@@ -485,7 +494,7 @@ object MomentsStore {
                     return null
                 }
             }
-            "$IMAGE_PREFIX$name"
+            "${imagePrefix(context, assistantId)}$name"
         }.getOrNull()
     }
 }

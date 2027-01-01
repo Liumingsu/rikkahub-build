@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /**
  * 角色手机记录的本地存档。
@@ -25,30 +27,36 @@ object RolePhoneStore {
     }
 
     /** 页面收集它就能实时看到角色手机的变化；初值是内置示例。 */
-    private val _content = MutableStateFlow(RolePhoneState().toContent())
-    val contentFlow: StateFlow<RolePhoneContent> = _content.asStateFlow()
+    private val _contents = java.util.concurrent.ConcurrentHashMap<Uuid, MutableStateFlow<RolePhoneContent>>()
+    fun contentFlow(assistantId: Uuid): StateFlow<RolePhoneContent> =
+        _contents.getOrPut(assistantId) { MutableStateFlow(RolePhoneState().toContent()) }.asStateFlow()
 
-    fun stateFile(context: Context): File =
-        File(File(context.applicationContext.filesDir, DIRECTORY_NAME), STATE_FILE_NAME)
+    fun stateFile(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "$DIRECTORY_NAME/$STATE_FILE_NAME")
 
     @Synchronized
-    fun load(context: Context): RolePhoneState {
-        val state = readState(stateFile(context))
-        _content.value = state.toContent()
+    fun load(context: Context,
+        assistantId: Uuid): RolePhoneState {
+        val state = readState(stateFile(context, assistantId))
+        _contents.getOrPut(assistantId) { MutableStateFlow(RolePhoneState().toContent()) }.value = state.toContent()
         return state
     }
 
-    fun loadContent(context: Context): RolePhoneContent = load(context).toContent()
+    fun loadContent(context: Context,
+        assistantId: Uuid): RolePhoneContent = load(context, assistantId).toContent()
 
     /** 回到页面时重新读一次存档，保证看到别处（比如工具调用）写下的内容。 */
-    fun refresh(context: Context) {
-        load(context)
+    fun refresh(context: Context,
+        assistantId: Uuid) {
+        load(context, assistantId)
     }
 
     @Synchronized
-    fun save(context: Context, state: RolePhoneState) {
-        if (writeState(stateFile(context), state)) {
-            _content.value = state.toContent()
+    fun save(context: Context,
+        assistantId: Uuid,
+        state: RolePhoneState) {
+        if (writeState(stateFile(context, assistantId), state)) {
+            _contents.getOrPut(assistantId) { MutableStateFlow(RolePhoneState().toContent()) }.value = state.toContent()
         }
     }
 
@@ -57,11 +65,13 @@ object RolePhoneStore {
      * 每次写入都会把 updatedAt 记为当前时间。
      */
     @Synchronized
-    fun update(context: Context, transform: (RolePhoneState) -> RolePhoneState): RolePhoneState? {
-        val current = readState(stateFile(context))
+    fun update(context: Context,
+        assistantId: Uuid,
+        transform: (RolePhoneState) -> RolePhoneState): RolePhoneState? {
+        val current = readState(stateFile(context, assistantId))
         val next = transform(current).copy(updatedAt = System.currentTimeMillis())
-        if (!writeState(stateFile(context), next)) return null
-        _content.value = next.toContent()
+        if (!writeState(stateFile(context, assistantId), next)) return null
+        _contents.getOrPut(assistantId) { MutableStateFlow(RolePhoneState().toContent()) }.value = next.toContent()
         return next
     }
 

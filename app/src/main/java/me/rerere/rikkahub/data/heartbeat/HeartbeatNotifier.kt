@@ -14,7 +14,8 @@ import me.rerere.rikkahub.RouteActivity
 internal object HeartbeatNotifier {
     private const val NOTIFICATION_ID = 4101
 
-    fun show(context: Context, title: String, text: String): Boolean {
+    fun show(context: Context, assistantId: kotlin.uuid.Uuid, title: String, text: String): Boolean {
+        val notificationId = 4101 + kotlin.math.abs(assistantId.hashCode() % 1000)
         val manager = NotificationManagerCompat.from(context)
         if (runCatching { manager.areNotificationsEnabled() }.getOrDefault(false).not()) {
             return false
@@ -24,7 +25,7 @@ internal object HeartbeatNotifier {
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            NOTIFICATION_ID,
+            notificationId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -44,7 +45,7 @@ internal object HeartbeatNotifier {
             .build()
 
         return runCatching {
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(notificationId, notification)
             true
         }.getOrDefault(false)
     }

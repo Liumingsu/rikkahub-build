@@ -57,6 +57,8 @@ data class Assistant(
     val userPreferences: String = "",
     // 旧事浮现（whiff）：每轮自动从往昔对话、记忆和摘要里带回相关旧事；旧配置缺省开启
     val enableWhiff: Boolean = true,
+    // 归档时间戳（毫秒）；归档助手保留全部数据、可从归档页只读查看，不参与聊天/主动行为
+    val archivedAt: Long? = null,
 )
 
 @Serializable

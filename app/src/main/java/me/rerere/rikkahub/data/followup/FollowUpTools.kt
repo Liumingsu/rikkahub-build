@@ -15,6 +15,7 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import java.time.ZoneId
+import kotlin.uuid.Uuid
 
 /**
  * 先生自己用的「待续清单」工具。
@@ -22,7 +23,7 @@ import java.time.ZoneId
  * 只在主动跟进开关打开时由 LocalTools 注册；工具函数里再检查一次，避免中途关掉开关后
  * 这一轮仍然能写清单。
  */
-internal fun buildFollowUpTools(context: Context, conversationId: String): List<Tool> = listOf(
+internal fun buildFollowUpTools(context: Context, conversationId: String, assistantId: Uuid): List<Tool> = listOf(
     followUpAddTool(context, conversationId),
     followUpListTool(context),
     followUpDoneTool(context),
@@ -102,7 +103,7 @@ private fun followUpAddTool(context: Context, conversationId: String): Tool = To
         )
     },
     execute = execute@{ args ->
-        if (!FollowUpStore.isEnabled(context)) return@execute errorPayload("她还没打开「主动跟进」")
+        if (!FollowUpStore.isEnabled(context, assistantId)) return@execute errorPayload("她还没打开「主动跟进」")
         val params = args.jsonObject
         val question = params.str("question").orEmpty().trim()
         if (question.isBlank()) return@execute errorPayload("缺少要跟进的事（question）")
@@ -117,7 +118,7 @@ private fun followUpAddTool(context: Context, conversationId: String): Tool = To
             ?: return@execute errorPayload("跟进时间看不懂或已经过去了。请用本地时间 yyyy-MM-dd HH:mm，并晚于现在至少一分钟；不填则默认明天 10:00。")
         val quote = params.str("quote").orEmpty().trim().take(FollowUpStore.MAX_QUOTE_LENGTH)
         val title = FollowUpPlanner.normalizeTitle(params.str("title"), question)
-        val duplicate = FollowUpStore.pending(context).firstOrNull {
+        val duplicate = FollowUpStore.pending(context, assistantId).firstOrNull {
             it.conversationId == conv && it.question == question
         }
         if (duplicate != null) {
@@ -130,6 +131,7 @@ private fun followUpAddTool(context: Context, conversationId: String): Tool = To
         }
         val item = FollowUpStore.add(
             context = context,
+            assistantId = assistantId,
             question = question,
             quote = quote,
             title = title,
@@ -137,7 +139,7 @@ private fun followUpAddTool(context: Context, conversationId: String): Tool = To
             dueAt = dueAt,
             now = now,
         ) ?: return@execute errorPayload("待续清单已经满了（最多 ${FollowUpStore.MAX_ITEMS} 条），先完成或取消一些")
-        FollowUpScheduler.reschedule(context)
+        FollowUpScheduler.reschedule(context, assistantId)
         listOf(UIMessagePart.Text(buildJsonObject {
             put("success", true)
             put("item", itemJson(item))
@@ -169,14 +171,14 @@ private fun followUpListTool(context: Context): Tool = Tool(
         )
     },
     execute = execute@{ args ->
-        if (!FollowUpStore.isEnabled(context)) return@execute errorPayload("她还没打开「主动跟进」")
+        if (!FollowUpStore.isEnabled(context, assistantId)) return@execute errorPayload("她还没打开「主动跟进」")
         val params = args.jsonObject
         val status = params.str("status").orEmpty().trim().lowercase().ifBlank { "pending" }
         if (status !in setOf("pending", "all", "done", "cancelled", "stopped")) {
             return@execute errorPayload("status 只能是 pending / all / done / cancelled / stopped")
         }
         val limit = (params.int("limit") ?: 20).coerceIn(1, 50)
-        val all = FollowUpStore.load(context).items
+        val all = FollowUpStore.load(context, assistantId).items
         val filtered = all.filter { status == "all" || it.status.name.lowercase() == status }
         val sorted = filtered.sortedWith(
             compareBy<FollowUpItem> {
@@ -217,17 +219,17 @@ private fun followUpDoneTool(context: Context): Tool = Tool(
         )
     },
     execute = execute@{ args ->
-        if (!FollowUpStore.isEnabled(context)) return@execute errorPayload("她还没打开「主动跟进」")
+        if (!FollowUpStore.isEnabled(context, assistantId)) return@execute errorPayload("她还没打开「主动跟进」")
         val params = args.jsonObject
         val id = params.str("id").orEmpty().trim()
         if (id.isBlank()) return@execute errorPayload("缺少待续事项 id")
         val note = params.str("note").orEmpty().trim().take(300)
-        val item = FollowUpStore.complete(context, id, note)
+        val item = FollowUpStore.complete(context, assistantId, id, note)
         if (item == null) return@execute errorPayload("待续清单里没有这个 id")
         if (item.status != FollowUpStatus.DONE) {
             return@execute errorPayload("这件事已经是「${statusLabel(item.status)}」，没有改动")
         }
-        FollowUpScheduler.reschedule(context)
+        FollowUpScheduler.reschedule(context, assistantId)
         listOf(UIMessagePart.Text(buildJsonObject {
             put("success", true)
             put("item", itemJson(item))
@@ -258,17 +260,17 @@ private fun followUpCancelTool(context: Context): Tool = Tool(
         )
     },
     execute = execute@{ args ->
-        if (!FollowUpStore.isEnabled(context)) return@execute errorPayload("她还没打开「主动跟进」")
+        if (!FollowUpStore.isEnabled(context, assistantId)) return@execute errorPayload("她还没打开「主动跟进」")
         val params = args.jsonObject
         val id = params.str("id").orEmpty().trim()
         if (id.isBlank()) return@execute errorPayload("缺少待续事项 id")
         val reason = params.str("reason").orEmpty().trim().take(300)
-        val item = FollowUpStore.cancel(context, id, reason)
+        val item = FollowUpStore.cancel(context, assistantId, id, reason)
         if (item == null) return@execute errorPayload("待续清单里没有这个 id")
         if (item.status != FollowUpStatus.CANCELLED) {
             return@execute errorPayload("这件事已经是「${statusLabel(item.status)}」，没有改动")
         }
-        FollowUpScheduler.reschedule(context)
+        FollowUpScheduler.reschedule(context, assistantId)
         listOf(UIMessagePart.Text(buildJsonObject {
             put("success", true)
             put("item", itemJson(item))

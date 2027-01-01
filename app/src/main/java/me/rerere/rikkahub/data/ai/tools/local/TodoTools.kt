@@ -11,9 +11,10 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.todo.TodoStore
 import me.rerere.rikkahub.data.todo.describe
+import kotlin.uuid.Uuid
 
 /** 待办：她能加，它也能加。 */
-internal fun buildTodoTools(context: Context): List<Tool> = listOf(
+internal fun buildTodoTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     todoAddTool(context),
     todoListTool(context),
     todoDoneTool(context),
@@ -55,7 +56,7 @@ private fun todoAddTool(context: Context): Tool = Tool(
         val minutes = args["remind_in_minutes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         val dueAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else null
 
-        val item = TodoStore.add(context, title = title, note = note, dueAt = dueAt, createdBy = "him")
+        val item = TodoStore.add(context, assistantId, title = title, note = note, dueAt = dueAt, createdBy = "him")
         val payload = buildJsonObject {
             put("success", true)
             put("item", item.describe())
@@ -70,7 +71,7 @@ private fun todoListTool(context: Context): Tool = Tool(
     description = "看她现在的待办和提醒。加东西之前先看一眼，别重复加。",
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
     execute = {
-        val items = TodoStore.items.value
+        val items = TodoStore.items(assistantId).value
         val text = if (items.isEmpty()) {
             "她的待办是空的。"
         } else {
@@ -99,11 +100,11 @@ private fun todoDoneTool(context: Context): Tool = Tool(
     },
     execute = {
         val raw = it.jsonObject["id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-        val hit = TodoStore.items.value.firstOrNull { it.id.startsWith(raw) }
+        val hit = TodoStore.items(assistantId).value.firstOrNull { it.id.startsWith(raw) }
         if (hit == null) {
             listOf(UIMessagePart.Text("""{"success":false,"error":"没找到这一条"}"""))
         } else {
-            if (!hit.done) TodoStore.toggleDone(context, hit.id)
+            if (!hit.done) TodoStore.toggleDone(context, assistantId, hit.id)
             listOf(UIMessagePart.Text("""{"success":true,"done":"${hit.title}"}"""))
         }
     },

@@ -7,6 +7,8 @@ import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Tick01
+import me.rerere.hugeicons.stroke.FolderOpen
+import me.rerere.hugeicons.stroke.Refresh03
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +65,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.activeAssistants
+import me.rerere.rikkahub.data.datastore.archivedAssistants
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ItemAction
@@ -99,10 +103,12 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
     var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
     // 待删除的助手
     var deleteTarget by remember { mutableStateOf<Assistant?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
 
     // 根据搜索关键词和选中的标签过滤助手
-    val filteredAssistants = remember(settings.assistants, selectedTagIds, searchQuery) {
-        settings.assistants.filter { assistant ->
+    val filteredAssistants = remember(settings.assistants, selectedTagIds, searchQuery, showArchived) {
+        val source = if (showArchived) settings.archivedAssistants else settings.activeAssistants
+        source.filter { assistant ->
             val matchesSearch = searchQuery.isBlank() ||
                 assistant.name.contains(searchQuery, ignoreCase = true)
             val matchesTags = selectedTagIds.isEmpty() ||
@@ -121,11 +127,13 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                     BackButton()
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            createState.open(Assistant())
-                        }) {
-                        Icon(HugeIcons.Add01, stringResource(R.string.assistant_page_add))
+                    if (!showArchived) {
+                        IconButton(
+                            onClick = {
+                                createState.open(Assistant())
+                            }) {
+                            Icon(HugeIcons.Add01, stringResource(R.string.assistant_page_add))
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -147,10 +155,11 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
             val isFiltering = selectedTagIds.isNotEmpty() || searchQuery.isNotBlank()
             val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
                 if (!isFiltering) {
-                    val newAssistants = settings.assistants.toMutableList().apply {
+                    val newAssistants = settings.activeAssistants.toMutableList().apply {
                         add(to.index, removeAt(from.index))
                     }
-                    vm.updateSettings { it.copy(assistants = newAssistants) }
+                    val archived = settings.assistants.filter { it.archivedAt != null }
+                    vm.updateSettings { it.copy(assistants = newAssistants + archived) }
                 }
             }
 
@@ -182,6 +191,27 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                 ),
             )
 
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = !showArchived,
+                    onClick = { showArchived = false },
+                    label = { Text("活跃 ${settings.activeAssistants.size}") },
+                    shape = CircleShape,
+                )
+                FilterChip(
+                    selected = showArchived,
+                    onClick = { showArchived = true },
+                    label = { Text("已归档 ${settings.archivedAssistants.size}") },
+                    leadingIcon = {
+                        Icon(HugeIcons.FolderOpen, contentDescription = null)
+                    },
+                    shape = CircleShape,
+                )
+            }
+
             // 标签过滤器
             AssistantTagsFilterRow(
                 settings = settings,
@@ -209,10 +239,20 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                             assistant = assistant,
                             settings = settings,
                             onEdit = {
-                                navController.navigate(Screen.AssistantDetail(id = assistant.id.toString()))
+                                if (assistant.archivedAt != null) {
+                                    navController.navigate(Screen.ArchivedAssistant(id = assistant.id.toString()))
+                                } else {
+                                    navController.navigate(Screen.AssistantDetail(id = assistant.id.toString()))
+                                }
                             },
                             onCopy = {
                                 vm.copyAssistant(assistant)
+                            },
+                            onArchive = {
+                                vm.archiveAssistant(assistant)
+                            },
+                            onRestore = {
+                                vm.restoreAssistant(assistant)
                             },
                             onDelete = {
                                 deleteTarget = assistant
@@ -220,7 +260,7 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItem()
-                                .then(longPressReorder(isDragging, enabled = !isFiltering))
+                                .then(longPressReorder(isDragging, enabled = !isFiltering && !showArchived))
                         )
                     }
                 }
@@ -377,6 +417,8 @@ private fun AssistantItem(
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
+    onArchive: () -> Unit,
+    onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Card(
@@ -418,6 +460,18 @@ private fun AssistantItem(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (assistant.archivedAt != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = "已归档",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                     if (assistant.tags.isNotEmpty()) {
                         assistant.tags.take(2).fastForEach { tagId ->
                             val tag = settings.assistantTags.find { it.id == tagId }
@@ -450,12 +504,22 @@ private fun AssistantItem(
                         text = stringResource(R.string.assistant_page_clone),
                         icon = HugeIcons.Copy01,
                         onClick = onCopy,
+                        enabled = assistant.archivedAt == null,
+                    ),
+                    if (assistant.archivedAt == null) ItemAction(
+                        text = "归档助手",
+                        icon = HugeIcons.FolderOpen,
+                        onClick = onArchive,
+                    ) else ItemAction(
+                        text = "恢复助手",
+                        icon = HugeIcons.Refresh03,
+                        onClick = onRestore,
                     ),
                     ItemAction(
                         text = stringResource(R.string.assistant_page_delete),
                         icon = HugeIcons.Delete01,
                         destructive = true,
-                        enabled = settings.assistants.size > 1,
+                        enabled = assistant.archivedAt != null || settings.activeAssistants.size > 1,
                         onClick = onDelete,
                     ),
                 )

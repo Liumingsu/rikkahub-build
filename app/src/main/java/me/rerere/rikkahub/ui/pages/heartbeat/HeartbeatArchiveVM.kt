@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.heartbeat.HeartbeatArchiveParser
 import me.rerere.rikkahub.data.heartbeat.HeartbeatArchiveStore
 import me.rerere.rikkahub.data.heartbeat.HeartbeatRecord
+import kotlin.uuid.Uuid
 
 /**
  * 心跳册的页面状态：读本机已存的记录、导入 Continuity 导出的 JSON、切换详情。
@@ -21,6 +22,7 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatRecord
 class HeartbeatArchiveVM(
     private val appContext: Context,
     private val scope: CoroutineScope,
+    private val assistantId: Uuid,
 ) {
     var records by mutableStateOf<List<HeartbeatRecord>>(emptyList())
         private set
@@ -41,7 +43,7 @@ class HeartbeatArchiveVM(
         scope.launch {
             try {
                 records = withContext(Dispatchers.IO) {
-                    HeartbeatArchiveStore.load(appContext)
+                    HeartbeatArchiveStore.load(appContext, assistantId)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -63,8 +65,8 @@ class HeartbeatArchiveVM(
                         input.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     } ?: throw IllegalArgumentException("打不开这个文件，请再选一次。")
                     val parsed = HeartbeatArchiveParser.parse(raw)
-                    val outcome = HeartbeatArchiveStore.import(appContext, parsed)
-                    outcome to HeartbeatArchiveStore.load(appContext)
+                    val outcome = HeartbeatArchiveStore.import(appContext, assistantId, parsed)
+                    outcome to HeartbeatArchiveStore.load(appContext, assistantId)
                 }
                 records = updated
                 notice = when {
@@ -82,6 +84,23 @@ class HeartbeatArchiveVM(
                 }
             } finally {
                 importing = false
+            }
+        }
+    }
+
+    fun reload() {
+        scope.launch {
+            loading = true
+            try {
+                records = withContext(Dispatchers.IO) {
+                    HeartbeatArchiveStore.load(appContext, assistantId)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                notice = "心跳记录没有读出来，请重新打开页面试试。"
+            } finally {
+                loading = false
             }
         }
     }

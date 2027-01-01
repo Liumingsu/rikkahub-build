@@ -12,6 +12,8 @@ import me.rerere.rikkahub.data.schedule.FutureInstructionStatus
 import me.rerere.rikkahub.data.schedule.FutureInstructionStore
 import me.rerere.rikkahub.data.todo.TodoStore
 import org.koin.core.context.GlobalContext
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 
 /**
  * 把 App 里已经存在的本地记录收成一份 [HeartTideSignals]。
@@ -20,25 +22,25 @@ import org.koin.core.context.GlobalContext
  * 心跳记录。所有读取失败都当作该项没有数据，不让心潮页面崩掉。
  */
 internal object HeartTideCollector {
-    suspend fun collect(context: Context): HeartTideSignals = withContext(Dispatchers.IO) {
+    suspend fun collect(context: Context, assistantId: Uuid): HeartTideSignals = withContext(Dispatchers.IO) {
         val app = context.applicationContext
 
-        val memories = runCatching { MemoryLocalStore.load(app) }.getOrNull()
+        val memories = runCatching { MemoryLocalStore.load(app, CloudMemoryIdentity.scopeFor(assistantId)) }.getOrNull()
         val favoriteCount = runCatching {
             GlobalContext.get().get<FavoriteRepository>().listAll().first().size
         }.getOrDefault(0)
         val todos = runCatching {
-            TodoStore.load(app)
-            TodoStore.items.value
+            TodoStore.load(app, assistantId)
+            TodoStore.items(assistantId).value
         }.getOrDefault(emptyList())
-        val instructions = runCatching { FutureInstructionStore.all(app) }.getOrDefault(emptyList())
+        val instructions = runCatching { FutureInstructionStore.all(app, assistantId) }.getOrDefault(emptyList())
         val agreements = instructions.filter { it.agreement != null }
-        val presence = runCatching { PresenceStore.load(app) }.getOrNull()
+        val presence = runCatching { PresenceStore.load(app, assistantId) }.getOrNull()
         val tears = runCatching { BlueTearsStore.load(app) }.getOrNull()
         val lastEmotion = tears?.history?.maxByOrNull { it.at }
 
         HeartTideSignals(
-            lastTalkAt = HeartbeatStore.lastUserMessageAt(app),
+            lastTalkAt = HeartbeatStore.lastUserMessageAt(app, assistantId),
             memoryCount = memories?.items?.size ?: 0,
             pinnedMemoryCount = memories?.items?.count { it.pinned } ?: 0,
             favoriteCount = favoriteCount,
@@ -61,11 +63,12 @@ internal object HeartTideCollector {
 internal object HeartTideRuntime {
     suspend fun settle(
         context: Context,
+        assistantId: Uuid,
         now: Long = System.currentTimeMillis(),
     ): HeartTideState = withContext(Dispatchers.IO) {
         val previous = HeartTideStore.load(context)
         if (!previous.on) return@withContext previous
-        val signals = HeartTideCollector.collect(context)
+        val signals = HeartTideCollector.collect(context, assistantId)
         HeartTideStore.update(context) { state ->
             HeartTideEngine.settle(state, signals, now)
         }

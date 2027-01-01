@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.monthly
 
 import android.content.Context
+import kotlin.uuid.Uuid
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -78,7 +79,7 @@ data class RecapEvent(
  * 藏书阁的批注按书存，先由 BookStore.all 拿到书 id，再逐本调 ReadGateStore.annotations；
  * 花圃在 HomesteadStore 里（GardenStore 是后花园，没有花圃字段），用它的公开 load 读取。
  */
-fun loadMonthlyRecapSource(context: Context): MonthlyRecapSource {
+fun loadMonthlyRecapSource(context: Context, assistantId: Uuid): MonthlyRecapSource {
     val app = context.applicationContext
     val books = BookStore.all(app)
     val annotations = books.flatMap { book ->
@@ -86,11 +87,11 @@ fun loadMonthlyRecapSource(context: Context): MonthlyRecapSource {
             .getOrDefault(emptyList<ReadingAnnotation>())
     }
     return MonthlyRecapSource(
-        archiveEntries = ArchiveStore.load(app).entries,
-        gardenEntries = GardenStore.all(app),
-        flowerSlots = HomesteadStore.load(app).slots,
+        archiveEntries = ArchiveStore.load(app, assistantId).entries,
+        gardenEntries = GardenStore.all(app, assistantId),
+        flowerSlots = HomesteadStore.load(app, assistantId).slots,
         bloomHours = Garden.all(app).associate { it.id to it.bloomHours },
-        letters = LetterStore.load(app).letters,
+        letters = LetterStore.load(app, assistantId).letters,
         annotations = annotations,
         bookTitles = books.associate { it.id to it.title },
     )

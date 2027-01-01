@@ -125,8 +125,9 @@ fun DayPage() {
 
     var asking by remember { mutableStateOf(false) }
 
-    val heartbeatOn = remember { HeartbeatStore.isEnabled(context) }
-    val nextWake = remember { HeartbeatStore.nextWakeAt(context) }
+    val heartbeatAssistantId = settingsStore.settingsFlow.value.assistantId
+    val heartbeatOn = remember(heartbeatAssistantId) { HeartbeatStore.isEnabled(context, heartbeatAssistantId) }
+    val nextWake = remember(heartbeatAssistantId) { HeartbeatStore.nextWakeAt(context, heartbeatAssistantId) }
 
     fun askHimToWrite() {
         val id = convId ?: return

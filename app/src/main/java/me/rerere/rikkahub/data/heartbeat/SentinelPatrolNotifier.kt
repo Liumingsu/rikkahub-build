@@ -42,8 +42,10 @@ internal object SentinelPatrolNotifier {
     fun pullBack(
         context: Context,
         conversationId: String?,
+        assistantId: kotlin.uuid.Uuid,
         title: String = TITLE,
     ): Result {
+        val notificationId = 4102 + kotlin.math.abs(assistantId.hashCode() % 1000)
         val manager = NotificationManagerCompat.from(context)
         if (!runCatching { manager.areNotificationsEnabled() }.getOrDefault(false)) {
             return Result(false, false, "通知权限未开启")
@@ -60,7 +62,7 @@ internal object SentinelPatrolNotifier {
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            NOTIFICATION_ID,
+            notificationId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -90,7 +92,7 @@ internal object SentinelPatrolNotifier {
         }
 
         val ok = runCatching {
-            manager.notify(NOTIFICATION_ID, builder.build())
+            manager.notify(notificationId, builder.build())
             true
         }.getOrDefault(false)
         if (!ok) return Result(false, false, "通知发送失败")

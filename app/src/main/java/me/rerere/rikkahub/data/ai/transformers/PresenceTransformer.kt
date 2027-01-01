@@ -24,7 +24,7 @@ object PresenceTransformer : InputMessageTransformer {
     ): List<UIMessage> {
         if (messages.isEmpty()) return messages
         if (messages.any { it.isSynthetic && it.toText().contains(TAG) }) return messages
-        val block = PresenceEngine.render(ctx.context) ?: return messages
+        val block = PresenceEngine.render(ctx.context, ctx.assistant.id) ?: return messages
         val lastUserIndex = messages.indexOfLast { it.role == MessageRole.USER && !it.isSynthetic }
         if (lastUserIndex < 0) return messages
         val injected = UIMessage.user(block).copy(isSynthetic = true)

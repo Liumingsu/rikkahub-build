@@ -45,6 +45,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,8 +102,17 @@ fun HeartbeatLoopPage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
     val scope = rememberCoroutineScope()
+    val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
+    val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    var selectedAssistantId by rememberSaveable {
+        mutableStateOf(settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
+            ?: settings.assistants.firstOrNull()?.id
+            ?: kotlin.uuid.Uuid.random())
+    }
     val tokens = HeartbeatTimelineTokens
-    val vm = remember(context, scope) { HeartbeatLoopVM(context.applicationContext, scope) }
+    val vm = remember(context, scope, selectedAssistantId) {
+        HeartbeatLoopVM(context.applicationContext, scope, selectedAssistantId)
+    }
     val state = vm.state
     val read = vm.selfRead
     val manualBusy = vm.manualBusy
@@ -110,7 +121,7 @@ fun HeartbeatLoopPage() {
     var intervalInput by remember(state.intervalMinutes) { mutableStateOf(state.intervalMinutes.toString()) }
     var maxWakesInput by remember(state.maxConsecutiveWakes) { mutableStateOf(state.maxConsecutiveWakes.toString()) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(selectedAssistantId) {
         vm.onEnter()
     }
 
@@ -128,6 +139,12 @@ fun HeartbeatLoopPage() {
                 HeartbeatPageHeader(
                     onBack = { nav.popBackStack() },
                     onTimeline = { nav.navigate(Screen.HeartbeatTimeline) },
+                )
+                me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
+                    settings = settings,
+                    selectedAssistantId = selectedAssistantId,
+                    onSelectAssistant = { selectedAssistantId = it },
+                    label = "心跳归属助手",
                 )
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),

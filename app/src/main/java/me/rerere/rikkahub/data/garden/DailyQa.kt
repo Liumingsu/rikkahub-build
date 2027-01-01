@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.time.LocalDate
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 
 /**
@@ -76,15 +78,13 @@ object DailyQaStore {
         return QUESTIONS[index]
     }
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "garden/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "garden/$FILE_NAME")
 
     /** 读出全部记录；文件不存在、读失败或内容损坏时都按空列表处理。 */
     @Synchronized
-    fun all(context: Context): List<DailyQa> {
-        val f = runCatching { file(context) }.getOrNull() ?: return emptyList()
+    fun all(context: Context, assistantId: Uuid): List<DailyQa> {
+        val f = runCatching { file(context, assistantId) }.getOrNull() ?: return emptyList()
         if (!f.exists()) return emptyList()
         return runCatching {
             gardenJson.decodeFromString<List<DailyQa>>(f.readText())
@@ -94,19 +94,19 @@ object DailyQaStore {
     }
 
     /** 某一天的记录，没有就返回 null。 */
-    fun forDate(context: Context, date: String): DailyQa? =
-        all(context).lastOrNull { it.date == date }
+    fun forDate(context: Context, assistantId: Uuid, date: String): DailyQa? =
+        all(context, assistantId).lastOrNull { it.date == date }
 
     /** 所有回答过的记录，按日期从新到旧排列，供翻看历史。 */
-    fun history(context: Context): List<DailyQa> =
-        all(context).filter { it.answer.isNotBlank() }.sortedByDescending { it.date }
+    fun history(context: Context, assistantId: Uuid): List<DailyQa> =
+        all(context, assistantId).filter { it.answer.isNotBlank() }.sortedByDescending { it.date }
 
     /**
      * 保存某天的回答。同一天再保存一次会更新那一条，其他天追加；
      * 空白回答或写盘失败返回 null（不写文件）。
      */
     @Synchronized
-    fun save(context: Context, date: String, question: String, answer: String): DailyQa? {
+    fun save(context: Context, assistantId: Uuid, date: String, question: String, answer: String): DailyQa? {
         val text = answer.trim().take(MAX_ANSWER_CHARS)
         if (text.isBlank()) return null
         return runCatching {
@@ -117,8 +117,8 @@ object DailyQaStore {
                 answer = text,
                 answeredAt = now,
             )
-            val updated = all(context).filterNot { it.date == date } + record
-            writeTextAtomic(context, gardenJson.encodeToString(updated))
+            val updated = all(context, assistantId).filterNot { it.date == date } + record
+            writeTextAtomic(context, assistantId, gardenJson.encodeToString(updated))
             record
         }.onFailure { error ->
             Log.w(TAG, "每日一问保存失败", error)
@@ -126,9 +126,9 @@ object DailyQaStore {
     }
 
     /** 先写同目录的 .tmp，再 rename 替换原文件；rename 失败退回直接写。 */
-    private fun writeTextAtomic(context: Context, text: String) {
+    private fun writeTextAtomic(context: Context, assistantId: Uuid, text: String) {
         runCatching {
-            val f = file(context)
+            val f = file(context, assistantId)
             val tmp = File(f.parentFile, "${f.name}.tmp")
             tmp.writeText(text)
             if (tmp.renameTo(f)) return
@@ -138,7 +138,7 @@ object DailyQaStore {
         }.onFailure { error ->
             Log.w(TAG, "每日一问写入失败", error)
             runCatching {
-                File(context.applicationContext.filesDir, "garden/$FILE_NAME.tmp").delete()
+                File(file(context, assistantId).parentFile, "$FILE_NAME.tmp").delete()
             }
         }
     }

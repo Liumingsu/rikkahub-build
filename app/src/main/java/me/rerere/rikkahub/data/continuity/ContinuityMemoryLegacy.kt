@@ -33,9 +33,10 @@ import me.rerere.rikkahub.data.repository.MemoryLocalStore
  *   源库全程只读，不会被清空。
  * - 若旧条目被放入已存在的同正文行，metadata 合并时更新现有行并写一条 revision（"migrated_merged"）。
  *
- * 普通角色（"liuxingzhou"/"xiaoshen"/"assistant_<id>"）只认领对应 character 的旧镜像。
- * 共享角色 `CloudMemoryIdentity.JIAREN` 例外：它合并所有助手可读写的记忆库，因此会认领旧本机库
- * 中全部助手的条目，以及旧云端镜像中所有 old character 的条目（由新版 DB v2 合并到 JIAREN）。
+ * ELO-002：只有被用户显式选为 `legacyOwnerAssistantId` 的助手才会得到
+ * `CloudMemoryIdentity.JIAREN` 这个 scope；它认领旧本机库全部条目与旧云端镜像的全部旧 character，
+ * 作为唯一继承者。其它助手的 scope 是 `assistant_<uuid>`，只认领自己 UUID 的旧本机条目，
+ * 绝不认领旧共享池，也不会复制一份给多个助手。
  */
 object ContinuityMemoryLegacy {
     private const val TAG = "ContinuityMemoryLegacy"
@@ -96,7 +97,7 @@ object ContinuityMemoryLegacy {
                 emptyList()
             }
             val cloudItems: List<CloudMemory> = try {
-                MemoryLocalStore.load(app)?.items ?: emptyList()
+                MemoryLocalStore.load(app, ch)?.items ?: emptyList()
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -325,9 +326,9 @@ object ContinuityMemoryLegacy {
     }
 
     private fun importCandidate(db: SQLiteDatabase, item: LegacyCandidate): ImportResult {
-        if (findImportEntityId(db, item.legacyKey) != null) return ImportResult.SKIPPED
+        if (findImportEntityId(db, item.character, item.legacyKey) != null) return ImportResult.SKIPPED
         if (findIdByLegacyKey(db, tableFor(item.target), item.character, item.legacyKey) != null) {
-            markImported(db, item.legacyKey, entityFor(item.target), -1L)
+            markImported(db, item.character, item.legacyKey, entityFor(item.target), -1L)
             return ImportResult.SKIPPED
         }
         return when (item.target) {
@@ -358,7 +359,7 @@ object ContinuityMemoryLegacy {
                 important = item.important,
                 upgradeLayer = upgradeLayer,
             )
-            markImported(db, item.legacyKey, ContinuityMemoryStore.ENTITY_MEMORY, merged?.id ?: existing.id)
+            markImported(db, item.character, item.legacyKey, ContinuityMemoryStore.ENTITY_MEMORY, merged?.id ?: existing.id)
             return ImportResult.MERGED
         }
         val newId = ContinuityMemoryStore.createMemorySync(
@@ -385,7 +386,7 @@ object ContinuityMemoryLegacy {
             actor = ContinuityMemoryStore.SOURCE_MIGRATION,
         )
         if (newId <= 0L) return ImportResult.SKIPPED
-        markImported(db, item.legacyKey, ContinuityMemoryStore.ENTITY_MEMORY, newId)
+        markImported(db, item.character, item.legacyKey, ContinuityMemoryStore.ENTITY_MEMORY, newId)
         return ImportResult.INSERTED
     }
 
@@ -405,7 +406,7 @@ object ContinuityMemoryLegacy {
                 important = item.important,
                 isRead = item.isRead,
             )
-            markImported(db, item.legacyKey, ContinuityMemoryStore.ENTITY_LETTER, merged?.id ?: existing.id)
+            markImported(db, item.character, item.legacyKey, ContinuityMemoryStore.ENTITY_LETTER, merged?.id ?: existing.id)
             return ImportResult.MERGED
         }
         val newId = ContinuityMemoryStore.createLetterSync(
@@ -427,7 +428,7 @@ object ContinuityMemoryLegacy {
             actor = ContinuityMemoryStore.SOURCE_MIGRATION,
         )
         if (newId <= 0L) return ImportResult.SKIPPED
-        markImported(db, item.legacyKey, ContinuityMemoryStore.ENTITY_LETTER, newId)
+        markImported(db, item.character, item.legacyKey, ContinuityMemoryStore.ENTITY_LETTER, newId)
         return ImportResult.INSERTED
     }
 
@@ -452,7 +453,7 @@ object ContinuityMemoryLegacy {
                 important = item.important,
                 upgradeLine = upgradeLine,
             )
-            markImported(db, item.legacyKey, ContinuityMemoryStore.ENTITY_SELF_NOTE, merged?.id ?: existing.id)
+            markImported(db, item.character, item.legacyKey, ContinuityMemoryStore.ENTITY_SELF_NOTE, merged?.id ?: existing.id)
             return ImportResult.MERGED
         }
         val newId = ContinuityMemoryStore.createSelfNoteSync(
@@ -474,7 +475,7 @@ object ContinuityMemoryLegacy {
             actor = ContinuityMemoryStore.SOURCE_MIGRATION,
         )
         if (newId <= 0L) return ImportResult.SKIPPED
-        markImported(db, item.legacyKey, ContinuityMemoryStore.ENTITY_SELF_NOTE, newId)
+        markImported(db, item.character, item.legacyKey, ContinuityMemoryStore.ENTITY_SELF_NOTE, newId)
         return ImportResult.INSERTED
     }
 
@@ -482,11 +483,11 @@ object ContinuityMemoryLegacy {
     // imports 表 / meta
     // -----------------------------------------------------------------------
 
-    private fun findImportEntityId(db: SQLiteDatabase, legacyKey: String): Long? {
+    private fun findImportEntityId(db: SQLiteDatabase, character: String, legacyKey: String): Long? {
         var id: Long? = null
         db.rawQuery(
-            "SELECT entity_id FROM $TABLE_IMPORTS WHERE legacy_key = ? LIMIT 1",
-            arrayOf(legacyKey)
+            "SELECT entity_id FROM $TABLE_IMPORTS WHERE character = ? AND legacy_key = ? LIMIT 1",
+            arrayOf(character, legacyKey)
         ).use { cursor ->
             if (cursor.moveToFirst()) {
                 val raw = cursor.getLong(0)
@@ -496,8 +497,9 @@ object ContinuityMemoryLegacy {
         return id
     }
 
-    private fun markImported(db: SQLiteDatabase, legacyKey: String, entityType: String, entityId: Long) {
+    private fun markImported(db: SQLiteDatabase, character: String, legacyKey: String, entityType: String, entityId: Long) {
         val values = ContentValues().apply {
+            put("character", character)
             put("legacy_key", legacyKey)
             put("entity_type", entityType)
             put("entity_id", entityId)

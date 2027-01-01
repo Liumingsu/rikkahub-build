@@ -33,6 +33,10 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -77,9 +81,12 @@ import me.rerere.rikkahub.utils.navigateToChatPage
 fun PresencePage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
+    val appSettings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    var settings by remember { mutableStateOf(PresenceStore.load(context)) }
+    var settings by remember(assistantId) { mutableStateOf(PresenceStore.load(context, assistantId)) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var picking by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf("") }
@@ -95,8 +102,8 @@ fun PresencePage() {
     }
 
     fun commit(transform: (PresenceSettings) -> PresenceSettings) {
-        settings = PresenceStore.update(context) { transform(it) }
-        PresenceScheduler.reschedule(context)
+        settings = PresenceStore.update(context, assistantId) { transform(it) }
+        PresenceScheduler.reschedule(context, assistantId)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -125,8 +132,9 @@ fun PresencePage() {
     }
 
     // 进页面先把闹钟挂上（进程被杀过 / 手滑关过都不会丢）；顺便每秒刷新倒数和通知权限状态
-    LaunchedEffect(Unit) {
-        PresenceScheduler.reschedule(context)
+    LaunchedEffect(assistantId) {
+        settings = PresenceStore.load(context, assistantId)
+        PresenceScheduler.reschedule(context, assistantId)
         while (true) {
             nowMs = System.currentTimeMillis()
             val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -154,6 +162,13 @@ fun PresencePage() {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item {
+                AssistantScopeBar(
+                    settings = appSettings,
+                    selectedAssistantId = assistantId,
+                    onSelectAssistant = { scopeState.value = it },
+                )
+            }
             // 通知权限
             item {
                 CardGroup(title = { Text("通知") }) {
@@ -203,7 +218,7 @@ fun PresencePage() {
                     )
                     item(
                         onClick = {
-                            val ok = PresenceScheduler.fireTest(context)
+                            val ok = PresenceScheduler.fireTest(context, assistantId)
                             notifEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
                             notice = if (ok) "刚弹了一条，看通知栏" else "通知没发出去，先开通知权限（见上面）"
                         },
@@ -512,15 +527,17 @@ fun PresencePage() {
 @Composable
 fun PresenceCountdownCard(
     modifier: Modifier = Modifier,
+    assistantId: Uuid? = null,
     onClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var settings by remember { mutableStateOf(PresenceStore.load(context)) }
+    val scopeId = assistantId ?: me.rerere.rikkahub.ui.context.LocalAssistantScopeId.current
+    var settings by remember(scopeId) { mutableStateOf(PresenceStore.load(context, scopeId)) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(scopeId) {
         while (true) {
-            settings = PresenceStore.load(context)
+            settings = PresenceStore.load(context, scopeId)
             nowMs = System.currentTimeMillis()
             delay(15_000L)
         }

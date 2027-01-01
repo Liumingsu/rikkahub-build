@@ -297,7 +297,9 @@ class ChatVM(
     ) {
         if (content.isEmptyInputMessage()) return
         analytics.logEvent("ai_send_message", null)
-        me.rerere.rikkahub.data.heartbeat.HeartbeatStore.recordUserMessage(context)
+        chatService.getConversationFlow(_conversationId).value.assistantId.let { assistantId ->
+            me.rerere.rikkahub.data.heartbeat.HeartbeatStore.recordUserMessage(context, assistantId)
+        }
 
         chatService.sendMessage(_conversationId, content, answer, quote)
     }

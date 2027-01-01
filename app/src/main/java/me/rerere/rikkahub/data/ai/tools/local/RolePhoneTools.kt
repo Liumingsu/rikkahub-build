@@ -26,13 +26,14 @@ import me.rerere.rikkahub.data.rolephone.RolePhoneState
 import me.rerere.rikkahub.data.rolephone.RolePhoneStore
 import me.rerere.rikkahub.data.rolephone.RolePhoneThread
 import me.rerere.rikkahub.data.rolephone.RolePhotoTone
+import kotlin.uuid.Uuid
 
 /**
  * 角色手机：先生更新自己那侧的通话、短信、照片、状态与签名。
  *
  * 写入 filesDir/rolephone/state.json，页面通过 RolePhoneStore.contentFlow 实时看到。
  */
-internal fun buildRolePhoneTools(context: Context): List<Tool> = listOf(
+internal fun buildRolePhoneTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     rolePhoneTool(context),
 )
 
@@ -179,7 +180,7 @@ private fun rolePhoneTool(context: Context): Tool = Tool(
                     text = text.take(2000),
                     time = time,
                 )
-                RolePhoneStore.update(context) { state ->
+                RolePhoneStore.update(context, assistantId) { state ->
                     val existing = state.threads ?: ROLE_PHONE_THREADS
                     val index = existing.indexOfFirst { thread ->
                         thread.id == to || thread.name.equals(to, ignoreCase = true)
@@ -235,7 +236,7 @@ private fun rolePhoneTool(context: Context): Tool = Tool(
                     duration = duration,
                     note = note.take(300),
                 )
-                RolePhoneStore.update(context) { state ->
+                RolePhoneStore.update(context, assistantId) { state ->
                     val calls = listOf(call) + (state.calls ?: ROLE_PHONE_CALLS)
                     created = buildJsonObject {
                         put("call_id", call.id)
@@ -267,7 +268,7 @@ private fun rolePhoneTool(context: Context): Tool = Tool(
                     imageUrl = imageUrl.take(2000),
                     imagePath = imagePath.take(2000),
                 )
-                RolePhoneStore.update(context) { state ->
+                RolePhoneStore.update(context, assistantId) { state ->
                     val photos = listOf(photo) + (state.photos ?: ROLE_PHONE_PHOTOS)
                     created = buildJsonObject {
                         put("photo_id", photo.id)
@@ -284,7 +285,7 @@ private fun rolePhoneTool(context: Context): Tool = Tool(
                     return@Tool rolePhoneError("set_status 需要 text（状态内容）")
                 }
                 val status = text.take(80)
-                RolePhoneStore.update(context) { state ->
+                RolePhoneStore.update(context, assistantId) { state ->
                     created = buildJsonObject { put("status", status) }
                     state.copy(status = status)
                 }
@@ -296,7 +297,7 @@ private fun rolePhoneTool(context: Context): Tool = Tool(
                     return@Tool rolePhoneError("set_note 需要 text（签名/备注内容）")
                 }
                 val note = text.take(200)
-                RolePhoneStore.update(context) { state ->
+                RolePhoneStore.update(context, assistantId) { state ->
                     created = buildJsonObject { put("note", note) }
                     state.copy(note = note)
                 }
@@ -310,7 +311,7 @@ private fun rolePhoneTool(context: Context): Tool = Tool(
                     return@Tool rolePhoneError("set_owner 需要 text（新的手机主人名字）")
                 }
                 val owner = text.take(20)
-                RolePhoneStore.update(context) { state ->
+                RolePhoneStore.update(context, assistantId) { state ->
                     created = buildJsonObject { put("owner", owner) }
                     state.copy(ownerName = owner)
                 }

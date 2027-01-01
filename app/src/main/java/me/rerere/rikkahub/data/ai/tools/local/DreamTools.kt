@@ -12,13 +12,14 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.dream.DreamStore
 import me.rerere.rikkahub.data.dream.DreamRunner
+import kotlin.uuid.Uuid
 
 /**
  * 念头池和梦：他替她记下念头、写下梦，也能翻看她最近记的。
  *
  * 三个工具都只读写本地 state.json，没有网络、没有模型调用。
  */
-internal fun buildDreamTools(context: Context): List<Tool> = listOf(
+internal fun buildDreamTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     dreamNoteTool(context),
     dreamWriteTool(context),
     dreamReadTool(context),
@@ -39,7 +40,7 @@ private fun dreamNowTool(context: Context): Tool = Tool(
         )
     },
     execute = {
-        val result = DreamRunner.runIfDue(context, force = true)
+        val result = DreamRunner.runIfDue(context, assistantId, force = true)
         val run = result.getOrNull()
         val payload = buildJsonObject {
             put("success", result.isSuccess)
@@ -94,12 +95,12 @@ private fun dreamNoteTool(context: Context): Tool = Tool(
     execute = {
         val args = it.jsonObject
         val text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val thought = DreamStore.addThought(context, text, author = "ai")
+        val thought = DreamStore.addThought(context, assistantId, text, author = "ai")
             ?: return@Tool listOf(UIMessagePart.Text("""{"success":false,"error":"内容是空的，没记下来"}"""))
         val payload = buildJsonObject {
             put("success", true)
             put("id", thought.id)
-            put("total", DreamStore.load(context).thoughts.size)
+            put("total", DreamStore.load(context, assistantId).thoughts.size)
         }
         listOf(UIMessagePart.Text(payload.toString()))
     },
@@ -126,12 +127,12 @@ private fun dreamWriteTool(context: Context): Tool = Tool(
     execute = {
         val args = it.jsonObject
         val text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val dream = DreamStore.addDream(context, text, from = "ai")
+        val dream = DreamStore.addDream(context, assistantId, text, from = "ai")
             ?: return@Tool listOf(UIMessagePart.Text("""{"success":false,"error":"内容是空的，没写下来"}"""))
         val payload = buildJsonObject {
             put("success", true)
             put("id", dream.id)
-            put("total", DreamStore.load(context).dreams.size)
+            put("total", DreamStore.load(context, assistantId).dreams.size)
         }
         listOf(UIMessagePart.Text(payload.toString()))
     },
@@ -159,7 +160,7 @@ private fun dreamReadTool(context: Context): Tool = Tool(
         val args = it.jsonObject
         val limit = (args["limit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 10)
             .coerceIn(1, 50)
-        val state = DreamStore.load(context)
+        val state = DreamStore.load(context, assistantId)
 
         val payload = buildJsonObject {
             put("success", true)

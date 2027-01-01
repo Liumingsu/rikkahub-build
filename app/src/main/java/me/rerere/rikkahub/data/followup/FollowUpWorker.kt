@@ -36,13 +36,14 @@ private val followUpDeliverMutex = Mutex()
  * 绕过开关、时间和全局闸门，但同样只回原会话，不跑到别的对话里。
  */
 object FollowUpScheduler {
-    const val AUTO_WORK_NAME = "follow_up_auto"
-    const val MANUAL_WORK_NAME = "follow_up_manual"
+    fun autoWorkName(assistantId: Uuid): String = "follow_up_auto_$assistantId"
+    fun manualWorkName(assistantId: Uuid): String = "follow_up_manual_$assistantId"
     const val TAG = "follow_up"
 
-    private fun nextDelayMs(context: Context, nowMillis: Long): Long? {
+    private fun nextDelayMs(context: Context,
+        assistantId: Uuid, nowMillis: Long): Long? {
         val next = FollowUpPlanner.nextAutoRunAt(
-            state = FollowUpStore.load(context),
+            state = FollowUpStore.load(context, assistantId),
             nowMillis = nowMillis,
             zone = ZoneId.systemDefault(),
             random = Random.Default,
@@ -50,9 +51,9 @@ object FollowUpScheduler {
         return (next - nowMillis).coerceAtLeast(0L)
     }
 
-    private fun request(manual: Boolean, delayMs: Long): OneTimeWorkRequest =
+    private fun request(assistantId: Uuid, manual: Boolean, delayMs: Long): OneTimeWorkRequest =
         OneTimeWorkRequestBuilder<FollowUpWorker>()
-            .setInputData(workDataOf(FollowUpWorker.KEY_MANUAL to manual))
+            .setInputData(workDataOf(FollowUpWorker.KEY_MANUAL to manual, FollowUpWorker.KEY_ASSISTANT_ID to assistantId.toString()))
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
             .addTag(TAG)
             .build()
@@ -60,63 +61,73 @@ object FollowUpScheduler {
     /**
      * 用户切换开关：打开就排下一次，关闭只停自动任务（已经点下的手动任务仍会把那一次做完）。
      */
-    fun setEnabled(context: Context, enabled: Boolean) {
+    fun setEnabled(context: Context,
+        assistantId: Uuid, enabled: Boolean) {
         val app = context.applicationContext
-        FollowUpStore.setEnabled(app, enabled)
-        if (enabled) reschedule(app) else cancelAuto(app)
+        FollowUpStore.setEnabled(app, assistantId, enabled)
+        if (enabled) reschedule(app, assistantId) else cancelAuto(app, assistantId)
     }
 
     /** 清单或开关变化后重排自动任务；已到期的待续会立即醒来，由 Worker 再判闸门。 */
-    fun reschedule(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+    fun reschedule(context: Context,
+        assistantId: Uuid, nowMillis: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
-        val delay = nextDelayMs(app, nowMillis)
+        val delay = nextDelayMs(app, assistantId, nowMillis)
         if (delay == null) {
-            cancelAuto(app)
+            cancelAuto(app, assistantId)
             return
         }
         runCatching {
             WorkManager.getInstance(app).enqueueUniqueWork(
-                AUTO_WORK_NAME,
+                autoWorkName(assistantId),
                 ExistingWorkPolicy.REPLACE,
-                request(manual = false, delayMs = delay),
+                request(assistantId = assistantId, manual = false, delayMs = delay),
             )
         }
     }
 
     /** 开机/进程启动时补排：已有任务就保持，不把好好的定时重置掉。 */
-    fun ensureScheduled(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+    fun ensureScheduled(context: Context,
+        assistantId: Uuid, nowMillis: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
-        val delay = nextDelayMs(app, nowMillis)
+        val delay = nextDelayMs(app, assistantId, nowMillis)
         if (delay == null) {
-            cancelAuto(app)
+            cancelAuto(app, assistantId)
             return
         }
         runCatching {
             WorkManager.getInstance(app).enqueueUniqueWork(
-                AUTO_WORK_NAME,
+                autoWorkName(assistantId),
                 ExistingWorkPolicy.KEEP,
-                request(manual = false, delayMs = delay),
+                request(assistantId = assistantId, manual = false, delayMs = delay),
             )
         }
     }
 
-    private fun cancelAuto(context: Context) {
-        runCatching { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(AUTO_WORK_NAME) }
+    private fun cancelAuto(context: Context, assistantId: Uuid) {
+        runCatching { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(autoWorkName(assistantId)) }
+    }
+
+    /** 助手归档时同时撤掉自动与手动跟进任务，避免已入队的旧任务继续执行。 */
+    fun cancelAll(context: Context, assistantId: Uuid) {
+        val app = context.applicationContext
+        cancelAuto(app, assistantId)
+        runCatching { WorkManager.getInstance(app).cancelUniqueWork(manualWorkName(assistantId)) }
     }
 
     /**
      * 设置里的「现在跟进一次」/ 工具测试用：不开自动也能试；没有待续时不排任务。
      */
-    fun triggerNow(context: Context): Boolean {
+    fun triggerNow(context: Context, assistantId: Uuid): Boolean {
         val app = context.applicationContext
-        if (FollowUpStore.pending(app).isEmpty()) return false
+        if (FollowUpStore.pending(app, assistantId).isEmpty()) return false
         val work = OneTimeWorkRequestBuilder<FollowUpWorker>()
-            .setInputData(workDataOf(FollowUpWorker.KEY_MANUAL to true))
+            .setInputData(workDataOf(FollowUpWorker.KEY_MANUAL to true, FollowUpWorker.KEY_ASSISTANT_ID to assistantId.toString()))
             .addTag(TAG)
             .build()
         return runCatching {
             WorkManager.getInstance(app).enqueueUniqueWork(
-                MANUAL_WORK_NAME,
+                manualWorkName(assistantId),
                 ExistingWorkPolicy.KEEP,
                 work,
             )
@@ -130,15 +141,21 @@ class FollowUpWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params), KoinComponent {
     private val chatDelivery: ChatDelivery by inject()
+    private val settingsStore: me.rerere.rikkahub.data.datastore.SettingsStore by inject()
 
     override suspend fun doWork(): Result {
-        if (HeartbeatLoopStore.isEnabled(applicationContext)) {
+        val assistantId = runCatching { Uuid.parse(inputData.getString(KEY_ASSISTANT_ID).orEmpty()) }.getOrNull()
+            ?: return Result.success(workDataOf(KEY_DELIVERED to false))
+        if (settingsStore.settingsFlow.value.assistants.find { it.id == assistantId }?.archivedAt != null) {
+            return Result.success(workDataOf(KEY_DELIVERED to false))
+        }
+        if (HeartbeatLoopStore.isEnabled(applicationContext, assistantId)) {
             return Result.success(workDataOf(KEY_DELIVERED to false))
         }
         return followUpDeliverMutex.withLock {
             val manual = inputData.getBoolean(KEY_MANUAL, false)
             try {
-                val delivered = if (manual) deliverManual() else runAuto()
+                val delivered = if (manual) deliverManual(assistantId) else runAuto(assistantId)
                 Result.success(workDataOf(KEY_DELIVERED to delivered))
             } catch (e: CancellationException) {
                 throw e
@@ -146,49 +163,49 @@ class FollowUpWorker(
                 if (!manual) {
                     // 意外崩溃也算这一天已经醒过，避免 WorkManager 以 Success 反复立即重排、无限循环。
                     val now = System.currentTimeMillis()
-                    runCatching { FollowUpStore.markAutoAttempt(applicationContext, now) }
+                    runCatching { FollowUpStore.markAutoAttempt(applicationContext, assistantId, now) }
                 }
                 Result.success(workDataOf(KEY_DELIVERED to false))
             } finally {
                 runCatching {
-                    FollowUpScheduler.reschedule(applicationContext)
+                    FollowUpScheduler.reschedule(applicationContext, assistantId)
                 }
             }
         }
     }
 
-    private suspend fun deliverManual(): Boolean {
+    private suspend fun deliverManual(assistantId: Uuid): Boolean {
         val app = applicationContext
-        val item = FollowUpPlanner.pickAnyPending(FollowUpStore.load(app).items) ?: return false
+        val item = FollowUpPlanner.pickAnyPending(FollowUpStore.load(app, assistantId).items) ?: return false
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        return when (val result = deliverNotice(item, now, zone)) {
+        return when (val result = deliverNotice(item, now, zone, assistantId)) {
             is DeliveryResult.Delivered -> {
-                FollowUpStore.recordDelivered(app, item.id, now, zone)
-                ActiveRuleStore.markSent(app, "followup:${item.id}", now)
+                FollowUpStore.recordDelivered(app, assistantId, item.id, now, zone)
+                ActiveRuleStore.markSent(app, assistantId, "followup:${item.id}", now)
                 true
             }
             is DeliveryResult.ConversationMissing -> {
-                FollowUpStore.stop(app, item.id, now, "原对话找不到了，这件事先停在这里")
+                FollowUpStore.stop(app, assistantId, item.id, now, "原对话找不到了，这件事先停在这里")
                 false
             }
             is DeliveryResult.Failed -> {
-                FollowUpStore.recordFailed(app, item.id, now, result.reason, zone)
+                FollowUpStore.recordFailed(app, assistantId, item.id, now, result.reason, zone)
                 false
             }
         }
     }
 
-    private suspend fun runAuto(): Boolean {
+    private suspend fun runAuto(assistantId: Uuid): Boolean {
         val app = applicationContext
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val state = FollowUpStore.load(app)
+        val state = FollowUpStore.load(app, assistantId)
         if (!state.enabled) return false
         if (state.lastAutoDay == FollowUpPlanner.dayKey(now, zone)) return false
         val item = FollowUpPlanner.pickDue(state.items, now) ?: return false
 
-        val active = ActiveRuleStore.load(app)
+        val active = ActiveRuleStore.load(app, assistantId)
         val decision = AgreementGate.check(
             globalEnabled = active.settings.enabled,
             globalQuietStart = active.settings.quietStart,
@@ -207,48 +224,48 @@ class FollowUpWorker(
         if (!decision.allowed) {
             // 被总闸、静默、暂停或每日上限挡下时不算一次尝试，顺延到下一个自动窗口。
             val next = FollowUpPlanner.nextAutoWindowAfter(now, zone)
-            FollowUpStore.defer(app, item.id, next, decision.reason)
+            FollowUpStore.defer(app, assistantId, item.id, next, decision.reason)
             return false
         }
         if (active.settings.skipNextOnce) {
             // 全局的「跳过下一次主动消息」先由主动跟进兑现，并立刻恢复，不然会被下一次心跳误用。
-            ActiveRuleStore.update(app) { it.copy(settings = it.settings.copy(skipNextOnce = false)) }
+            ActiveRuleStore.update(app, assistantId) { it.copy(settings = it.settings.copy(skipNextOnce = false)) }
             val next = FollowUpPlanner.nextAutoWindowAfter(now, zone)
-            FollowUpStore.defer(app, item.id, next, "你选择了跳过下一次主动消息")
+            FollowUpStore.defer(app, assistantId, item.id, next, "你选择了跳过下一次主动消息")
             return false
         }
         val chattingWindow = active.settings.chattingWindowMinutes
-        val lastUser = HeartbeatStore.lastUserMessageAt(app)
+        val lastUser = HeartbeatStore.lastUserMessageAtOfSelected(app)
         if (chattingWindow > 0 && lastUser > 0L && now - lastUser < chattingWindow * 60_000L) {
             // AgreementGate 是给明确的「约定」用的，不管正在聊天；主动跟进属于更轻的主动消息，沿用全局降噪。
             val next = FollowUpPlanner.nextAutoWindowAfter(now, zone)
-            FollowUpStore.defer(app, item.id, next, "她正在聊天（${chattingWindow} 分钟内说过话）")
+            FollowUpStore.defer(app, assistantId, item.id, next, "她正在聊天（${chattingWindow} 分钟内说过话）")
             return false
         }
 
-        val result = deliverNotice(item, now, zone)
+        val result = deliverNotice(item, now, zone, assistantId)
         when (result) {
             is DeliveryResult.Delivered -> {
-                FollowUpStore.recordDelivered(app, item.id, now, zone)
-                ActiveRuleStore.markSent(app, "followup:${item.id}", now)
+                FollowUpStore.recordDelivered(app, assistantId, item.id, now, zone)
+                ActiveRuleStore.markSent(app, assistantId, "followup:${item.id}", now)
             }
             is DeliveryResult.ConversationMissing -> {
-                FollowUpStore.stop(app, item.id, now, "原对话找不到了，这件事先停在这里")
+                FollowUpStore.stop(app, assistantId, item.id, now, "原对话找不到了，这件事先停在这里")
             }
             is DeliveryResult.Failed -> {
-                FollowUpStore.recordFailed(app, item.id, now, result.reason, zone)
+                FollowUpStore.recordFailed(app, assistantId, item.id, now, result.reason, zone)
             }
         }
         // 真正尝试过（投递成功、原会话没了或投递失败）才算今天这一次；闸门拒绝在上面已顺延。
-        FollowUpStore.markAutoAttempt(app, now, zone)
+        FollowUpStore.markAutoAttempt(app, assistantId, now, zone)
         return result is DeliveryResult.Delivered
     }
 
-    private suspend fun deliverNotice(item: FollowUpItem, now: Long, zone: ZoneId): DeliveryResult {
+    private suspend fun deliverNotice(item: FollowUpItem, now: Long, zone: ZoneId, assistantId: Uuid): DeliveryResult {
         val conversationId = runCatching { Uuid.parse(item.conversationId) }.getOrNull()
             ?: return DeliveryResult.ConversationMissing
         val exists = try {
-            chatDelivery.getConversation(conversationId) != null
+            chatDelivery.getConversation(conversationId)?.assistantId == assistantId
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -293,6 +310,7 @@ class FollowUpWorker(
 
     companion object {
         const val KEY_MANUAL = "manual"
+        const val KEY_ASSISTANT_ID = "assistant_id"
         const val KEY_DELIVERED = "delivered"
         const val NOTICE_TITLE = "之前约好的跟进"
     }

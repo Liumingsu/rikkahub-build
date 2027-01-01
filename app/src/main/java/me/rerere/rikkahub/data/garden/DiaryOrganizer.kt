@@ -22,7 +22,6 @@ import me.rerere.rikkahub.data.ai.UsageTag
 import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
@@ -154,6 +153,7 @@ object DiaryOrganizer {
      */
     suspend fun collectSources(
         context: Context,
+        assistantId: Uuid,
         messageNodeDAO: MessageNodeDAO,
         conversationDAO: ConversationDAO,
         date: LocalDate,
@@ -190,6 +190,9 @@ object DiaryOrganizer {
                     skippedPrivateConversations.add(node.conversationId)
                     continue
                 }
+                // ELO-002：整理「今天」只读目标助手自己的会话，不混入其他助手的聊天。
+                val owner = runCatching { conversationDAO.getConversationById(node.conversationId)?.assistantId }.getOrNull()
+                if (owner != assistantId) continue
                 val messages = runCatching {
                     JsonInstant.decodeFromString<List<UIMessage>>(node.messages)
                 }.getOrNull() ?: continue
@@ -243,7 +246,7 @@ object DiaryOrganizer {
         var skippedExcludedDiaries = 0
         val diaries = ArrayList<DiarySourceDiary>()
         // ofKind 已排除软删（待恢复）的条目。
-        GardenStore.ofKind(context, GardenKind.DIARY)
+        GardenStore.ofKind(context, assistantId, GardenKind.DIARY)
             .filter { it.dayKey() == datePrefix }
             .forEach { entry ->
                 when {
@@ -282,6 +285,7 @@ object DiaryOrganizer {
      */
     suspend fun generate(
         settings: Settings,
+        assistantId: Uuid,
         providerManager: ProviderManager,
         usageRecorder: UsageRecorder,
         snapshot: DiarySourceSnapshot,
@@ -289,16 +293,18 @@ object DiaryOrganizer {
         onProgress: (DiaryProgress) -> Unit = {},
         onPartialDraft: (GeneratedDiary) -> Unit = {},
     ): GeneratedDiary {
-        val assistantName = settings.getCurrentAssistant().name.trim().ifBlank { "先生" }
+        val assistant = settings.getAssistantById(assistantId)
+            ?: throw DiaryGenerationException("助手不存在，不能整理日记。")
+        val assistantName = assistant.name.trim().ifBlank { "未命名助手" }
         val chunks = buildChunkPrompts(snapshot, assistantName)
         if (chunks.isEmpty()) {
             throw DiaryGenerationException("这一天没有可整理的聊天记录，先不写日记。")
         }
-        val model = settings.getCurrentChatModel()
+        val model = settings.getAssistantById(assistantId)?.chatModelId?.let { settings.findModelById(it, settings.chatModelId) }
+            ?: settings.getCurrentChatModel()
             ?: throw DiaryGenerationException("还没有可用的聊天模型，请先到设置里选一个模型，再回来整理。")
         val provider = model.findProvider(settings.providers)
             ?: throw DiaryGenerationException("找不到当前聊天模型所属的供应商配置，请到设置里检查一下。")
-        val assistant = settings.getCurrentAssistant()
         val batchId = UUID.randomUUID().toString()
         val totalCalls = chunks.size + 1
         val summaries = ArrayList<String>(chunks.size)

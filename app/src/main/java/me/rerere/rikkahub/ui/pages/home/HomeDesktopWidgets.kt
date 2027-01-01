@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,7 @@ import me.rerere.rikkahub.data.repository.CloudMemory
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
 import me.rerere.rikkahub.data.todo.TodoItem
 import me.rerere.rikkahub.data.todo.TodoStore
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
 /**
  * 首页桌面小组件的真实内容（液态玻璃卡片）。
@@ -580,7 +582,7 @@ private fun TodoContent(span: WidgetSpan, skin: HomeSkin, def: HomeWidgetDef, in
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(if (tall) 5.dp else 3.dp)) {
                 shown.forEach { item ->
-                    TodoRow(item = item, skin = skin, interactive = interactive, onToggle = { TodoStore.toggleDone(context, item.id) })
+                    TodoRow(item = item, skin = skin, interactive = interactive, onToggle = { TodoStore.toggleDone(context, LocalAssistantScopeId.current, item.id) })
                 }
             }
             if (open.size > shown.size || tall) {
@@ -808,10 +810,19 @@ private sealed interface CloudMemoryWidgetState {
 
 @Composable
 private fun MemoryContent(span: WidgetSpan, skin: HomeSkin, def: HomeWidgetDef, preview: Boolean) {
+    // ELO-002：桌面记忆卡按显式选中的助手 UUID 统计；未选中时显示空空间，不回退到别的助手。
+    val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
+    val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    val widgetScope = remember(settings.assistantId) {
+        settings.assistants.firstOrNull { it.id == settings.assistantId }?.let {
+            me.rerere.rikkahub.data.repository.CloudMemoryIdentity.scopeFor(it.id)
+        }
+    }
     // 只读云端：每次进入桌面/重新组合读一次统计和最近 50 条，不做轮询，也不在预览里发请求。
     val state = produceState<CloudMemoryWidgetState>(
         initialValue = CloudMemoryWidgetState.Loading,
         key1 = preview,
+        key2 = widgetScope,
     ) {
         if (preview) {
             value = CloudMemoryWidgetState.Preview
@@ -821,10 +832,15 @@ private fun MemoryContent(span: WidgetSpan, skin: HomeSkin, def: HomeWidgetDef, 
             value = CloudMemoryWidgetState.Unconfigured
             return@produceState
         }
+        val scope = widgetScope
+        if (scope == null) {
+            value = CloudMemoryWidgetState.Ready(total = 0, updatedToday = 0, latestTitle = null)
+            return@produceState
+        }
         value = try {
-            val stats = MemoryCloudClient.stats()
+            val stats = MemoryCloudClient.stats(scope)
             val recent = try {
-                MemoryCloudClient.recent(limit = 50)
+                MemoryCloudClient.recent(limit = 50, character = scope)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1151,9 +1167,9 @@ private fun rememberLiveTime(): LocalTime {
 @Composable
 private fun rememberTodoItems(): List<TodoItem> {
     val context = LocalContext.current
-    val items by TodoStore.items.collectAsState()
+    val items by TodoStore.items(LocalAssistantScopeId.current).collectAsState()
     LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.IO) { TodoStore.load(context) } }
+        runCatching { withContext(Dispatchers.IO) { TodoStore.load(context, LocalAssistantScopeId.current) } }
     }
     return items
 }
@@ -1162,10 +1178,11 @@ private fun rememberTodoItems(): List<TodoItem> {
 @Composable
 private fun rememberJinianriUpcoming(today: LocalDate): List<Pair<Jinianri, JinianriStatus>> {
     val context = LocalContext.current
-    val upcoming by produceState(initialValue = emptyList<Pair<Jinianri, JinianriStatus>>(), key1 = today) {
+    val assistantId = LocalAssistantScopeId.current
+    val upcoming by produceState(initialValue = emptyList<Pair<Jinianri, JinianriStatus>>(), key1 = today, key2 = assistantId) {
         value = runCatching {
             withContext(Dispatchers.IO) {
-                JinianriStore.load(context).entries
+                JinianriStore.load(context, assistantId).entries
                     .map { it to JinianriStore.statusOf(it, today) }
                     .filter { it.second.distanceDays != Long.MAX_VALUE && it.second.distanceDays >= 0L }
                     .sortedBy { it.second.distanceDays }
@@ -1601,10 +1618,16 @@ private fun SentinelContent(span: WidgetSpan, skin: HomeSkin, def: HomeWidgetDef
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     // 哨兵页改动不会通知桌面，这里每 30 秒在 IO 线程重读一次，离开组合即自动取消。
-    val summary by produceState(initialValue = SentinelSummary(), key1 = appContext) {
+    val sentinelSettingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
+    val sentinelSettings by sentinelSettingsStore.settingsFlow.collectAsStateWithLifecycle()
+    val sentinelAssistantId = sentinelSettings.assistants.firstOrNull { it.id == sentinelSettings.assistantId }?.id
+    val summary by produceState(initialValue = SentinelSummary(), key1 = appContext, key2 = sentinelAssistantId) {
         while (true) {
             value = try {
-                withContext(Dispatchers.IO) { summarizeSentinel(SentinelStore.load(appContext)) }
+                val id = sentinelAssistantId
+                withContext(Dispatchers.IO) {
+                    if (id == null) SentinelSummary() else summarizeSentinel(SentinelStore.load(appContext, id))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

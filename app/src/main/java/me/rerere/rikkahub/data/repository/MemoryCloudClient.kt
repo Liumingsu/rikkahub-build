@@ -16,6 +16,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import me.rerere.rikkahub.BuildConfig
+import me.rerere.rikkahub.data.identity.AssistantIdentity
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -135,13 +136,16 @@ object MemoryCloudClient {
     fun isConfigured(): Boolean =
         BuildConfig.MEMORY_CLOUD_URL.trim().isNotEmpty() && BuildConfig.MEMORY_CLOUD_TOKEN.trim().isNotEmpty()
 
+    /** 拒绝空串与通配符；客户端绝不发送可拉全库的 scope。 */
+    private fun requireScope(character: String): String = AssistantIdentity.requireScope(character)
+
 suspend fun search(
   q: String = "",
   layer: String? = null,
   source: String? = null,
   k: Int = 120,
   offset: Int = 0,
-  character: String = "",
+  character: String,
   ): List<CloudMemory> = searchPage(
   q = q,
   layer = layer,
@@ -162,8 +166,9 @@ suspend fun searchPage(
   source: String? = null,
   k: Int = 30,
   offset: Int = 0,
-  character: String = "",
+  character: String,
   ): CloudSearchPage = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val base = baseUrl()
         val url = (base + "/rest/search")
             .toHttpUrlOrNull()
@@ -172,7 +177,7 @@ suspend fun searchPage(
                 if (q.isNotBlank()) addQueryParameter("q", q)
   if (!layer.isNullOrBlank()) addQueryParameter("layer", layer)
   if (!source.isNullOrBlank()) addQueryParameter("source", source)
-  if (character.isNotBlank()) addQueryParameter("character", character)
+  addQueryParameter("character", scope)
   addQueryParameter("k", k.toString())
                 addQueryParameter("offset", offset.toString())
             }
@@ -193,8 +198,9 @@ suspend fun searchPage(
     suspend fun searchBrief(
         q: String,
         k: Int = 6,
-        character: String = "",
+        character: String,
     ): List<CloudMemory> = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val query = q.trim()
         if (query.isEmpty() || !isConfigured()) return@withContext emptyList<CloudMemory>()
         val base = baseUrl()
@@ -204,7 +210,7 @@ suspend fun searchPage(
             ?.apply {
                 addQueryParameter("q", query)
                 addQueryParameter("k", k.coerceIn(1, 12).toString())
-                if (character.isNotBlank()) addQueryParameter("character", character)
+                addQueryParameter("character", scope)
             }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
@@ -239,8 +245,12 @@ suspend fun searchPage(
             )
         }
 
-    suspend fun stats(): CloudMemoryStats = withContext(Dispatchers.IO) {
-        val body = getJson(baseUrl() + "/rest/stats")
+    suspend fun stats(character: String): CloudMemoryStats = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
+        val url = (baseUrl() + "/rest/stats").toHttpUrlOrNull()
+            ?.newBuilder()?.addQueryParameter("character", scope)?.build()
+            ?: throw IllegalStateException("云端记忆地址不是合法 URL")
+        val body = getJson(url.toString())
         // 云端 /rest/stats 用 layers，小手机转发层用 by_layer；两个都兼容
         val layersObj = (body["layers"] ?: body["by_layer"]) as? JsonObject
         CloudMemoryStats(
@@ -255,8 +265,8 @@ suspend fun searchPage(
      * 连续记忆三阶段全文（/rest/continuity）。
      * 服务端把云端记忆整理成久远 / 近期 / 最近三段；缺字段按空串 / 0 容错，不抛解析异常。
      */
-    suspend fun continuity(): CloudContinuity = withContext(Dispatchers.IO) {
-        val body = getJson(baseUrl() + "/rest/continuity")
+    suspend fun continuity(character: String): CloudContinuity = withContext(Dispatchers.IO) {
+        val body = getJson(baseUrl() + "/rest/continuity?character=" + java.net.URLEncoder.encode(AssistantIdentity.requireScope(character), "UTF-8"))
         CloudContinuity(
             updatedAt = body["updated_at"]?.asLong() ?: 0L,
             far = body.continuitySection("far"),
@@ -277,8 +287,9 @@ suspend fun context(
   k: Int = 6,
   recent: Int = 0,
   candidates: Int = 0,
-  character: String = "",
+  character: String,
   ): String = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val base = baseUrl()
         val url = (base + "/rest/context")
             .toHttpUrlOrNull()
@@ -288,7 +299,7 @@ suspend fun context(
                 addQueryParameter("k", k.toString())
   if (recent > 0) addQueryParameter("recent", recent.toString())
   if (candidates > 0) addQueryParameter("candidates", candidates.toString())
-  if (character.isNotBlank()) addQueryParameter("character", character)
+  addQueryParameter("character", scope)
             }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
@@ -297,14 +308,15 @@ suspend fun context(
     }
 
     /** 最近发生的几条云端记忆（按发生时间倒序，服务端按天分散） */
-suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = withContext(Dispatchers.IO) {
+suspend fun recent(limit: Int = 5, character: String): List<CloudMemory> = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val base = baseUrl()
         val url = (base + "/rest/recent")
             .toHttpUrlOrNull()
             ?.newBuilder()
     ?.apply {
         addQueryParameter("limit", limit.toString())
-        if (character.isNotBlank()) addQueryParameter("character", character)
+        addQueryParameter("character", scope)
     }
             ?.build()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
@@ -337,9 +349,10 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
         mood: String = "",
         candidateIds: List<String> = emptyList(),
         source: String = "jiaren",
-        character: String = "",
+        character: String,
         pinned: Boolean = false,
     ): Long? = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val base = baseUrl()
         val url = (base + "/rest/write").toHttpUrlOrNull()?.toString()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
@@ -350,7 +363,7 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
             put("tags", buildJsonArray { tags.forEach { add(it) } })
             put("importance", importance)
             put("source", source)
-            if (character.isNotBlank()) put("character", character)
+            put("character", scope)
             if (pinned) put("pinned", true)
             if (happenedAt.isNotBlank()) put("happened_at", happenedAt)
             if (mood.isNotBlank()) put("mood", mood)
@@ -374,8 +387,9 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
         mood: String? = null,
         pinned: Boolean? = null,
         reason: String = "",
-        character: String = "",
+        character: String,
     ): Boolean = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val base = baseUrl()
         val url = (base + "/rest/update").toHttpUrlOrNull()?.toString()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
@@ -390,7 +404,7 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
             if (mood != null) put("mood", mood)
             if (pinned != null) put("pinned", pinned)
             if (reason.isNotBlank()) put("reason", reason)
-            if (character.isNotBlank()) put("character", character)
+            put("character", scope)
             put("actor", "ai")
         }
         val body = postJson(url, payload)
@@ -398,14 +412,15 @@ suspend fun recent(limit: Int = 5, character: String = ""): List<CloudMemory> = 
     }
 
     /** 把一条云端记忆移出记忆库（软删，正文和留痕仍在，管理页可以恢复） */
-    suspend fun delete(id: Long, reason: String = "", character: String = ""): Boolean = withContext(Dispatchers.IO) {
+    suspend fun delete(id: Long, reason: String = "", character: String): Boolean = withContext(Dispatchers.IO) {
+        val scope = requireScope(character)
         val base = baseUrl()
         val url = (base + "/rest/delete").toHttpUrlOrNull()?.toString()
             ?: throw IllegalStateException("云端记忆地址不是合法 URL：$base")
         val payload = buildJsonObject {
             put("id", id)
             if (reason.isNotBlank()) put("reason", reason)
-            if (character.isNotBlank()) put("character", character)
+            put("character", scope)
             put("actor", "ai")
         }
         val body = postJson(url, payload)

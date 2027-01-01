@@ -11,7 +11,9 @@ import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
-private const val PATROL_WORK_NAME = "sentinel_patrol_tick"
+private const val PATROL_WORK_PREFIX = "sentinel_patrol_tick_"
+private const val KEY_ASSISTANT_ID = "assistant_id"
+private fun patrolWorkName(id: kotlin.uuid.Uuid) = PATROL_WORK_PREFIX + id
 
 /**
  * 哨兵自主查岗的"心跳"：每 15 分钟醒一次，读真实行为信号（应用使用 / 晚安后玩手机 / 深夜亮屏 / 手环健康），
@@ -28,16 +30,19 @@ class SentinelPatrolWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
-        if (HeartbeatLoopStore.isEnabled(context)) {
+        val assistantId = inputData.getString(KEY_ASSISTANT_ID)
+            ?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
+            ?: return Result.success(workDataOf(KEY_OUTCOME to "no_assistant"))
+        if (HeartbeatLoopStore.isEnabled(context, assistantId)) {
             return Result.success(workDataOf(KEY_OUTCOME to "superseded"))
         }
         return try {
-            val outcome = SentinelPatrol.tick(context)
+            val outcome = SentinelPatrol.tick(context, assistantId)
             Result.success(workDataOf(KEY_OUTCOME to outcome))
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            SentinelPatrol.recordFailure(context, t)
+            SentinelPatrol.recordFailure(context, assistantId, t)
             Result.success(workDataOf(KEY_OUTCOME to "error:" + (t.javaClass.simpleName)))
         }
     }
@@ -46,22 +51,29 @@ class SentinelPatrolWorker(
         const val KEY_OUTCOME = "outcome"
 
         /** 与心跳同频（15 分钟）；WorkManager 最小周期即 15 分钟。KEEP 不重置已有排期。 */
-        fun ensureScheduled(context: Context) {
+        fun ensureScheduled(context: Context, assistantId: kotlin.uuid.Uuid) {
             val request = PeriodicWorkRequestBuilder<SentinelPatrolWorker>(
                 15, TimeUnit.MINUTES,
-            ).build()
+            ).setInputData(workDataOf(KEY_ASSISTANT_ID to assistantId.toString()))
+                .build()
             WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork(PATROL_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                .enqueueUniquePeriodicWork(patrolWorkName(assistantId), ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
-        fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(PATROL_WORK_NAME)
+        fun cancel(context: Context, assistantId: kotlin.uuid.Uuid) {
+            WorkManager.getInstance(context).cancelUniqueWork(patrolWorkName(assistantId))
         }
 
         /** 立即跑一次（设置页「立即巡检」/排查用）；仍受总开关、查岗开关、冷却、上限约束。 */
-        fun runOnceNow(context: Context) {
-            val request = OneTimeWorkRequestBuilder<SentinelPatrolWorker>().build()
-            WorkManager.getInstance(context).enqueue(request)
+        fun runOnceNow(context: Context, assistantId: kotlin.uuid.Uuid) {
+            val request = OneTimeWorkRequestBuilder<SentinelPatrolWorker>()
+                .setInputData(workDataOf(KEY_ASSISTANT_ID to assistantId.toString()))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                patrolWorkName(assistantId) + "_once",
+                androidx.work.ExistingWorkPolicy.REPLACE,
+                request,
+            )
         }
     }
 }

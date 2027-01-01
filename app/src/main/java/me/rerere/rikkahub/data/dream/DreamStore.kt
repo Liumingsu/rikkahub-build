@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.dream
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import java.io.File
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -98,14 +99,13 @@ object DreamStore {
     const val MAX_DREAMS = 60
     const val MAX_RUNS = 60
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "dream/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "dream/$FILE_NAME")
 
     @Synchronized
-    fun load(context: Context): DreamState {
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): DreamState {
+        val f = file(context, assistantId)
         if (!f.exists()) return DreamState()
         return runCatching {
             dreamJson.decodeFromString<DreamState>(f.readText())
@@ -124,9 +124,11 @@ object DreamStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: DreamState) {
+    fun save(context: Context,
+        assistantId: Uuid,
+        state: DreamState) {
         runCatching {
-            val target = file(context)
+            val target = file(context, assistantId)
             val tmp = File(target.parentFile, "$FILE_NAME.tmp")
             tmp.writeText(dreamJson.encodeToString(state))
             if (!tmp.renameTo(target)) {
@@ -138,13 +140,16 @@ object DreamStore {
 
     /** 记一条念头。空内容不记，返回 null。 */
     @Synchronized
-    fun addThought(context: Context, text: String, author: String = "her"): Thought? {
+    fun addThought(context: Context,
+        assistantId: Uuid,
+        text: String, author: String = "her"): Thought? {
         val clean = text.trim()
         if (clean.isEmpty()) return null
         val thought = Thought(text = clean, author = author)
-        val state = load(context)
+        val state = load(context, assistantId)
         save(
             context,
+            assistantId,
             state.copy(thoughts = (state.thoughts + thought).takeLast(MAX_THOUGHTS)),
         )
         return thought
@@ -152,13 +157,16 @@ object DreamStore {
 
     /** 记一个梦。空内容不记，返回 null。 */
     @Synchronized
-    fun addDream(context: Context, text: String, from: String = "ai"): Dream? {
+    fun addDream(context: Context,
+        assistantId: Uuid,
+        text: String, from: String = "ai"): Dream? {
         val clean = text.trim()
         if (clean.isEmpty()) return null
         val dream = Dream(text = clean, from = from)
-        val state = load(context)
+        val state = load(context, assistantId)
         save(
             context,
+            assistantId,
             state.copy(dreams = (state.dreams + dream).takeLast(MAX_DREAMS)),
         )
         return dream
@@ -166,9 +174,11 @@ object DreamStore {
 
     /** 改自动做梦的设置。 */
     @Synchronized
-    fun saveAuto(context: Context, auto: DreamAutoSettings) {
-        val state = load(context)
-        save(context, state.copy(auto = auto.copy(
+    fun saveAuto(context: Context,
+        assistantId: Uuid,
+        auto: DreamAutoSettings) {
+        val state = load(context, assistantId)
+        save(context, assistantId, state.copy(auto = auto.copy(
             dailyAt = auto.dailyAt.takeIf { it.matches(Regex("^\\d{2}:\\d{2}$")) } ?: "23:30",
             maxPerDay = auto.maxPerDay.coerceIn(1, 2),
             maxEntries = auto.maxEntries.coerceIn(1, 2),
@@ -181,11 +191,14 @@ object DreamStore {
 
     /** 记一场梦。成功或「这次没记」时把覆盖进度推进到 [DreamRun.toAt]。 */
     @Synchronized
-    fun addRun(context: Context, run: DreamRun) {
-        val state = load(context)
+    fun addRun(context: Context,
+        assistantId: Uuid,
+        run: DreamRun) {
+        val state = load(context, assistantId)
         val covered = if (run.status == "error") state.coveredUntil else maxOf(state.coveredUntil, run.toAt)
         save(
             context,
+            assistantId,
             state.copy(
                 runs = (state.runs + run).takeLast(MAX_RUNS),
                 coveredUntil = covered,
@@ -195,8 +208,10 @@ object DreamStore {
 
     /** 改一场梦的记录（收下候选、跳过、删除已写入的记忆等）。 */
     @Synchronized
-    fun updateRun(context: Context, run: DreamRun) {
-        val state = load(context)
-        save(context, state.copy(runs = state.runs.map { if (it.id == run.id) run else it }))
+    fun updateRun(context: Context,
+        assistantId: Uuid,
+        run: DreamRun) {
+        val state = load(context, assistantId)
+        save(context, assistantId, state.copy(runs = state.runs.map { if (it.id == run.id) run else it }))
     }
 }

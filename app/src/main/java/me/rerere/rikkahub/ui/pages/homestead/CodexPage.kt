@@ -42,6 +42,7 @@ import me.rerere.rikkahub.data.homestead.CollectionStore
 import me.rerere.rikkahub.data.homestead.Garden
 import me.rerere.rikkahub.data.homestead.HomesteadState
 import me.rerere.rikkahub.data.homestead.Species
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
 private val Paper = Color(0xFFFDFAF2)
 private val Ink = Color(0xFF3B3348)
@@ -68,7 +69,7 @@ fun CodexPage(
     val got = flowers.count { it.id in unlocked }
     // 五态：家园解锁的当作「初见」基线，再与藏品存档取较高的一阶
     val stages = remember(state.unlocked, flowers) {
-        CollectionStore.effectiveStages(context, state.unlocked)
+        CollectionStore.effectiveStages(context, LocalAssistantScopeId.current, state.unlocked)
     }
 
     Column(

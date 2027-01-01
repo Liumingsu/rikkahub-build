@@ -59,7 +59,12 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.homestead.HomesteadStore
 import me.rerere.rikkahub.data.homestead.HomesteadState
+import androidx.compose.runtime.LaunchedEffect
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
+import kotlin.uuid.Uuid
 
 /**
  * 家园 · 海边的小院。
@@ -72,7 +77,13 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 fun HomesteadPage() {
     val nav = LocalNavController.current
     val context = LocalContext.current
-    var state by remember { mutableStateOf(HomesteadStore.load(context)) }
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
+    var state by remember { mutableStateOf(HomesteadStore.load(context, assistantId)) }
+    LaunchedEffect(assistantId) {
+        state = HomesteadStore.load(context, assistantId)
+    }
     var sheet by remember { mutableStateOf<String?>(null) }
     // 在院子里还是在屋里
     var inside by remember { mutableStateOf(false) }
@@ -111,13 +122,13 @@ fun HomesteadPage() {
 
     // 第一次进来时补一次「花谱种子」：手上默认只有内置品种的种子，
     // 内置品种没有贴图，所以先给一份带画的
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(assistantId) {
         val catalogIds = me.rerere.rikkahub.data.homestead.FlowerCatalog.cached(context)
             .map { it.id }.toSet()
         val autoSeedOnce = state.seeds.none { it.kind in catalogIds && it.count > 0 }
         if (autoSeedOnce) {
-            HomesteadStore.refillSeeds(context)
-            state = HomesteadStore.load(context)
+            HomesteadStore.refillSeeds(context, assistantId)
+            state = HomesteadStore.load(context, assistantId)
         }
     }
 
@@ -125,15 +136,24 @@ fun HomesteadPage() {
     val minutes = Calendar.getInstance().get(Calendar.MINUTE)
 
     val openDetail = codexDetail
-    when {
+    androidx.compose.runtime.CompositionLocalProvider(
+        me.rerere.rikkahub.ui.context.LocalAssistantScopeId provides assistantId,
+    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        AssistantScopeBar(
+            settings = settings,
+            selectedAssistantId = assistantId,
+            onSelectAssistant = { scopeState.value = it },
+        )
+        when {
         openDetail != null -> FlowerDetailPage(
             sp = openDetail,
             unlocked = openDetail.id in state.unlocked,
             seedCount = state.seeds.firstOrNull { it.kind == openDetail.id }?.count ?: 0,
             onBack = { codexDetail = null },
             onSow = {
-                HomesteadStore.plant(context, openDetail.id)
-                state = HomesteadStore.load(context)
+                HomesteadStore.plant(context, assistantId, openDetail.id)
+                state = HomesteadStore.load(context, assistantId)
                 codexDetail = null
             },
         )
@@ -149,8 +169,8 @@ fun HomesteadPage() {
             state = state,
             allFlowers = Garden.all(context),
             onBuy = { kind, perDayBought ->
-                HomesteadStore.buySeed(context, kind, perDayBought)
-                state = HomesteadStore.load(context)
+                HomesteadStore.buySeed(context, assistantId, kind, perDayBought)
+                state = HomesteadStore.load(context, assistantId)
             },
             onBack = { shopOpen = false },
         )
@@ -158,21 +178,22 @@ fun HomesteadPage() {
         fireOpen -> FireView(
             state = state,
             onAddFuel = {
-                HomesteadStore.addFuel(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.addFuel(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onLight = {
-                HomesteadStore.addFuel(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.addFuel(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onClose = { fireOpen = false },
         )
 
         fishingOpen -> FishingView(
+            assistantId = assistantId,
             fishCaught = state.fishCaught,
             onCatch = {
-                HomesteadStore.addFish(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.addFish(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onClose = { fishingOpen = false },
         )
@@ -180,43 +201,43 @@ fun HomesteadPage() {
         gardenOpen -> GardenView(
             state = state,
             onPlant = { kind ->
-                HomesteadStore.plant(context, kind)
-                state = HomesteadStore.load(context)
+                HomesteadStore.plant(context, assistantId, kind)
+                state = HomesteadStore.load(context, assistantId)
             },
             onPick = { index ->
-                HomesteadStore.pick(context, index)
-                state = HomesteadStore.load(context)
+                HomesteadStore.pick(context, assistantId, index)
+                state = HomesteadStore.load(context, assistantId)
             },
             onHarvest = { index ->
-                HomesteadStore.harvest(context, index)
-                state = HomesteadStore.load(context)
+                HomesteadStore.harvest(context, assistantId, index)
+                state = HomesteadStore.load(context, assistantId)
             },
             onWater = {
-                HomesteadStore.water(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.water(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onFastForward = { hours ->
-                HomesteadStore.fastForward(context, hours)
-                state = HomesteadStore.load(context)
+                HomesteadStore.fastForward(context, assistantId, hours)
+                state = HomesteadStore.load(context, assistantId)
             },
             onOpenCodex = { codexOpen = true },
             onRipen = {
-                HomesteadStore.ripenAll(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.ripenAll(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onBuy = { kind ->
-                HomesteadStore.buySeed(context, kind)
-                state = HomesteadStore.load(context)
+                HomesteadStore.buySeed(context, assistantId, kind)
+                state = HomesteadStore.load(context, assistantId)
             },
             onOpenShop = { shopOpen = true },
             onRefill = {
-                HomesteadStore.refillSeeds(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.refillSeeds(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onClose = { gardenOpen = false },
         )
 
-        kitchenOpen -> KitchenView(onClose = { kitchenOpen = false })
+        kitchenOpen -> KitchenView(assistantId = assistantId, onClose = { kitchenOpen = false })
 
         memoryOpen -> MemoryWindowView(
             onBack = { memoryOpen = false },
@@ -266,24 +287,24 @@ fun HomesteadPage() {
         "garden" -> GardenDialog(
             state = state,
             onPlant = { kind ->
-                HomesteadStore.plant(context, kind)
-                state = HomesteadStore.load(context)
+                HomesteadStore.plant(context, assistantId, kind)
+                state = HomesteadStore.load(context, assistantId)
             },
             onPick = { index ->
-                HomesteadStore.pick(context, index)
-                state = HomesteadStore.load(context)
+                HomesteadStore.pick(context, assistantId, index)
+                state = HomesteadStore.load(context, assistantId)
             },
             onHarvest = { index ->
-                HomesteadStore.harvest(context, index)
-                state = HomesteadStore.load(context)
+                HomesteadStore.harvest(context, assistantId, index)
+                state = HomesteadStore.load(context, assistantId)
             },
             onWater = {
-                HomesteadStore.water(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.water(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
             },
             onFastForward = { hours ->
-                HomesteadStore.fastForward(context, hours)
-                state = HomesteadStore.load(context)
+                HomesteadStore.fastForward(context, assistantId, hours)
+                state = HomesteadStore.load(context, assistantId)
             },
             onOpenDetail = {
                 codexDetail = it
@@ -300,8 +321,8 @@ fun HomesteadPage() {
         "fire" -> FireDialog(
             state = state,
             onAddFuel = {
-                HomesteadStore.addFuel(context)
-                state = HomesteadStore.load(context)
+                HomesteadStore.addFuel(context, assistantId)
+                state = HomesteadStore.load(context, assistantId)
                 sheet = null
             },
             onDismiss = { sheet = null },
@@ -338,8 +359,9 @@ fun HomesteadPage() {
         )
 
         else -> Unit
+        }
     }
-
+    }
 }
 
 // ----------------------------------------------------------------------

@@ -15,13 +15,14 @@ import me.rerere.rikkahub.data.soup.SoupCatalogue
 import me.rerere.rikkahub.data.soup.SoupCloud
 import me.rerere.rikkahub.data.soup.SoupRecord
 import me.rerere.rikkahub.data.soup.SoupStore
+import kotlin.uuid.Uuid
 
 /**
  * 海龟汤：它当主持人。
  *
  * 它拿到汤面也拿到汤底，规则是只回答"是 / 否 / 是也不是 / 无关"，不许漏底。
  */
-internal fun buildSoupTools(context: Context): List<Tool> = listOf(
+internal fun buildSoupTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     soupStartTool(context),
     soupHintTool(context),
     soupFinishTool(context),
@@ -58,7 +59,7 @@ private fun soupStartTool(context: Context): Tool = Tool(
         val wanted = args["puzzle_id"]?.jsonPrimitive?.contentOrNull
         val difficulty = args["difficulty"]?.jsonPrimitive?.contentOrNull
 
-        val state = SoupStore.load(context)
+        val state = SoupStore.load(context, assistantId)
         val puzzle = if (!wanted.isNullOrBlank()) {
             SoupCatalogue.find(wanted)
         } else {
@@ -72,7 +73,7 @@ private fun soupStartTool(context: Context): Tool = Tool(
         } ?: return@Tool listOf(UIMessagePart.Text("""{"success":false,"error":"没找到这道题"}"""))
 
         // 记成「没猜完的那碗」，页面下次进来能接着猜
-        SoupStore.startCurrent(context, puzzle)
+        SoupStore.startCurrent(context, assistantId, puzzle)
 
         val payload = buildJsonObject {
             put("success", true)
@@ -159,10 +160,11 @@ private fun soupFinishTool(context: Context): Tool = Tool(
         val puzzle = SoupCatalogue.find(key)
             ?: return@Tool listOf(UIMessagePart.Text("""{"success":false,"error":"没找到这道题"}"""))
 
-        val state = SoupStore.load(context)
+        val state = SoupStore.load(context, assistantId)
         val previous = state.records.firstOrNull { it.puzzleId == puzzle.id }
         SoupStore.record(
             context,
+            assistantId,
             SoupRecord(
                 puzzleId = puzzle.id,
                 solved = solved,
@@ -171,13 +173,13 @@ private fun soupFinishTool(context: Context): Tool = Tool(
             ),
         )
         // 猜中/揭晓了，这碗就不算「没猜完」了
-        SoupStore.clearCurrent(context, puzzle.id)
+        SoupStore.clearCurrent(context, assistantId, puzzle.id)
 
         val payload = buildJsonObject {
             put("success", true)
             put("solution", puzzle.solution)
             put("solved", solved)
-            put("played_total", SoupStore.load(context).records.size)
+            put("played_total", SoupStore.load(context, assistantId).records.size)
             put("catalogue_size", SoupCatalogue.puzzles.size)
         }
         listOf(UIMessagePart.Text(payload.toString()))

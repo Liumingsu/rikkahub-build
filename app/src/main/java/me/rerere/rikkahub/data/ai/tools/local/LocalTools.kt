@@ -51,7 +51,6 @@ class LocalTools(
     val chartDisplayTool by lazy { buildChartDisplayTool() }
 
     // 往昔搜索：查旧对话
-    val archiveSearchTool by lazy { buildArchiveSearchTool(context) }
 
     // 生图：用「模型设置 → 生图模型」里选的那个
     val generateImageTool by lazy { buildGenerateImageTool(context, settingsStore) }
@@ -66,7 +65,6 @@ class LocalTools(
     }
 
     // 产品知识：写给先生看的手册，常驻，不确定功能/入口/工具用法时按章查
-    val productKnowledgeTools by lazy { buildProductKnowledgeTools(context) }
 
     val phoneUseTool by lazy {
         buildPhoneUseTool(
@@ -146,12 +144,12 @@ class LocalTools(
             tools.add(sendStickerTool)
         }
         if (options.contains(LocalToolOption.ArchiveSearch)) {
-            tools.add(archiveSearchTool)
+            tools.add(buildArchiveSearchTool(context, assistant?.id ?: Uuid.NIL))
         }
         // 应用锁工具始终可用：小机被明确要求时才锁
         tools.add(appLockTool)
         // 产品知识手册：常驻，遇到不确定的功能、入口或工具用法时查
-        tools.addAll(productKnowledgeTools)
+        tools.addAll(buildProductKnowledgeTools(context, assistant?.id ?: Uuid.NIL))
         // 插件工具：只加已启用的插件
         tools.addAll(pluginTools)
         // 语音条：它自己决定发不发
@@ -168,13 +166,15 @@ class LocalTools(
         // 健康：读健康数据（自动优先 Health Connect，回退旧手环库）
         tools.add(healthTool)
         // 时间感 + 哨兵：知道现在几点，也能自己约什么时候醒
-        tools.addAll(buildSentinelTools(context))
+        // ELO-002：哨兵/查岗工具严格按会话助手的 UUID 读写，不按全局当前助手或名字。
+        tools.addAll(buildSentinelTools(context, assistant?.id))
         // 待办和提醒
-        tools.addAll(buildTodoTools(context))
-        tools.addAll(buildFutureInstructionTools(context))
+        tools.addAll(buildTodoTools(context, assistant?.id ?: Uuid.NIL))
+        tools.addAll(buildFutureInstructionTools(context, assistant?.id ?: Uuid.NIL))
         // 主动跟进：她打开开关后才把待续清单工具交给先生
-        if (FollowUpStore.isEnabled(context) && conversationId != null) {
-            tools.addAll(buildFollowUpTools(context, conversationId.toString()))
+        val boundAssistantId = assistant?.id
+        if (boundAssistantId != null && FollowUpStore.isEnabled(context, boundAssistantId) && conversationId != null) {
+            tools.addAll(buildFollowUpTools(context, conversationId.toString(), boundAssistantId))
         }
         // 主动通知（notify_user）：默认关闭，助手本地工具里开启后才注册；每次调用仍走原生 needsApproval 审批。
         if (options.contains(LocalToolOption.NotifyUser)) {
@@ -219,7 +219,7 @@ class LocalTools(
         // 成语接龙：跟先生一起接，始终可用（同五子棋）
         tools.addAll(buildChengyuTools(context))
         // 宠物：看状态、照顾
-        tools.addAll(buildPetTools(context))
+        tools.addAll(buildPetTools(context, assistant?.id ?: Uuid.NIL))
         // 音乐：选歌、切歌、停
         tools.addAll(buildMusicTools(context))
         // 一起听歌：在助手的本地工具里打开后，才有搜歌/歌单/歌词/口味/每日歌单这些只读工具
@@ -228,10 +228,10 @@ class LocalTools(
         }
         // 念头池和梦：在助手的本地工具里打开后，才有 dream_note / dream_write / dream_read
         if (options.contains(LocalToolOption.Dream)) {
-            tools.addAll(buildDreamTools(context))
+            tools.addAll(buildDreamTools(context, assistant?.id ?: Uuid.NIL))
         }
         // 海龟汤：它当主持
-        tools.addAll(buildSoupTools(context))
+        tools.addAll(buildSoupTools(context, assistant?.id ?: Uuid.NIL))
         // 藏书阁：书目和某一章
         tools.addAll(buildBookTools(context))
         // 先生写批注：在助手的本地工具里打开「书页批注」后才提供 book_annotate
@@ -240,18 +240,18 @@ class LocalTools(
         }
         // 后花园：它能读也能写
         tools.addAll(
-            buildGardenTools(context) {
-                settingsStore.settingsFlow.value.assistants.firstOrNull()?.name.orEmpty()
+            buildGardenTools(context, assistant?.id ?: Uuid.NIL) {
+                settingsStore.settingsFlow.value.assistants.firstOrNull { it.id == assistant?.id }?.name.orEmpty()
             }
         )
         // 钓鱼：先生自己下竿、查图鉴、放/捞漂流瓶
         tools.addAll(
-            buildFishingTools(context) {
-                settingsStore.settingsFlow.value.assistants.firstOrNull()?.name.orEmpty()
+            buildFishingTools(context, assistant?.id ?: Uuid.NIL) {
+                settingsStore.settingsFlow.value.assistants.firstOrNull { it.id == assistant?.id }?.name.orEmpty()
             }
         )
         // 家园小院：先生也能看院子、种花、添柴、浇水、摘花、收籽
-        tools.addAll(buildHomesteadTools(context))
+        tools.addAll(buildHomesteadTools(context, assistant?.id ?: Uuid.NIL))
         // 相册：分组只读
         tools.addAll(buildGalleryTools(context, filesManager))
         // 塔罗 / 星盘 / 任意门 / 听声音：已落盘结果的只读视图
@@ -265,15 +265,15 @@ class LocalTools(
         }
         // 时间锁信件：在助手的本地工具里打开后，才有 letter
         if (options.contains(LocalToolOption.Letter)) {
-            tools.addAll(buildLetterTools(context))
+            tools.addAll(buildLetterTools(context, assistant?.id ?: Uuid.NIL))
         }
         // 朋友圈：在助手的本地工具里打开后，才有 moment_post
         if (options.contains(LocalToolOption.Moments)) {
-            tools.addAll(buildMomentsTools(context))
+            tools.addAll(buildMomentsTools(context, assistant?.id ?: Uuid.NIL))
         }
         // 角色手机：在助手的本地工具里打开后，才有 role_phone
         if (options.contains(LocalToolOption.RolePhone)) {
-            tools.addAll(buildRolePhoneTools(context))
+            tools.addAll(buildRolePhoneTools(context, assistant?.id ?: Uuid.NIL))
         }
         // 听声音：在助手的本地工具里打开后，才有 ears
         if (options.contains(LocalToolOption.Ears)) {

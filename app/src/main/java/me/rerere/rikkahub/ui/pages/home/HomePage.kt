@@ -276,6 +276,7 @@ fun HomePage() {
     CompositionLocalProvider(
         LocalHomeEdgeFlow provides edgeFlow,
         LocalMaterialPhotoBackdrop provides customPhotoBackdrop,
+        me.rerere.rikkahub.ui.context.LocalAssistantScopeId provides assistant.id,
     ) {
         MaterialPolicyProvider(settings.displaySetting) {
         ModalNavigationDrawer(

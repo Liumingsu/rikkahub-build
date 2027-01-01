@@ -2,6 +2,8 @@ package me.rerere.rikkahub.data.soup
 
 import android.content.Context
 import java.io.File
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /** 玩过的记录存在本地。 */
 object SoupStore {
@@ -9,14 +11,13 @@ object SoupStore {
     private const val MAX_QUESTION_NOTES = 20
     private const val MAX_NOTE_LENGTH = 200
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "soup/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "soup/records.json")
 
     @Synchronized
-    fun load(context: Context): SoupState {
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): SoupState {
+        val f = file(context, assistantId)
         if (!f.exists()) return SoupState()
         return runCatching {
             soupJson.decodeFromString<SoupState>(f.readText())
@@ -24,12 +25,14 @@ object SoupStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: SoupState) {
-        runCatching { file(context).writeText(soupJson.encodeToString(state)) }
+    fun save(context: Context,
+        assistantId: Uuid, state: SoupState) {
+        runCatching { file(context, assistantId).writeText(soupJson.encodeToString(state)) }
     }
 
-    fun record(context: Context, record: SoupRecord) {
-        val state = load(context)
+    fun record(context: Context,
+        assistantId: Uuid, record: SoupRecord) {
+        val state = load(context, assistantId)
         val now = System.currentTimeMillis()
         val current = state.current
         val nextCurrent = if (current != null && current.puzzleId == record.puzzleId) {
@@ -42,6 +45,7 @@ object SoupStore {
         }
         save(
             context,
+            assistantId,
             state.copy(
                 records = (state.records.filterNot { it.puzzleId == record.puzzleId } + record)
                     .takeLast(200),
@@ -50,8 +54,9 @@ object SoupStore {
         )
     }
 
-    fun addQuestion(context: Context, puzzleId: String, note: String? = null) {
-        val state = load(context)
+    fun addQuestion(context: Context,
+        assistantId: Uuid, puzzleId: String, note: String? = null) {
+        val state = load(context, assistantId)
         val now = System.currentTimeMillis()
         val existing = state.records.firstOrNull { it.puzzleId == puzzleId }
         val updated = (existing ?: SoupRecord(puzzleId = puzzleId)).copy(
@@ -78,6 +83,7 @@ object SoupStore {
         }
         save(
             context,
+            assistantId,
             state.copy(
                 records = state.records.filterNot { it.puzzleId == puzzleId } + updated,
                 current = nextCurrent,
@@ -86,8 +92,9 @@ object SoupStore {
     }
 
     /** 开一碗：同一道题接着开不重置已问的句数，换题才从头记。 */
-    fun startCurrent(context: Context, puzzle: SoupPuzzle) {
-        val state = load(context)
+    fun startCurrent(context: Context,
+        assistantId: Uuid, puzzle: SoupPuzzle) {
+        val state = load(context, assistantId)
         val now = System.currentTimeMillis()
         val old = state.current
         val next = if (old != null && old.puzzleId == puzzle.id) {
@@ -100,19 +107,21 @@ object SoupStore {
                 updatedAt = now,
             )
         }
-        save(context, state.copy(current = next))
+        save(context, assistantId, state.copy(current = next))
     }
 
     /** 直接写一份续局；题号空/传 null 当清掉处理，字段一律裁到上限。 */
-    fun saveCurrent(context: Context, current: SoupCurrent?) {
+    fun saveCurrent(context: Context,
+        assistantId: Uuid, current: SoupCurrent?) {
         if (current == null || current.puzzleId.isBlank()) {
-            clearCurrent(context)
+            clearCurrent(context, assistantId)
             return
         }
-        val state = load(context)
+        val state = load(context, assistantId)
         val now = System.currentTimeMillis()
         save(
             context,
+            assistantId,
             state.copy(
                 current = current.copy(
                     questionCount = current.questionCount.coerceAtLeast(0),
@@ -128,10 +137,11 @@ object SoupStore {
     }
 
     /** 清掉没猜完的那碗。传了 puzzleId 就只清这一题，不误伤别的题。 */
-    fun clearCurrent(context: Context, puzzleId: String? = null) {
-        val state = load(context)
+    fun clearCurrent(context: Context,
+        assistantId: Uuid, puzzleId: String? = null) {
+        val state = load(context, assistantId)
         val current = state.current ?: return
         if (puzzleId != null && current.puzzleId != puzzleId) return
-        save(context, state.copy(current = null))
+        save(context, assistantId, state.copy(current = null))
     }
 }

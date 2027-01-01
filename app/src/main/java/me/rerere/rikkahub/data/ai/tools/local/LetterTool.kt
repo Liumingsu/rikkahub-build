@@ -10,13 +10,14 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.letter.LetterStore
+import kotlin.uuid.Uuid
 
 /**
  * 时间锁信件：先生可以在聊天里给她留一封「未来的信」。
  *
  * 只读写本地 filesDir/letters/state.json，没有网络；未到解锁时间她打不开。
  */
-internal fun buildLetterTools(context: Context): List<Tool> = listOf(
+internal fun buildLetterTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     letterTool(context),
 )
 
@@ -88,6 +89,7 @@ private fun letterTool(context: Context): Tool = Tool(
         }
         val letter = LetterStore.addLetter(
             context = context,
+            assistantId = assistantId,
             from = "先生",
             to = to,
             title = title,

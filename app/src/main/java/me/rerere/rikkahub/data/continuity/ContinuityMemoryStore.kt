@@ -246,6 +246,7 @@ private fun noteSnapshot(entry: ContinuitySelfNoteEntry): JSONObject = JSONObjec
 
 private fun writeRevision(
     db: SQLiteDatabase,
+    character: String,
     entityType: String,
     entityId: Long,
     action: String,
@@ -253,6 +254,7 @@ private fun writeRevision(
     actor: String,
 ) {
     val values = ContentValues().apply {
+        put("character", character)
         put("entity_type", entityType)
         put("entity_id", entityId)
         put("action", action)
@@ -385,7 +387,7 @@ object ContinuityMemoryStore {
             id = db.insertOrThrow("continuity_memory", null, values)
             ContinuityMemoryIndex.writeTerms(db, id, body, cleanTags)
             val row = findMemoryRow(db, ch, id)
-            if (row != null) writeRevision(db, ENTITY_MEMORY, id, "created", memorySnapshot(row), actor)
+            if (row != null) writeRevision(db, ch, ENTITY_MEMORY, id, "created", memorySnapshot(row), actor)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -461,7 +463,7 @@ object ContinuityMemoryStore {
                     ContinuityMemoryIndex.writeTerms(db, id, newContent, newTags)
                     val row = findMemoryRow(db, ch, id)
                     if (row != null) {
-                        writeRevision(db, ENTITY_MEMORY, id, "updated", memorySnapshot(row), actor)
+                        writeRevision(db, ch, ENTITY_MEMORY, id, "updated", memorySnapshot(row), actor)
                         updated = row
                         result = ContinuityMemoryUpdateResult.Updated(row)
                     } else {
@@ -516,7 +518,7 @@ object ContinuityMemoryStore {
                 val row = findMemoryRow(db, ch, id)
                 if (row != null) {
                     val action = if (targetStatus == ContinuityStatus.ARCHIVED) "archived" else "deleted"
-                    writeRevision(db, ENTITY_MEMORY, id, action, memorySnapshot(row), actor)
+                    writeRevision(db, ch, ENTITY_MEMORY, id, action, memorySnapshot(row), actor)
                     changed = row
                     result = ContinuityMemoryStatusResult.Changed(row)
                 } else {
@@ -588,7 +590,7 @@ object ContinuityMemoryStore {
             }
             id = db.insertOrThrow("continuity_letters", null, values)
             val row = findLetterRow(db, ch, id)
-            if (row != null) writeRevision(db, ENTITY_LETTER, id, "created", letterSnapshot(row), actor)
+            if (row != null) writeRevision(db, ch, ENTITY_LETTER, id, "created", letterSnapshot(row), actor)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -661,7 +663,7 @@ object ContinuityMemoryStore {
             }
             id = db.insertOrThrow("continuity_self_notes", null, values)
             val row = findSelfNoteRow(db, ch, id)
-            if (row != null) writeRevision(db, ENTITY_SELF_NOTE, id, "created", noteSnapshot(row), actor)
+            if (row != null) writeRevision(db, ch, ENTITY_SELF_NOTE, id, "created", noteSnapshot(row), actor)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -737,7 +739,7 @@ object ContinuityMemoryStore {
                     )
                     val row = findSelfNoteRow(db, ch, noteId)
                     if (row != null) {
-                        writeRevision(db, ENTITY_SELF_NOTE, noteId, "updated", noteSnapshot(row), actor)
+                        writeRevision(db, ch, ENTITY_SELF_NOTE, noteId, "updated", noteSnapshot(row), actor)
                         updated = row
                         result = ContinuityNoteUpdateResult.Updated(row)
                     } else {
@@ -784,7 +786,7 @@ object ContinuityMemoryStore {
                 )
                 val row = findSelfNoteRow(db, ch, noteId)
                 if (row != null) {
-                    writeRevision(db, ENTITY_SELF_NOTE, noteId, "deleted", noteSnapshot(row), actor)
+                    writeRevision(db, ch, ENTITY_SELF_NOTE, noteId, "deleted", noteSnapshot(row), actor)
                     deleted = row
                     remaining = countSelfNotesSync(db, ch)
                 }
@@ -945,7 +947,7 @@ object ContinuityMemoryStore {
                     ContinuityMemoryIndex.writeTerms(db, id, existing.content, newTags)
                     val row = findMemoryRow(db, ch, id)
                     if (row != null) {
-                        writeRevision(db, ENTITY_MEMORY, id, "migrated_merged", memorySnapshot(row), actor)
+                        writeRevision(db, ch, ENTITY_MEMORY, id, "migrated_merged", memorySnapshot(row), actor)
                         merged = row
                     }
                 }
@@ -1000,7 +1002,7 @@ object ContinuityMemoryStore {
                     )
                     val row = findLetterRow(db, ch, id)
                     if (row != null) {
-                        writeRevision(db, ENTITY_LETTER, id, "migrated_merged", letterSnapshot(row), actor)
+                        writeRevision(db, ch, ENTITY_LETTER, id, "migrated_merged", letterSnapshot(row), actor)
                         merged = row
                     }
                 }
@@ -1052,7 +1054,7 @@ object ContinuityMemoryStore {
                     )
                     val row = findSelfNoteRow(db, ch, id)
                     if (row != null) {
-                        writeRevision(db, ENTITY_SELF_NOTE, id, "migrated_merged", noteSnapshot(row), actor)
+                        writeRevision(db, ch, ENTITY_SELF_NOTE, id, "migrated_merged", noteSnapshot(row), actor)
                         merged = row
                     }
                 }

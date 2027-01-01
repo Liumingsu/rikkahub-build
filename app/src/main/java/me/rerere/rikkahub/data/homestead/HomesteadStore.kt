@@ -5,6 +5,8 @@ import android.util.Log
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /**
  * 院子里的状态。
@@ -133,8 +135,8 @@ object HomesteadStore {
     var corruptFallback: Boolean = false
         private set
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "$DIR/$FILE").apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "homestead/state.json")
 
     // ---------------- 存档自保：损坏另存 + 原子写 ----------------
 
@@ -191,9 +193,10 @@ object HomesteadStore {
         if (state.slots.size >= 9) state
         else state.copy(slots = state.slots + List(9 - state.slots.size) { GardenSlot() })
 
-    fun load(context: Context): HomesteadState {
+    fun load(context: Context,
+        assistantId: Uuid): HomesteadState {
         cache?.let { return decay(padSlots(it)) }
-        val f = file(context)
+        val f = file(context, assistantId)
         val state = if (!f.exists()) {
             HomesteadState()
         } else {
@@ -210,24 +213,28 @@ object HomesteadStore {
         return decay(padSlots(state))
     }
 
-    fun save(context: Context, state: HomesteadState) {
+    fun save(context: Context,
+        assistantId: Uuid, state: HomesteadState) {
         val stamped = state.copy(lastVisit = System.currentTimeMillis())
         cache = stamped
-        writeTextAtomic(file(context), json.encodeToString(stamped))
+        writeTextAtomic(file(context, assistantId), json.encodeToString(stamped))
     }
 
-    fun update(context: Context, block: (HomesteadState) -> HomesteadState) {
-        save(context, block(load(context)))
+    fun update(context: Context,
+        assistantId: Uuid, block: (HomesteadState) -> HomesteadState) {
+        save(context, assistantId, block(load(context, assistantId)))
     }
 
     /** 钓上来一条。不记谁钓的，只记有几条。 */
-    fun addFish(context: Context) {
-        update(context) { st -> st.copy(fishCaught = st.fishCaught + 1) }
+    fun addFish(context: Context,
+        assistantId: Uuid) {
+        update(context, assistantId) { st -> st.copy(fishCaught = st.fishCaught + 1) }
     }
 
     /** 添一把柴：谁添都一样，这里不记人。 */
-    fun addFuel(context: Context) {
-        update(context) { s ->
+    fun addFuel(context: Context,
+        assistantId: Uuid) {
+        update(context, assistantId) { s ->
             val fuel = (s.fire.fuel + 0.45f).coerceIn(0f, 1f)
             s.copy(
                 fire = s.fire.copy(
@@ -240,9 +247,10 @@ object HomesteadStore {
     }
 
     /** 种一株。种子 -1，占用第一个空槽。 */
-    fun plant(context: Context, kind: String) {
+    fun plant(context: Context,
+        assistantId: Uuid, kind: String) {
         var planted = false
-        update(context) { st ->
+        update(context, assistantId) { st ->
             val bag = st.seeds.firstOrNull { it.kind == kind && it.count > 0 } ?: return@update st
             val idx = st.slots.indexOfFirst { it.kind.isBlank() }
             if (idx < 0) return@update st
@@ -255,15 +263,16 @@ object HomesteadStore {
             st.copy(slots = slots, seeds = seeds)
         }
         // 已经认识的花又种了一次：藏品从「初见」走到「熟悉」；写藏品失败不影响种花
-        if (planted && kind in load(context).unlocked) {
-            runCatching { CollectionStore.advance(context, kind, CollectionStage.FAMILIAR) }
+        if (planted && kind in load(context, assistantId).unlocked) {
+            runCatching { CollectionStore.advance(context, assistantId, kind, CollectionStage.FAMILIAR) }
         }
     }
 
     /** 摘花：花拿走，这株就没有种子了。未开花不能摘。 */
-    fun pick(context: Context, index: Int) {
+    fun pick(context: Context,
+        assistantId: Uuid, index: Int) {
         var picked: String? = null
-        update(context) { st ->
+        update(context, assistantId) { st ->
             val slot = st.slots.getOrNull(index) ?: return@update st
             if (Garden.stageOf(slot, System.currentTimeMillis()) !is Garden.Stage.Blooming) {
                 return@update st
@@ -282,15 +291,16 @@ object HomesteadStore {
         }
         // 亲手摘过一朵：藏品走到「珍视」
         picked?.takeIf { it.isNotBlank() }?.let { kind ->
-            runCatching { CollectionStore.advance(context, kind, CollectionStage.CHERISHED) }
+            runCatching { CollectionStore.advance(context, assistantId, kind, CollectionStage.CHERISHED) }
         }
     }
 
     /** 收籽：花谢后收种子；同时开着别的花，就可能配出新品种。 */
-    fun harvest(context: Context, index: Int) {
+    fun harvest(context: Context,
+        assistantId: Uuid, index: Int) {
         var harvested: String? = null
         var legend = false
-        update(context) { st ->
+        update(context, assistantId) { st ->
             val now = System.currentTimeMillis()
             val slot = st.slots.getOrNull(index) ?: return@update st
             if (Garden.stageOf(slot, now) !is Garden.Stage.Seeded) return@update st
@@ -319,7 +329,7 @@ object HomesteadStore {
         }
         harvested?.takeIf { it.isNotBlank() }?.let { kind ->
             val stage = if (legend) CollectionStage.LEGEND else CollectionStage.CHERISHED
-            runCatching { CollectionStore.advance(context, kind, stage) }
+            runCatching { CollectionStore.advance(context, assistantId, kind, stage) }
         }
     }
 
@@ -328,12 +338,13 @@ object HomesteadStore {
      * 花谱里有 112 种带贴图的品种，手上默认只有内置品种的种子，
      * 所以给一份「花谱种子」：挑商店能买的前 12 种，各给 3 颗。
      */
-    fun refillSeeds(context: Context) {
+    fun refillSeeds(context: Context,
+        assistantId: Uuid) {
         val catalog = FlowerCatalog.cached(context)
             .filter { !it.bred && !it.bridge }
             .take(12)
         if (catalog.isEmpty()) return
-        update(context) { st ->
+        update(context, assistantId) { st ->
             val merged = st.seeds.toMutableList()
             catalog.forEach { def ->
                 val idx = merged.indexOfFirst { it.kind == def.id }
@@ -362,10 +373,11 @@ object HomesteadStore {
      *
      * 保留两个参数的调用方式（旧调用点不用改）：不传 [perDayBought] 就当今天还没买过。
      */
-    fun buySeed(context: Context, kind: String, perDayBought: Int = 0): Boolean {
+    fun buySeed(context: Context,
+        assistantId: Uuid, kind: String, perDayBought: Int = 0): Boolean {
         if (kind.isBlank()) return false
         var ok = false
-        update(context) { st ->
+        update(context, assistantId) { st ->
             if (perDayBought >= DAILY_LIMIT_PER_KIND) return@update st
             val price = Garden.species(kind)?.let { seedPrice(it) } ?: PRICE_COMMON
             if (st.honey < price) return@update st
@@ -408,8 +420,9 @@ object HomesteadStore {
     private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 
     /** 调试：把所有已种的花直接催熟到开花。 */
-    fun ripenAll(context: Context) {
-        update(context) { st ->
+    fun ripenAll(context: Context,
+        assistantId: Uuid) {
+        update(context, assistantId) { st ->
             st.copy(
                 slots = st.slots.map { slot ->
                     if (slot.kind.isBlank()) slot
@@ -422,16 +435,17 @@ object HomesteadStore {
 
 
     /** 浇水：两个人都能浇，不记次数；已经认识的在种花会走到「熟悉」。 */
-    fun water(context: Context) {
-        update(context) { s ->
+    fun water(context: Context,
+        assistantId: Uuid) {
+        update(context, assistantId) { s ->
             s.copy(shared = s.shared.copy(soil = 1f))
         }
-        val st = load(context)
+        val st = load(context, assistantId)
         val met = st.slots
             .map { it.kind }
             .filter { it.isNotBlank() && it in st.unlocked }
         if (met.isNotEmpty()) {
-            runCatching { CollectionStore.advanceAll(context, met, CollectionStage.FAMILIAR) }
+            runCatching { CollectionStore.advanceAll(context, assistantId, met, CollectionStage.FAMILIAR) }
         }
     }
 
@@ -439,9 +453,10 @@ object HomesteadStore {
      * 调试用：把花的时间往前推。
      * 只动花，不动火（火按 lastVisit 算，这里顺手把 lastVisit 归位，免得推完火灭了）。
      */
-    fun fastForward(context: Context, hours: Float) {
+    fun fastForward(context: Context,
+        assistantId: Uuid, hours: Float) {
         val delta = (hours * 3_600_000L).toLong()
-        update(context) { st ->
+        update(context, assistantId) { st ->
             st.copy(
                 slots = st.slots.map { slot ->
                     if (slot.kind.isBlank() || slot.plantedAt <= 0L) slot

@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.data.active
 
 import android.content.Context
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import java.io.File
 import java.security.MessageDigest
 import java.util.Calendar
@@ -56,12 +58,12 @@ object ActiveRuleStore {
     private const val FILE_NAME = "active_rules.json"
     private const val KEEP_DAYS_MS = 7L * 24 * 60 * 60 * 1000
 
-    private fun file(context: Context): File =
-        File(File(context.applicationContext.filesDir, DIR), FILE_NAME)
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "$DIR/$FILE_NAME")
 
     @Synchronized
-    fun load(context: Context): ActiveRuleState {
-        val f = file(context)
+    fun load(context: Context, assistantId: Uuid): ActiveRuleState {
+        val f = file(context, assistantId)
         if (!f.exists()) return ActiveRuleState()
         return runCatching {
             activeRuleJson.decodeFromString(ActiveRuleState.serializer(), f.readText())
@@ -69,8 +71,8 @@ object ActiveRuleStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: ActiveRuleState) {
-        val f = file(context)
+    fun save(context: Context, assistantId: Uuid, state: ActiveRuleState) {
+        val f = file(context, assistantId)
         runCatching {
             f.parentFile?.mkdirs()
             val text = activeRuleJson.encodeToString(ActiveRuleState.serializer(), state)
@@ -85,43 +87,43 @@ object ActiveRuleStore {
     }
 
     @Synchronized
-    fun update(context: Context, transform: (ActiveRuleState) -> ActiveRuleState): ActiveRuleState {
-        val next = transform(load(context))
-        save(context, next)
+    fun update(context: Context, assistantId: Uuid, transform: (ActiveRuleState) -> ActiveRuleState): ActiveRuleState {
+        val next = transform(load(context, assistantId))
+        save(context, assistantId, next)
         return next
     }
 
-    fun setEnabled(context: Context, value: Boolean): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(enabled = value)) }
+    fun setEnabled(context: Context, assistantId: Uuid, value: Boolean): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(enabled = value)) }
 
-    fun setQuiet(context: Context, start: String, end: String): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(quietStart = start.trim(), quietEnd = end.trim())) }
+    fun setQuiet(context: Context, assistantId: Uuid, start: String, end: String): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(quietStart = start.trim(), quietEnd = end.trim())) }
 
-    fun setDailyLimit(context: Context, limit: Int): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(dailyLimit = limit.coerceIn(0, 99))) }
+    fun setDailyLimit(context: Context, assistantId: Uuid, limit: Int): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(dailyLimit = limit.coerceIn(0, 99))) }
 
-    fun setMinInterval(context: Context, minutes: Int): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(minIntervalMinutes = minutes.coerceIn(0, 1440))) }
+    fun setMinInterval(context: Context, assistantId: Uuid, minutes: Int): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(minIntervalMinutes = minutes.coerceIn(0, 1440))) }
 
     /** 跳过下一次主动消息（只跳一次，下次判定自动恢复） */
-    fun skipNextOnce(context: Context): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(skipNextOnce = true, pausedUntilMs = 0L)) }
+    fun skipNextOnce(context: Context, assistantId: Uuid): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(skipNextOnce = true, pausedUntilMs = 0L)) }
 
     /** 暂停到指定时间点 */
-    fun pauseUntil(context: Context, untilMs: Long): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(pausedUntilMs = untilMs, skipNextOnce = false)) }
+    fun pauseUntil(context: Context, assistantId: Uuid, untilMs: Long): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(pausedUntilMs = untilMs, skipNextOnce = false)) }
 
-    fun resume(context: Context): ActiveRuleState =
-        update(context) { it.copy(settings = it.settings.copy(pausedUntilMs = 0L, skipNextOnce = false)) }
+    fun resume(context: Context, assistantId: Uuid): ActiveRuleState =
+        update(context, assistantId) { it.copy(settings = it.settings.copy(pausedUntilMs = 0L, skipNextOnce = false)) }
 
     fun sentToday(state: ActiveRuleState, nowMs: Long = System.currentTimeMillis()): Int =
         state.sentByDay[SentinelStore.dayKey(nowMs)] ?: 0
 
     /** 真正发出去之后记账：条数、时间、内容指纹。 */
-    fun markSent(context: Context, fingerprint: String, nowMs: Long = System.currentTimeMillis()) {
+    fun markSent(context: Context, assistantId: Uuid, fingerprint: String, nowMs: Long = System.currentTimeMillis()) {
         val day = SentinelStore.dayKey(nowMs)
         val keepFrom = SentinelStore.dayKey(nowMs - KEEP_DAYS_MS)
-        update(context) { state ->
+        update(context, assistantId) { state ->
             val days = (state.sentByDay + (day to ((state.sentByDay[day] ?: 0) + 1)))
                 .filterKeys { it >= keepFrom }
             val prints = (state.fingerprintDay + (fingerprint to day))
@@ -193,6 +195,7 @@ object ActiveRuleGate {
      */
     fun check(
         context: Context,
+        assistantId: Uuid,
         text: String,
         nowMs: Long = System.currentTimeMillis(),
         bypass: Boolean = false,
@@ -201,7 +204,7 @@ object ActiveRuleGate {
     ): ActiveGateDecision {
         val fp = fingerprint(text)
         if (bypass) return ActiveGateDecision(true, "手动触发，不受规则限制", fp)
-        val state = ActiveRuleStore.load(context)
+        val state = ActiveRuleStore.load(context, assistantId)
         val settings = state.settings
         if (!settings.enabled) return deny("主动消息已关闭", fp)
         if (!ignoreQuietHours && !ignoreRateLimits && isQuietTime(settings, nowMs)) {
@@ -212,7 +215,7 @@ object ActiveRuleGate {
         }
         if (settings.skipNextOnce) {
             // 单次暂停：这一下被拦掉后立刻恢复，不留下永久暂停
-            ActiveRuleStore.update(context) { it.copy(settings = it.settings.copy(skipNextOnce = false)) }
+            ActiveRuleStore.update(context, assistantId) { it.copy(settings = it.settings.copy(skipNextOnce = false)) }
             return deny("跳过了下一次主动消息", fp)
         }
         if (!ignoreRateLimits) {
@@ -226,7 +229,7 @@ object ActiveRuleGate {
                 return deny("距上次主动消息不足 ${settings.minIntervalMinutes} 分钟", fp)
             }
         }
-        val lastUser = HeartbeatStore.lastUserMessageAt(context)
+        val lastUser = HeartbeatStore.lastUserMessageAt(context, assistantId)
         if (settings.chattingWindowMinutes > 0 && lastUser > 0L &&
             nowMs - lastUser < settings.chattingWindowMinutes * 60_000L
         ) {
@@ -239,9 +242,9 @@ object ActiveRuleGate {
     }
 
     /** 真正发出去之后记账：条数、时间、内容指纹。被拒的决定不记账。 */
-    fun markSent(context: Context, decision: ActiveGateDecision, nowMs: Long = System.currentTimeMillis()) {
+    fun markSent(context: Context, assistantId: Uuid, decision: ActiveGateDecision, nowMs: Long = System.currentTimeMillis()) {
         if (!decision.allowed) return
-        ActiveRuleStore.markSent(context, decision.fingerprint, nowMs)
+        ActiveRuleStore.markSent(context, assistantId, decision.fingerprint, nowMs)
     }
 
     private fun deny(reason: String, fingerprint: String) =

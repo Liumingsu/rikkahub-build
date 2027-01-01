@@ -19,6 +19,7 @@ import me.rerere.rikkahub.data.proactive.ProactiveLifePlanner
 import me.rerere.rikkahub.data.proactive.ProactiveLifeScheduler
 import me.rerere.rikkahub.data.proactive.ProactiveLifeStore
 import me.rerere.rikkahub.ui.pages.home.HomeSkin
+import kotlin.uuid.Uuid
 
 /**
  * 哨兵页的「主动生活」：给先生一小段自己的时间，可以写日记、写信，或在她日记下留一句话。
@@ -27,15 +28,15 @@ import me.rerere.rikkahub.ui.pages.home.HomeSkin
  * 外观与首页共用同一份液态玻璃皮肤，业务逻辑仍全部走原来的 Store / Scheduler。
  */
 @Composable
-internal fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState) {
+internal fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState, assistantId: Uuid) {
     val context = LocalContext.current
-    var status by remember { mutableStateOf(ProactiveLifeStore.status(context)) }
+    var status by remember(assistantId) { mutableStateOf(ProactiveLifeStore.status(context, assistantId)) }
 
     fun refresh(ensureSchedule: Boolean = false) {
         if (ensureSchedule) {
-            ProactiveLifeScheduler.ensureScheduled(context)
+            ProactiveLifeScheduler.ensureScheduled(context, assistantId)
         }
-        status = ProactiveLifeStore.status(context)
+        status = ProactiveLifeStore.status(context, assistantId)
     }
 
     LaunchedEffect(context) {
@@ -71,7 +72,7 @@ internal fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState) {
                 SentinelGlassSwitch(
                     checked = status.enabled,
                     onCheckedChange = { checked ->
-                        ProactiveLifeScheduler.setEnabled(context, checked)
+                        ProactiveLifeScheduler.setEnabled(context, assistantId, checked)
                         refresh()
                     },
                     skin = skin,
@@ -99,7 +100,7 @@ internal fun ProactiveLifeCard(skin: HomeSkin, hazeState: HazeState) {
             title = "现在试一次",
             subtitle = "不用等定时，立刻给先生一次自己的时间；开关关着也能试，稍后看看花园或对话。手动试一次不会改动自动的每日记录和下一次时间。",
             onClick = {
-                val started = ProactiveLifeScheduler.triggerNow(context)
+                val started = ProactiveLifeScheduler.triggerNow(context, assistantId)
                 Toast.makeText(
                     context,
                     if (started) {

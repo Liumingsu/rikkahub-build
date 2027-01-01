@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.data.archive
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
+import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -113,10 +116,10 @@ object ArchiveStore {
     }
 
     @Volatile
-    private var cache: ArchiveState? = null
+    private val cache = ConcurrentHashMap<Uuid, ArchiveState>()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     // ---------------- 存档自保：损坏另存 + 原子写 ----------------
 
@@ -168,9 +171,10 @@ object ArchiveStore {
         }
     }
 
-    fun load(context: Context): ArchiveState {
-        cache?.let { return it }
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): ArchiveState {
+        cache[assistantId]?.let { return it }
+        val f = file(context, assistantId)
         val state = if (!f.exists()) {
             ArchiveState()
         } else {
@@ -183,16 +187,18 @@ object ArchiveStore {
                 }
                 .getOrElse { ArchiveState() }
         }
-        cache = state
+        cache[assistantId] = state
         return state
     }
 
-    fun save(context: Context, state: ArchiveState) {
-        cache = state
-        writeTextAtomic(file(context), json.encodeToString(state))
+    fun save(context: Context,
+        assistantId: Uuid, state: ArchiveState) {
+        cache[assistantId] = state
+        writeTextAtomic(file(context, assistantId), json.encodeToString(state))
     }
 
-    fun isEmpty(context: Context): Boolean = load(context).entries.isEmpty()
+    fun isEmpty(context: Context,
+        assistantId: Uuid): Boolean = load(context, assistantId).entries.isEmpty()
 
     /** 置顶（pinned）上限。 */
     const val MAX_PINNED = 20
@@ -205,8 +211,9 @@ object ArchiveStore {
 
     /** 置顶/取消置顶一条；超过 [MAX_PINNED] 时拒绝并返回中文提示。 */
     @Synchronized
-    fun setPinned(context: Context, id: String, pinned: Boolean): PinResult {
-        val state = load(context)
+    fun setPinned(context: Context,
+        assistantId: Uuid, id: String, pinned: Boolean): PinResult {
+        val state = load(context, assistantId)
         val target = state.entries.firstOrNull { it.id == id }
             ?: return PinResult.Rejected("没有找到这条记录")
         if (pinned && !target.pinned) {
@@ -216,7 +223,7 @@ object ArchiveStore {
             }
         }
         val updated = state.entries.map { if (it.id == id) it.copy(pinned = pinned) else it }
-        save(context, state.copy(entries = updated))
+        save(context, assistantId, state.copy(entries = updated))
         return PinResult.Success(pinned)
     }
 
@@ -243,8 +250,9 @@ object ArchiveStore {
      * 归档 / 取消归档一条。归档不改正文，只在列表与默认召回里隐藏。
      */
     @Synchronized
-    fun setArchived(context: Context, id: String, archived: Boolean): EntryResult {
-        val state = load(context)
+    fun setArchived(context: Context,
+        assistantId: Uuid, id: String, archived: Boolean): EntryResult {
+        val state = load(context, assistantId)
         val target = state.entries.firstOrNull { it.id == id }
             ?: return EntryResult.Rejected("没有找到这条记录")
         if (target.archived == archived) return EntryResult.Success(target)
@@ -252,7 +260,7 @@ object ArchiveStore {
             archived = archived,
             archivedAt = if (archived) System.currentTimeMillis() else 0L,
         )
-        save(context, state.copy(entries = state.entries.map { if (it.id == id) updated else it }))
+        save(context, assistantId, state.copy(entries = state.entries.map { if (it.id == id) updated else it }))
         return EntryResult.Success(updated)
     }
 
@@ -264,12 +272,13 @@ object ArchiveStore {
     @Synchronized
     fun updateEntry(
         context: Context,
+        assistantId: Uuid,
         id: String,
         text: String,
         userQuote: String? = null,
         tone: String? = null,
     ): EntryResult {
-        val state = load(context)
+        val state = load(context, assistantId)
         val target = state.entries.firstOrNull { it.id == id }
             ?: return EntryResult.Rejected("没有找到这条记录")
         val newText = text.trim()
@@ -283,7 +292,7 @@ object ArchiveStore {
             return EntryResult.Success(target)
         }
         // 旧版本先留档，再改正文
-        ArchiveVersionStore.record(context, target, "修改前")
+        ArchiveVersionStore.record(context, assistantId, target, "修改前")
         val emotion = if (newText != target.text) {
             EmotionTagger.tag(newText)
         } else {
@@ -296,7 +305,7 @@ object ArchiveStore {
             valence = emotion.first,
             arousal = emotion.second,
         )
-        save(context, state.copy(entries = state.entries.map { if (it.id == id) updated else it }))
+        save(context, assistantId, state.copy(entries = state.entries.map { if (it.id == id) updated else it }))
         return EntryResult.Success(updated)
     }
 
@@ -304,13 +313,14 @@ object ArchiveStore {
      * 回到某一版：把当前内容先留一版，再把旧版本的内容写回去。
      */
     @Synchronized
-    fun restoreVersion(context: Context, entryId: String, versionId: String): EntryResult {
-        val state = load(context)
+    fun restoreVersion(context: Context,
+        assistantId: Uuid, entryId: String, versionId: String): EntryResult {
+        val state = load(context, assistantId)
         val target = state.entries.firstOrNull { it.id == entryId }
             ?: return EntryResult.Rejected("没有找到这条记录")
-        val version = ArchiveVersionStore.find(context, entryId, versionId)
+        val version = ArchiveVersionStore.find(context, assistantId, entryId, versionId)
             ?: return EntryResult.Rejected("没有找到这一版")
-        ArchiveVersionStore.record(context, target, "恢复旧版本前自动备份")
+        ArchiveVersionStore.record(context, assistantId, target, "恢复旧版本前自动备份")
         val snapshot = version.entry
         val restored = target.copy(
             kind = snapshot.kind.ifBlank { target.kind },
@@ -325,7 +335,7 @@ object ArchiveStore {
             originalAt = snapshot.originalAt,
             tone = snapshot.tone,
         )
-        save(context, state.copy(entries = state.entries.map { if (it.id == entryId) restored else it }))
+        save(context, assistantId, state.copy(entries = state.entries.map { if (it.id == entryId) restored else it }))
         return EntryResult.Success(restored)
     }
 
@@ -335,13 +345,14 @@ object ArchiveStore {
      * 删完后按剩下的条目把这段会话的时间范围与条数重算一遍，空了就把会话也收掉。
      */
     @Synchronized
-    fun deleteEntry(context: Context, id: String): EntryResult {
-        val state = load(context)
+    fun deleteEntry(context: Context,
+        assistantId: Uuid, id: String): EntryResult {
+        val state = load(context, assistantId)
         val target = state.entries.firstOrNull { it.id == id }
             ?: return EntryResult.Rejected("没有找到这条记录")
         val keep = state.entries.filter { it.id != id }
-        ArchiveVersionStore.purge(context, setOf(id))
-        save(context, state.copy(entries = keep, sessions = syncSessions(state.sessions, keep)))
+        ArchiveVersionStore.purge(context, assistantId, setOf(id))
+        save(context, assistantId, state.copy(entries = keep, sessions = syncSessions(state.sessions, keep)))
         return EntryResult.Success(target)
     }
 
@@ -349,13 +360,14 @@ object ArchiveStore {
      * 按批次整批删掉（比如「手动加一段」加的 manual 批次），返回删了几条。
      */
     @Synchronized
-    fun deleteBatch(context: Context, batch: String): Int {
-        val state = load(context)
+    fun deleteBatch(context: Context,
+        assistantId: Uuid, batch: String): Int {
+        val state = load(context, assistantId)
         val removed = state.entries.filter { it.batch == batch }
         if (removed.isEmpty()) return 0
         val keep = state.entries.filter { it.batch != batch }
-        ArchiveVersionStore.purge(context, removed.map { it.id }.toSet())
-        save(context, state.copy(entries = keep, sessions = syncSessions(state.sessions, keep)))
+        ArchiveVersionStore.purge(context, assistantId, removed.map { it.id }.toSet())
+        save(context, assistantId, state.copy(entries = keep, sessions = syncSessions(state.sessions, keep)))
         return removed.size
     }
 
@@ -375,11 +387,12 @@ object ArchiveStore {
     @Synchronized
     fun appendAutoEntries(
         context: Context,
+        assistantId: Uuid,
         entries: List<ArchiveEntry>,
         sessionTitle: String = "",
     ): Int {
         if (entries.isEmpty()) return 0
-        val state = load(context)
+        val state = load(context, assistantId)
         val logged = state.autoArchivedIds.toHashSet()
         val knownIds = state.entries.mapTo(HashSet()) { it.id }
         val processed = ArrayList<String>()
@@ -452,6 +465,7 @@ object ArchiveStore {
      */
     fun search(
         context: Context,
+        assistantId: Uuid,
         keyword: String,
         from: Long = 0L,
         to: Long = Long.MAX_VALUE,
@@ -459,7 +473,7 @@ object ArchiveStore {
         archived: Boolean? = false,
     ): List<ArchiveEntry> {
         val kw = keyword.trim()
-        return load(context).entries.filter { entry ->
+        return load(context, assistantId).entries.filter { entry ->
             entry.at in from..to &&
                 (archived == null || entry.archived == archived) &&
                 (kind == null || entry.kind == kind) &&
@@ -468,8 +482,9 @@ object ArchiveStore {
     }
 
     /** 这段时间里有几天有记录，用来给时间筛选做标记。 */
-    fun daysWithRecords(context: Context): List<Long> =
-        load(context).entries
+    fun daysWithRecords(context: Context,
+        assistantId: Uuid): List<Long> =
+        load(context, assistantId).entries
             .map { entry ->
                 val cal = java.util.Calendar.getInstance()
                 cal.timeInMillis = entry.at

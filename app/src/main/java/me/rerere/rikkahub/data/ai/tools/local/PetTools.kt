@@ -12,11 +12,12 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.pet.PetStore
+import kotlin.uuid.Uuid
 
 /**
  * 宠物：它能看状态、能照顾。
  */
-internal fun buildPetTools(context: Context): List<Tool> = listOf(
+internal fun buildPetTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
     petStatusTool(context),
     petCareTool(context),
 )
@@ -29,7 +30,7 @@ private fun petStatusTool(context: Context): Tool = Tool(
     """.trimIndent().replace("\n", " "),
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
     execute = {
-        val state = PetStore.loadSettled(context)
+        val state = PetStore.loadSettled(context, assistantId)
         val payload = buildJsonObject {
             put("success", true)
             put("name", state.name)
@@ -82,7 +83,7 @@ private fun petCareTool(context: Context): Tool = Tool(
     },
     execute = {
         val action = it.jsonObject["action"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val (state, message) = PetStore.care(context, action)
+        val (state, message) = PetStore.care(context, assistantId, action)
         val payload = buildJsonObject {
             put("success", true)
             put("action", action)

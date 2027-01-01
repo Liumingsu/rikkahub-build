@@ -59,6 +59,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,22 +142,30 @@ fun SettingHeartbeatPage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
 
-    var state by remember { mutableStateOf(SentinelStore.load(context)) }
+    val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
+    val heartbeatSettings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    var selectedAssistantId by rememberSaveable {
+        mutableStateOf(heartbeatSettings.assistants.firstOrNull { it.id == heartbeatSettings.assistantId }?.id
+            ?: heartbeatSettings.assistants.firstOrNull()?.id
+            ?: kotlin.uuid.Uuid.random())
+    }
+    val assistantId = selectedAssistantId
+    var state by remember(assistantId) { mutableStateOf(SentinelStore.load(context, assistantId)) }
     var sensesVersion by remember { mutableStateOf(0) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var editingPatrol by remember { mutableStateOf(false) }
-    var patrolStatus by remember { mutableStateOf(SentinelPatrol.runtimeStatus(context)) }
+    var patrolStatus by remember(assistantId) { mutableStateOf(SentinelPatrol.runtimeStatus(context, assistantId)) }
     var lastWakeText by remember { mutableStateOf("") }
     var showIngress by remember { mutableStateOf(false) }
     var showWakes by remember { mutableStateOf(false) }
     var showSkips by remember { mutableStateOf(false) }
 
     val now = System.currentTimeMillis()
-    val senses = remember(sensesVersion) {
-        HeartbeatTriggers.senses.map { it to HeartbeatTriggers.isOn(context, it) }
+    val senses = remember(sensesVersion, assistantId) {
+        HeartbeatTriggers.senses.map { it to HeartbeatTriggers.isOn(context, assistantId, it) }
     }
-    val ingressToken = remember { SentinelStore.ingressToken(context) }
+    val ingressToken = remember(assistantId) { SentinelStore.ingressToken(context, assistantId) }
 
     val dark = LocalDarkMode.current
     val skin = remember(dark) { homeSkin(dark) }
@@ -170,8 +180,8 @@ fun SettingHeartbeatPage() {
     val settings = LocalSettings.current
 
     fun refresh() {
-        state = SentinelStore.load(context)
-        patrolStatus = SentinelPatrol.runtimeStatus(context)
+        state = SentinelStore.load(context, assistantId)
+        patrolStatus = SentinelPatrol.runtimeStatus(context, assistantId)
     }
 
     CompositionLocalProvider(LocalHomeEdgeFlow provides edgeFlow) {
@@ -182,6 +192,12 @@ fun SettingHeartbeatPage() {
                     .background(skin.bgBottom),
             ) {
                 SentinelBackdrop(skin = skin, artwork = artwork, hazeState = hazeState)
+                me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
+                    settings = heartbeatSettings,
+                    selectedAssistantId = selectedAssistantId,
+                    onSelectAssistant = { selectedAssistantId = it },
+                    label = "哨兵与查岗归属助手",
+                )
 
                 LazyColumn(
                     modifier = Modifier
@@ -206,9 +222,9 @@ fun SettingHeartbeatPage() {
                             lastWakeText = lastWakeText,
                             skin = skin,
                             hazeState = hazeState,
-                            onToggle = { SentinelTicker.setMaster(context, it); refresh() },
+                            onToggle = { SentinelTicker.setMaster(context, assistantId, it); refresh() },
                             onTest = {
-                                HeartbeatWorker.runOnceNow(context, "")
+                                HeartbeatWorker.runOnceNow(context, assistantId, "")
                                 lastWakeText = "已经叫过先生了，稍等一下看对话或通知"
                             },
                         )
@@ -244,7 +260,7 @@ fun SettingHeartbeatPage() {
                                                 SentinelGlassSwitch(
                                                     checked = rule.enabled,
                                                     onCheckedChange = {
-                                                        SentinelStore.setEnabled(context, rule.id, it)
+                                                        SentinelStore.setEnabled(context, assistantId, rule.id, it)
                                                         refresh()
                                                     },
                                                     skin = skin,
@@ -279,7 +295,7 @@ fun SettingHeartbeatPage() {
                                             SentinelGlassSwitch(
                                                 checked = on,
                                                 onCheckedChange = {
-                                                    HeartbeatTriggers.setOn(context, reason, it)
+                                                    HeartbeatTriggers.setOn(context, assistantId, reason, it)
                                                     sensesVersion++
                                                 },
                                                 skin = skin,
@@ -314,11 +330,11 @@ fun SettingHeartbeatPage() {
                     }
 
                     item(key = "sentinel_proactive") {
-                        ProactiveLifeCard(skin = skin, hazeState = hazeState)
+                        ProactiveLifeCard(skin = skin, hazeState = hazeState, assistantId = assistantId)
                     }
 
                     item(key = "sentinel_followup") {
-                        FollowUpCard(skin = skin, hazeState = hazeState)
+                        FollowUpCard(skin = skin, hazeState = hazeState, assistantId = assistantId)
                     }
 
                     item(key = "sentinel_advanced_label") {
@@ -528,7 +544,7 @@ fun SettingHeartbeatPage() {
             onDismiss = { creating = false },
             onSave = { draft ->
                 var added = false
-                SentinelStore.update(context) { s ->
+                SentinelStore.update(context, assistantId) { s ->
                     val duplicate = s.rules.any {
                         it.id == draft.id || it.name.trim().equals(draft.name, ignoreCase = true)
                     }
@@ -563,7 +579,7 @@ fun SettingHeartbeatPage() {
                 if (clash) {
                     false
                 } else {
-                    SentinelStore.replaceRule(context, updated)
+                    SentinelStore.replaceRule(context, assistantId, updated)
                     editingId = null
                     refresh()
                     true
@@ -571,7 +587,7 @@ fun SettingHeartbeatPage() {
             },
             onDelete = {
                 // 只按 id 删：旧数据里可能有同名规则，按名字删会误伤
-                SentinelStore.update(context) { s ->
+                SentinelStore.update(context, assistantId) { s ->
                     s.copy(rules = s.rules.filterNot { it.id == editingRuleId })
                 }
                 editingId = null
@@ -585,7 +601,7 @@ fun SettingHeartbeatPage() {
             status = patrolStatus,
             onDismiss = { editingPatrol = false },
             onSave = { config ->
-                SentinelPatrol.updateConfig(context) { config }
+                SentinelPatrol.updateConfig(context, assistantId) { config }
                 refresh()
                 editingPatrol = false
             },

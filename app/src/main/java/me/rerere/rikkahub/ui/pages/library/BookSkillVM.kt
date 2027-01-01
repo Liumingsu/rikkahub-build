@@ -308,7 +308,10 @@ class BookSkillVM(
                     tags = listOf("读书", "技能卡", current.bookTitle),
                     importance = 3,
                     source = "reader",
-                    character = CloudMemoryIdentity.JIAREN,
+                    character = CloudMemoryIdentity.memoryCharacterFor(
+                        currentSettings.assistants.firstOrNull { it.id == currentSettings.assistantId }
+                            ?: error("未选择助手，不能写入归属不明的记忆"),
+                    ),
                 )
                 message = "已收入云端记忆：$title。之后的聊天会按需检索到它。"
             } catch (e: CancellationException) {

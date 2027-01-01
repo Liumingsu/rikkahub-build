@@ -34,7 +34,8 @@ import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -112,16 +113,15 @@ object HeartbeatSelfReadStore {
         encodeDefaults = true
     }
 
-    @Volatile
-    private var cache: HeartbeatSelfReadState? = null
+    private val caches = java.util.concurrent.ConcurrentHashMap<Uuid, HeartbeatSelfReadState>()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     @Synchronized
-    fun load(context: Context): HeartbeatSelfReadState {
-        cache?.let { return it }
-        val target = file(context)
+    fun load(context: Context, assistantId: Uuid): HeartbeatSelfReadState {
+        caches[assistantId]?.let { return it }
+        val target = file(context, assistantId)
         val parsed = if (!target.exists()) {
             HeartbeatSelfReadState()
         } else {
@@ -132,17 +132,18 @@ object HeartbeatSelfReadStore {
                 HeartbeatSelfReadState()
             }
         }
-        cache = parsed
+        caches[assistantId] = parsed
         return parsed
     }
 
     @Synchronized
     fun appendRound(
         context: Context,
+        assistantId: Uuid,
         round: HeartbeatSelfReadRound,
         newlyCoveredIds: Collection<String>,
     ): HeartbeatSelfReadState {
-        val current = load(context)
+        val current = load(context, assistantId)
         val covered = LinkedHashSet(current.coveredIds)
         covered.addAll(newlyCoveredIds)
         val next = current.copy(
@@ -151,20 +152,21 @@ object HeartbeatSelfReadStore {
             updatedAt = System.currentTimeMillis(),
             formatVersion = HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION,
         )
-        writeTextAtomic(file(context), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
-        cache = next
+        writeTextAtomic(file(context, assistantId), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
+        caches[assistantId] = next
         return next
     }
 
     @Synchronized
     fun saveFinalSummary(
         context: Context,
+        assistantId: Uuid,
         summary: String,
         modelName: String,
         roundCount: Int,
         now: Long = System.currentTimeMillis(),
     ): HeartbeatSelfReadState {
-        val current = load(context)
+        val current = load(context, assistantId)
         val next = current.copy(
             finalSummary = summary.trim(),
             finalSummaryAt = now,
@@ -173,14 +175,14 @@ object HeartbeatSelfReadStore {
             updatedAt = now,
             formatVersion = HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION,
         )
-        writeTextAtomic(file(context), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
-        cache = next
+        writeTextAtomic(file(context, assistantId), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
+        caches[assistantId] = next
         return next
     }
 
     @Synchronized
-    fun clear(context: Context): HeartbeatSelfReadState {
-        val target = file(context)
+    fun clear(context: Context, assistantId: Uuid): HeartbeatSelfReadState {
+        val target = file(context, assistantId)
         if (target.exists() && target.length() > 0L) {
             val backup = File(
                 target.parentFile,
@@ -196,8 +198,8 @@ object HeartbeatSelfReadStore {
             updatedAt = System.currentTimeMillis(),
             formatVersion = HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION,
         )
-        writeTextAtomic(file(context), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
-        cache = next
+        writeTextAtomic(file(context, assistantId), json.encodeToString(HeartbeatSelfReadState.serializer(), next))
+        caches[assistantId] = next
         return next
     }
 
@@ -506,29 +508,32 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
     private val settingsStore: SettingsStore by inject()
     private val providerManager: ProviderManager by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val _state = MutableStateFlow(HeartbeatSelfReadStatus())
-    val state: StateFlow<HeartbeatSelfReadStatus> = _state.asStateFlow()
+    private val states = java.util.concurrent.ConcurrentHashMap<Uuid, MutableStateFlow<HeartbeatSelfReadStatus>>()
+    private val jobs = java.util.concurrent.ConcurrentHashMap<Uuid, Job>()
 
-    @Volatile
-    private var job: Job? = null
+    fun state(assistantId: Uuid): StateFlow<HeartbeatSelfReadStatus> =
+        states.getOrPut(assistantId) { MutableStateFlow(HeartbeatSelfReadStatus()) }.asStateFlow()
 
-    fun refresh(context: Context) {
+    private fun stateFlow(assistantId: Uuid): MutableStateFlow<HeartbeatSelfReadStatus> =
+        states.getOrPut(assistantId) { MutableStateFlow(HeartbeatSelfReadStatus()) }
+
+    fun refresh(context: Context, assistantId: Uuid) {
         val app = context.applicationContext
-        if (job?.isActive == true) return
+        if (jobs[assistantId]?.isActive == true) return
         scope.launch {
             runCatching {
-                val items = buildItems(app)
-                publish(app, items, message = _state.value.message, running = false)
+                val items = buildItems(app, assistantId)
+                publish(app, assistantId, items, message = stateFlow(assistantId).value.message, running = false)
             }
         }
     }
 
-    fun start(context: Context): Boolean {
+    fun start(context: Context, assistantId: Uuid): Boolean {
         val app = context.applicationContext
-        if (job?.isActive == true) return false
-        val stored = HeartbeatSelfReadStore.load(app)
+        if (jobs[assistantId]?.isActive == true) return false
+        val stored = HeartbeatSelfReadStore.load(app, assistantId)
         if (stored.rounds.isNotEmpty() && stored.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION) {
-            _state.update {
+            stateFlow(assistantId).update {
                 it.copy(
                     running = false,
                     message = "旧版自述还没有新的压缩总摘要，已经停下来。请点「重新从头读」，旧记录会先备份。",
@@ -536,35 +541,36 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             }
             return false
         }
-        job = scope.launch { runAll(app) }
+        jobs[assistantId] = scope.launch { runAll(app, assistantId) }
         return true
     }
 
     /** 备份并清空已有自述，然后按新版“只写增量、不改写旧轮次”的方式从第一条重新读。 */
-    fun restart(context: Context): Boolean {
+    fun restart(context: Context, assistantId: Uuid): Boolean {
         val app = context.applicationContext
-        if (job?.isActive == true) return false
-        HeartbeatSelfReadStore.clear(app)
-        return start(app)
+        if (jobs[assistantId]?.isActive == true) return false
+        HeartbeatSelfReadStore.clear(app, assistantId)
+        return start(app, assistantId)
     }
 
-    fun stop() {
-        job?.cancel()
+    fun stop(assistantId: Uuid) {
+        jobs[assistantId]?.cancel()
+        jobs.remove(assistantId)
     }
 
-    private suspend fun runAll(app: Context) {
-        _state.update { it.copy(running = true, message = null) }
+    private suspend fun runAll(app: Context, assistantId: Uuid) {
+        stateFlow(assistantId).update { it.copy(running = true, message = null) }
         try {
-            val items = buildItems(app)
-            publish(app, items, message = "正在一段一段地读……", running = true)
+            val items = buildItems(app, assistantId)
+            publish(app, assistantId, items, message = "正在一段一段地读……", running = true)
             if (items.isEmpty()) {
-                _state.update { it.copy(running = false, message = "还没有可以读的往昔或心跳。") }
+                stateFlow(assistantId).update { it.copy(running = false, message = "还没有可以读的往昔或心跳。") }
                 return
             }
             while (currentCoroutineContext().isActive) {
-                val stored = HeartbeatSelfReadStore.load(app)
+                val stored = HeartbeatSelfReadStore.load(app, assistantId)
                 if (stored.rounds.isNotEmpty() && stored.formatVersion < HeartbeatSelfReadPlanner.CURRENT_FORMAT_VERSION) {
-                    _state.update {
+                    stateFlow(assistantId).update {
                         it.copy(
                             running = false,
                             message = "旧版自述还没有新的压缩总摘要，已经停下来。请点「重新从头读」，旧记录会先备份。",
@@ -575,7 +581,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                 val covered = stored.coveredIds.toHashSet()
                 val batch = HeartbeatSelfReadPlanner.nextBatch(items, covered)
                 if (batch.isEmpty()) break
-                val (model, providerSetting) = resolveModel()
+                val (model, providerSetting) = resolveModel(assistantId)
                 val raw = generateWithRetry(
                     model = model,
                     providerSetting = providerSetting,
@@ -598,18 +604,19 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                     modelName = model.displayName.ifBlank { model.modelId },
                     mode = HeartbeatSelfReadPlanner.BATCH_MODE,
                 )
-                HeartbeatSelfReadStore.appendRound(app, round, batch.map { it.id })
-                publish(app, items, message = null, running = true)
+                HeartbeatSelfReadStore.appendRound(app, assistantId, round, batch.map { it.id })
+                publish(app, assistantId, items, message = null, running = true)
             }
-            val afterBatches = HeartbeatSelfReadStore.load(app)
+            val afterBatches = HeartbeatSelfReadStore.load(app, assistantId)
             if (HeartbeatSelfReadPlanner.needsFinalSummary(afterBatches)) {
                 publish(
                     app,
+                    assistantId,
                     items,
                     message = "原文都读完了，正在把 ${afterBatches.rounds.size} 段摘要再读一遍，写成一篇压缩总摘要……",
                     running = true,
                 )
-                val (model, providerSetting) = resolveModel()
+                val (model, providerSetting) = resolveModel(assistantId)
                 val finalSummary = summarizeAll(
                     model = model,
                     providerSetting = providerSetting,
@@ -617,22 +624,25 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                 )
                 HeartbeatSelfReadStore.saveFinalSummary(
                     context = app,
+                    assistantId = assistantId,
                     summary = finalSummary,
                     modelName = model.displayName.ifBlank { model.modelId },
                     roundCount = afterBatches.rounds.size,
                 )
-                val stored = HeartbeatSelfReadStore.load(app)
+                val stored = HeartbeatSelfReadStore.load(app, assistantId)
                 val covered = stored.coveredIds.toHashSet()
                 publish(
                     app,
+                    assistantId,
                     items,
                     message = "从头读完了：读完 ${items.count { it.id in covered }} 条，留下 ${stored.rounds.size} 段摘要，压缩总摘要 ${stored.finalSummary.length} 字。",
                     running = false,
                 )
             } else {
-                val stored = HeartbeatSelfReadStore.load(app)
+                val stored = HeartbeatSelfReadStore.load(app, assistantId)
                 publish(
                     app,
+                    assistantId,
                     items,
                     message = if (stored.rounds.isEmpty()) {
                         "还没有可以读的往昔或心跳。"
@@ -643,32 +653,31 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                 )
             }
         } catch (e: CancellationException) {
-            _state.update {
+            stateFlow(assistantId).update {
                 it.copy(
                     running = false,
-                    message = "先停下了。已经读完的 ${HeartbeatSelfReadStore.load(app).rounds.size} 段摘要都留着，下次可以接着读。",
+                    message = "先停下了。已经读完的 ${HeartbeatSelfReadStore.load(app, assistantId).rounds.size} 段摘要都留着，下次可以接着读。",
                 )
             }
             throw e
         } catch (e: Exception) {
-            _state.update {
+            stateFlow(assistantId).update {
                 it.copy(
                     running = false,
                     message = "读到一半停住了：${e.message ?: e.javaClass.simpleName}。已经留下的摘要都留着，可以稍后再点「接着从头读」。",
                 )
             }
         } finally {
-            _state.update { it.copy(running = false) }
+            stateFlow(assistantId).update { it.copy(running = false) }
         }
     }
 
-    private fun resolveModel(): Pair<Model, ProviderSetting> {
+    private fun resolveModel(assistantId: Uuid): Pair<Model, ProviderSetting> {
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.assistants.firstOrNull { it.name == "先生" }
-            ?: settings.getCurrentAssistant()
+        val assistant = settings.getAssistantById(assistantId)
+            ?: error("目标助手不存在，不借用其他助手")
         val model = settings.findModelById(assistant.chatModelId, settings.chatModelId)
-            ?: runCatching { settings.getCurrentChatModel() }.getOrNull()
-            ?: error("还没有可用的聊天模型")
+            ?: error("该助手还没有可用的聊天模型")
         val providerSetting = model.findProvider(settings.providers)
             ?: error("找不到模型「${model.displayName.ifBlank { model.modelId }}」所属的供应商")
         return model to providerSetting
@@ -706,13 +715,13 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                 if (!isRateLimited(e) || attempt >= rateLimitWaitSeconds.size) throw e
                 val waitSeconds = rateLimitWaitSeconds[attempt]
                 attempt += 1
-                _state.update {
+                stateFlow(assistantId).update {
                     it.copy(
                         message = "模型接口限流了，先等 $waitSeconds 秒再自动接着读（$waitingContext）…",
                     )
                 }
                 delay(waitSeconds * 1000L)
-                _state.update { it.copy(message = null) }
+                stateFlow(assistantId).update { it.copy(message = null) }
             }
         }
     }
@@ -740,14 +749,14 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             val chunks = HeartbeatSelfReadPlanner.groupSummaries(summaries)
             val finalPass = chunks.size == 1
             if (!finalPass) {
-                _state.update {
+                stateFlow(assistantId).update {
                     it.copy(message = "摘要比较多，先分成 ${chunks.size} 组合并（第 ${level + 1} 层）……")
                 }
             }
             val outputs = ArrayList<String>(chunks.size)
             chunks.forEachIndexed { index, chunk ->
                 if (!finalPass) {
-                    _state.update {
+                    stateFlow(assistantId).update {
                         it.copy(message = "摘要比较多，正在合并第 ${index + 1}/${chunks.size} 组（第 ${level + 1} 层）……")
                     }
                 }
@@ -780,21 +789,22 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
             text.contains("50601")
     }
 
-    private fun buildItems(app: Context): List<HeartbeatSelfReadItem> {
-        val archive = ArchiveStore.load(app).entries
-        val heartbeats = HeartbeatArchiveStore.load(app)
+    private fun buildItems(app: Context, assistantId: Uuid): List<HeartbeatSelfReadItem> {
+        val archive = ArchiveStore.load(app, assistantId).entries
+        val heartbeats = HeartbeatArchiveStore.load(app, assistantId)
         return HeartbeatSelfReadPlanner.buildItems(archive, heartbeats)
     }
 
     private fun publish(
         app: Context,
+        assistantId: Uuid,
         items: List<HeartbeatSelfReadItem>,
         message: String?,
         running: Boolean,
     ) {
-        val stored = HeartbeatSelfReadStore.load(app)
+        val stored = HeartbeatSelfReadStore.load(app, assistantId)
         val covered = stored.coveredIds.toHashSet()
-        _state.value = HeartbeatSelfReadStatus(
+        stateFlow(assistantId).value = HeartbeatSelfReadStatus(
             running = running,
             archiveCount = items.count { it.source == "archive" },
             heartbeatCount = items.count { it.source == "heartbeat" },

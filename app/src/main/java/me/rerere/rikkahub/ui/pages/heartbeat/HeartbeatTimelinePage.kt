@@ -92,9 +92,17 @@ fun HeartbeatTimelinePage() {
     val nav = LocalNavController.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val vm = remember(context, scope) { HeartbeatTimelineVM(context.applicationContext, scope) }
     val settings by rememberUserSettingsState()
-    val assistant = settings.getCurrentAssistant()
+    var selectedAssistantId by rememberSaveable {
+        mutableStateOf(settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
+            ?: settings.assistants.firstOrNull()?.id
+            ?: kotlin.uuid.Uuid.random())
+    }
+    val vm = remember(context, scope, selectedAssistantId) {
+        HeartbeatTimelineVM(context.applicationContext, scope, selectedAssistantId)
+    }
+    val assistant = settings.assistants.firstOrNull { it.id == selectedAssistantId }
+        ?: settings.assistants.firstOrNull() ?: me.rerere.rikkahub.data.model.Assistant()
     val assistantName = assistant.name.ifBlank { "助手" }
     val assistantAvatar = assistant.avatar
     val tokens = HeartbeatTimelineTokens
@@ -108,7 +116,7 @@ fun HeartbeatTimelinePage() {
 
     TimelineSystemBars()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(selectedAssistantId) {
         vm.reload()
     }
     DisposableEffect(lifecycleOwner) {
@@ -128,6 +136,12 @@ fun HeartbeatTimelinePage() {
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = selectedAssistantId,
+                onSelectAssistant = { selectedAssistantId = it },
+                label = "时间线归属助手",
+            )
             TimelineHeader(
                 assistantName = assistantName,
                 assistantAvatar = assistantAvatar,

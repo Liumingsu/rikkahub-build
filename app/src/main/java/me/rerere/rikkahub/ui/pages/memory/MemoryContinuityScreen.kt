@@ -49,6 +49,10 @@ import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.rikkahub.data.repository.CloudContinuity
 import me.rerere.rikkahub.data.repository.CloudContinuitySection
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 
 /*
  * 连续记忆查看页：只读展示云端整理好的三段全文（久远的记忆 → 近期的记忆 → 最近的记忆）。
@@ -87,13 +91,18 @@ fun MemoryContinuityScreen(onBack: () -> Unit) {
     var data by remember { mutableStateOf<CloudContinuity?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val selectedAssistantId = scopeState.value
+    val scope = CloudMemoryIdentity.scopeFor(selectedAssistantId)
     var reloadKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(reloadKey) {
+    AssistantScopeBar(settings = settings, selectedAssistantId = selectedAssistantId, onSelectAssistant = { scopeState.value = it })
+    LaunchedEffect(reloadKey, scope) {
         loading = true
         error = null
         try {
-            data = MemoryCloudClient.continuity()
+            data = MemoryCloudClient.continuity(scope)
             loading = false
         } catch (e: CancellationException) {
             throw e

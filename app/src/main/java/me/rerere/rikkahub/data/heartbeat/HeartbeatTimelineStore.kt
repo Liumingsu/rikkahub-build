@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 
 @Serializable
 private data class TimelineBeatsFile(
@@ -43,39 +45,41 @@ object HeartbeatTimelineStore {
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version.asStateFlow()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     @Synchronized
-    fun load(context: Context): List<HeartbeatLoopBeat> =
-        loadFrom(file(context)).beats
+    fun load(context: Context, assistantId: Uuid): List<HeartbeatLoopBeat> =
+        loadFrom(file(context, assistantId)).beats
 
     /** 由 HeartbeatLoopStore.update 在成功写盘后调用；incoming 为本次状态里的 beats。 */
     @Synchronized
     fun merge(
         context: Context,
+        assistantId: Uuid,
         incoming: List<HeartbeatLoopBeat>,
         loopWindow: List<HeartbeatLoopBeat> = incoming,
-    ): Boolean = mergeInto(file(context), incoming, loopWindow)
+    ): Boolean = mergeInto(file(context, assistantId), incoming, loopWindow)
 
     /**
      * Timeline 页读取完整快照：旧心跳册 + 留存 beats，并用 loop.json 当前窗口自愈补并。
      * 外部 Store 的读取放在 Timeline 锁外，由 HeartbeatStoreCoordinator 统一编排。
      */
-    fun snapshot(context: Context): TimelineSnapshot =
+    fun snapshot(context: Context, assistantId: Uuid): TimelineSnapshot =
         HeartbeatStoreCoordinator.snapshotFromInputs(
-            readLoopWindow = { HeartbeatLoopStore.load(context).beats },
-            readLegacy = { HeartbeatArchiveStore.load(context) },
-            buildSnapshot = { loopWindow, legacy -> snapshotLocked(context, loopWindow, legacy) },
+            readLoopWindow = { HeartbeatLoopStore.load(context, assistantId).beats },
+            readLegacy = { HeartbeatArchiveStore.load(context, assistantId) },
+            buildSnapshot = { loopWindow, legacy -> snapshotLocked(context, assistantId, loopWindow, legacy) },
         )
 
     @Synchronized
     private fun snapshotLocked(
         context: Context,
+        assistantId: Uuid,
         loopWindow: List<HeartbeatLoopBeat>,
         legacy: List<HeartbeatRecord>,
     ): TimelineSnapshot {
-        val target = file(context)
+        val target = file(context, assistantId)
         val loaded = loadFrom(target)
         val healed = HeartbeatTimeline.mergeLoopBeats(loaded.beats, loopWindow)
         if (healed.changed && writeInto(target, healed.beats)) _version.value += 1

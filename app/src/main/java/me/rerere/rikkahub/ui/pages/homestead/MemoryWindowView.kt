@@ -52,6 +52,7 @@ import me.rerere.rikkahub.data.homestead.MemorySample
 import me.rerere.rikkahub.data.homestead.MemoryTown
 import me.rerere.rikkahub.data.homestead.MemoryWindow
 import me.rerere.rikkahub.data.homestead.MemoryWindowStore
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
 private val Ink = Color(0xFF3B3350)
 private val Paper = Color(0xFFF6F0E6)
@@ -82,9 +83,10 @@ fun MemoryWindowView(
     var loading by remember { mutableStateOf(true) }
     var reloadKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(reloadKey) {
+    val assistantId = LocalAssistantScopeId.current
+    LaunchedEffect(reloadKey, assistantId) {
         val (all, built) = withContext(Dispatchers.Default) {
-            val loaded = ArchiveStore.load(context).entries
+            val loaded = ArchiveStore.load(context, assistantId).entries
             loaded to MemoryWindowStore.buildTown(loaded)
         }
         entries = all

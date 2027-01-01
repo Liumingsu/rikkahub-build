@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import me.rerere.rikkahub.data.garden.DailyQa
 import me.rerere.rikkahub.data.garden.DailyQaStore
+import kotlin.uuid.Uuid
 
 /**
  * 后花园里的「每日一问」小卡片：
@@ -43,14 +44,14 @@ import me.rerere.rikkahub.data.garden.DailyQaStore
  * 默认收起成一行标题，点一下展开原有内容；展开状态用 rememberSaveable 记住。
  */
 @Composable
-internal fun DailyQaCard() {
+internal fun DailyQaCard(assistantId: Uuid) {
     val context = LocalContext.current
     val today = remember { LocalDate.now() }
     val dateKey = remember(today) { today.toString() }
     val question = remember(today) { DailyQaStore.questionFor(today) }
 
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var records by remember { mutableStateOf(DailyQaStore.history(context)) }
+    var records by remember(assistantId) { mutableStateOf(DailyQaStore.history(context, assistantId)) }
     var todayRecord by remember { mutableStateOf(records.firstOrNull { it.date == dateKey }) }
     var draft by rememberSaveable { mutableStateOf(todayRecord?.answer.orEmpty()) }
     var editing by remember { mutableStateOf(todayRecord == null) }
@@ -58,8 +59,8 @@ internal fun DailyQaCard() {
     var expandedDate by remember { mutableStateOf<String?>(null) }
 
     fun save() {
-        val saved = DailyQaStore.save(context, dateKey, question, draft) ?: return
-        records = DailyQaStore.history(context)
+        val saved = DailyQaStore.save(context, assistantId, dateKey, question, draft) ?: return
+        records = DailyQaStore.history(context, assistantId)
         todayRecord = saved
         draft = saved.answer
         editing = false

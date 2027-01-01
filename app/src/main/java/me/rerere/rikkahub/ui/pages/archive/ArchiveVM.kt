@@ -176,6 +176,21 @@ class ArchiveVM(
     )
         private set
 
+    /** ELO-002：页面显式选择的助手 UUID；切换后整页按新助手重载。 */
+    @Volatile
+    private var assistantId: Uuid = Uuid.NIL
+
+    fun setAssistantId(id: Uuid) {
+        if (assistantId == id) return
+        assistantId = id
+        detail = null
+        editing = null
+        deleteTarget = null
+        versions = emptyList()
+        refreshList()
+        refreshSummaries()
+    }
+
     private var appliedKeyword = ""
     private var keywordJob: Job? = null
     private var listJob: Job? = null
@@ -300,7 +315,7 @@ class ArchiveVM(
         val archivedOnly = showArchived
         listJob = scope.launch {
             val next = withContext(Dispatchers.Default) {
-                val state = ArchiveStore.load(appContext)
+                val state = ArchiveStore.load(appContext, assistantId)
                 val to = day?.let { start ->
                     Instant.ofEpochMilli(start)
                         .atZone(ZoneId.systemDefault())
@@ -312,6 +327,7 @@ class ArchiveVM(
                 } ?: Long.MAX_VALUE
                 val matched = ArchiveStore.search(
                     context = appContext,
+                assistantId = assistantId,
                     keyword = kw,
                     from = day ?: 0L,
                     to = to,
@@ -345,7 +361,7 @@ class ArchiveVM(
         scope.launch {
             // 17MB 左右的旧记录，放到后台线程读，读完再回主线程更新提示
             val result = withContext(Dispatchers.IO) {
-                runCatching { ArchiveImporter.importFrom(appContext, uri) }
+                runCatching { ArchiveImporter.importFrom(appContext, assistantId, uri) }
             }
             importing = false
             importMsg = result.fold(
@@ -369,7 +385,7 @@ class ArchiveVM(
     private fun refreshSummaries() {
         scope.launch {
             val next = withContext(Dispatchers.IO) {
-                ArchiveSummaryStore.load(appContext).summaries.sortedWith(
+                ArchiveSummaryStore.load(appContext, assistantId).summaries.sortedWith(
                     compareByDescending<ArchiveSummary> { it.createdAt }
                         .thenByDescending { it.id }
                 )
@@ -389,7 +405,7 @@ class ArchiveVM(
 
     fun confirmOrganize() {
         showOrganizeConfirm = false
-        ArchiveSummaryOrganizer.start(appContext)
+        ArchiveSummaryOrganizer.start(appContext, assistantId)
     }
 
     fun cancelOrganize() {
@@ -414,7 +430,7 @@ class ArchiveVM(
     }
 
     fun openClearDialog() {
-        clearBatchCount = ArchiveImporter.countBatch(appContext)
+        clearBatchCount = ArchiveImporter.countBatch(appContext, assistantId)
         showClearDialog = true
     }
 
@@ -423,7 +439,7 @@ class ArchiveVM(
     }
 
     fun confirmClearBatch() {
-        val removed = ArchiveImporter.clearBatch(appContext)
+        val removed = ArchiveImporter.clearBatch(appContext, assistantId)
         showClearDialog = false
         importMsg = "已清空 $removed 条测试数据"
         // 清空后刷新列表与条数
@@ -439,7 +455,7 @@ class ArchiveVM(
     }
 
     fun confirmClearManual() {
-        val removed = ArchiveStore.deleteBatch(appContext, ArchiveManualImport.BATCH)
+        val removed = ArchiveStore.deleteBatch(appContext, assistantId, ArchiveManualImport.BATCH)
         showClearManualDialog = false
         note = "已清掉手动加的 $removed 条"
         refreshList()
@@ -510,8 +526,7 @@ class ArchiveVM(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    ArchiveManualImport.importText(
-                        appContext, text, startAt, first, whole
+                    ArchiveManualImport.importText(appContext, assistantId, text, startAt, first, whole
                     )
                 }
             }
@@ -557,6 +572,7 @@ class ArchiveVM(
         when (
             val result = ArchiveStore.updateEntry(
                 context = appContext,
+                assistantId = assistantId,
                 id = entry.id,
                 text = textInput,
                 userQuote = quoteInput,
@@ -586,7 +602,7 @@ class ArchiveVM(
     fun confirmDelete() {
         val delEntry = deleteTarget ?: return
         deleteTarget = null
-        when (val result = ArchiveStore.deleteEntry(appContext, delEntry.id)) {
+        when (val result = ArchiveStore.deleteEntry(appContext, assistantId, delEntry.id)) {
             is ArchiveStore.EntryResult.Success -> {
                 refreshList()
                 note = "已删除这条"
@@ -596,7 +612,7 @@ class ArchiveVM(
     }
 
     fun toggleArchived(entry: ArchiveEntry) {
-        when (val result = ArchiveStore.setArchived(appContext, entry.id, !entry.archived)) {
+        when (val result = ArchiveStore.setArchived(appContext, assistantId, entry.id, !entry.archived)) {
             is ArchiveStore.EntryResult.Success -> {
                 detail = result.entry
                 refreshList()
@@ -610,7 +626,7 @@ class ArchiveVM(
     }
 
     fun togglePinned(entry: ArchiveEntry) {
-        when (val result = ArchiveStore.setPinned(appContext, entry.id, !entry.pinned)) {
+        when (val result = ArchiveStore.setPinned(appContext, assistantId, entry.id, !entry.pinned)) {
             is ArchiveStore.PinResult.Success -> {
                 detail = entry.copy(pinned = result.pinned)
                 refreshList()
@@ -667,7 +683,7 @@ class ArchiveVM(
         versionsJob?.cancel()
         versionsJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                runCatching { ArchiveVersionStore.versions(appContext, entry.id) }.getOrElse { emptyList() }
+                runCatching { ArchiveVersionStore.versions(appContext, assistantId, entry.id) }.getOrElse { emptyList() }
             }
             ensureActive()
             versions = loaded
@@ -697,6 +713,7 @@ class ArchiveVM(
         when (
             val result = ArchiveStore.restoreVersion(
                 context = appContext,
+                assistantId = assistantId,
                 entryId = target.id,
                 versionId = version.id,
             )
@@ -719,7 +736,7 @@ class ArchiveVM(
     // ---- 向量索引 ----
 
     fun openVectorDialog() {
-        val st = ArchiveStore.load(appContext)
+        val st = ArchiveStore.load(appContext, assistantId)
         vectorUrlInput = st.embedUrl
         vectorTokenInput = st.embedToken
         showVectorDialog = true
@@ -738,9 +755,8 @@ class ArchiveVM(
     }
 
     fun saveVectorSettings() {
-        val st = ArchiveStore.load(appContext)
-        ArchiveStore.save(
-            appContext,
+        val st = ArchiveStore.load(appContext, assistantId)
+        ArchiveStore.save(appContext, assistantId,
             st.copy(embedUrl = vectorUrlInput.trim(), embedToken = vectorTokenInput.trim())
         )
         vectorMsg = "已保存"
@@ -796,7 +812,7 @@ class ArchiveVM(
         offlineNotice = null
         scope.launch {
             val all = withContext(Dispatchers.IO) {
-                ArchiveStore.load(appContext).entries.filter { !it.archived }.sortedByDescending { it.at }
+                ArchiveStore.load(appContext, assistantId).entries.filter { !it.archived }.sortedByDescending { it.at }
             }
             val targets = if (recentOnly) {
                 val from = System.currentTimeMillis() - 120L * 24L * 60L * 60L * 1000L

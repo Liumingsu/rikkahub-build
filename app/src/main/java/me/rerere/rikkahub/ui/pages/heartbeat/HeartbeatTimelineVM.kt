@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.heartbeat.HeartbeatTimelineEntry
 import me.rerere.rikkahub.data.heartbeat.HeartbeatTimelineStore
+import kotlin.uuid.Uuid
 
 /**
  * 心跳时间线页面状态：进页、回前台、写入版本信号变化时在主线程重读快照。
@@ -18,6 +19,7 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatTimelineStore
 class HeartbeatTimelineVM(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val assistantId: Uuid,
 ) {
     var loading by mutableStateOf(true)
         private set
@@ -53,7 +55,7 @@ class HeartbeatTimelineVM(
             try {
                 loading = entries.isEmpty()
                 val snapshot = withContext(Dispatchers.IO) {
-                    HeartbeatTimelineStore.snapshot(context)
+                    HeartbeatTimelineStore.snapshot(context, assistantId)
                 }
                 entries = snapshot.entries
                 partialCorrupt = snapshot.partialCorrupt

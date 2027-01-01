@@ -97,6 +97,10 @@ fun FutureInstructionPage() {
     val vm: FutureInstructionVM = viewModel(
         factory = remember(appContext) { FutureInstructionVM.factory(appContext) },
     )
+    val appSettings = me.rerere.rikkahub.ui.context.LocalSettings.current
+    val scopeState = me.rerere.rikkahub.ui.components.ai.rememberAssistantScope()
+    val assistantId = scopeState.value
+    LaunchedEffect(assistantId) { vm.setAssistantId(assistantId) }
     val toaster = LocalToaster.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -155,6 +159,11 @@ fun FutureInstructionPage() {
                 .fillMaxSize()
                 .padding(paddingValues),
         ) {
+            me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
+                settings = appSettings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+            )
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()

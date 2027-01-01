@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.whiff
 
 import android.content.Context
+import kotlin.uuid.Uuid
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +188,7 @@ object WhiffRuntime {
                     withTimeoutOrNull(ARCHIVE_TIMEOUT_MS) {
                         archiveRecall(
                             context = context,
+                            assistantId = assistant.id,
                             currentSessionId = currentSessionId,
                             privateSessionIds = privacy.privateChatIds,
                             query = query,
@@ -269,12 +271,13 @@ object WhiffRuntime {
 
     private suspend fun archiveRecall(
         context: Context,
+        assistantId: Uuid,
         currentSessionId: String,
         privateSessionIds: Set<String>,
         query: String,
         coolingKeys: Set<String>,
     ): List<ArchiveEntry> {
-        val state = withContext(Dispatchers.IO) { ArchiveStore.load(context) }
+        val state = withContext(Dispatchers.IO) { ArchiveStore.load(context, assistantId) }
         val allCandidates = WhiffPlanner.archiveCandidates(
             entries = state.entries,
             currentSessionId = currentSessionId,

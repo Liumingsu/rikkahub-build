@@ -3,7 +3,6 @@ package me.rerere.rikkahub.data.continuity
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 
 /**
  * Continuity 记忆主库：`continuity_memory.db`（独立于旧 `local_memory.db` / 云端镜像 `memory_library.db`）。
@@ -20,7 +19,8 @@ import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
  */
 internal object ContinuityMemoryDatabase {
     const val NAME = "continuity_memory.db"
-    const val VERSION = 2
+    /** v3：按助手 UUID 的 scope 隔离；撤销 v2 把所有旧角色合并到 JIAREN 的共享策略。 */
+    const val VERSION = 3
 
     @Volatile
     private var instance: Helper? = null
@@ -48,28 +48,43 @@ internal object ContinuityMemoryDatabase {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // v2：所有助手共享同一份记忆库，把旧版按助手/角色分库的条目合并到先生名下。
-            // 只改归属、不删除任何正文或修订记录，重复升级也安全。
-            if (oldVersion < 2) {
-                val owner = CloudMemoryIdentity.JIAREN
-                db.execSQL(
-                    "UPDATE OR IGNORE continuity_memory SET character = ? WHERE character <> ?",
-                    arrayOf(owner, owner),
-                )
-                db.execSQL(
-                    "UPDATE OR IGNORE continuity_letters SET character = ? WHERE character <> ?",
-                    arrayOf(owner, owner),
-                )
-                db.execSQL(
-                    "UPDATE OR IGNORE continuity_self_notes SET character = ? WHERE character <> ?",
-                    arrayOf(owner, owner),
-                )
-                db.execSQL(
-                    "UPDATE OR IGNORE continuity_memory_vectors SET character = ? WHERE character <> ?",
-                    arrayOf(owner, owner),
-                )
+            // ELO-002：v2 曾经把所有旧 character 合并到 liuxingzhou，原始归属已不可恢复。
+            // 因此 v3 不再合并、也不猜继承者：保留旧共享池原样，等用户在 UI 里显式选择
+            // legacyOwnerAssistantId 后，由该唯一继承者访问旧池；其余助手只访问自己的空 scope。
+            db.beginTransaction()
+            try {
+                if (oldVersion < 3) {
+                    if (!hasColumn(db, "continuity_revisions", "character")) {
+                        db.execSQL("ALTER TABLE continuity_revisions ADD COLUMN character TEXT NOT NULL DEFAULT ''")
+                    }
+                    if (!hasColumn(db, "continuity_legacy_imports", "character")) {
+                        db.execSQL("ALTER TABLE continuity_legacy_imports ADD COLUMN character TEXT NOT NULL DEFAULT ''")
+                    }
+                    // 旧修订/导入记录属于旧共享池；仅标记继承者可见时由调用方按 scope 核对。
+                    db.execSQL(
+                        "UPDATE OR IGNORE continuity_revisions SET character = ? WHERE character = ''",
+                        arrayOf("liuxingzhou"),
+                    )
+                    db.execSQL(
+                        "UPDATE OR IGNORE continuity_legacy_imports SET character = ? WHERE character = ''",
+                        arrayOf("liuxingzhou"),
+                    )
+                }
+                createSchema(db)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            createSchema(db)
+        }
+
+        private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+            db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+                val idx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(idx) == column) return true
+                }
+            }
+            return false
         }
     }
 
@@ -178,6 +193,7 @@ internal object ContinuityMemoryDatabase {
             """
             CREATE TABLE IF NOT EXISTS continuity_revisions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character TEXT NOT NULL DEFAULT '',
                 entity_type TEXT NOT NULL,
                 entity_id INTEGER NOT NULL,
                 action TEXT NOT NULL,
@@ -189,7 +205,7 @@ internal object ContinuityMemoryDatabase {
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_continuity_revisions_entity " +
-                "ON continuity_revisions(entity_type, entity_id)"
+                "ON continuity_revisions(character, entity_type, entity_id)"
         )
 
         db.execSQL(
@@ -229,6 +245,7 @@ internal object ContinuityMemoryDatabase {
             """
             CREATE TABLE IF NOT EXISTS continuity_legacy_imports (
                 legacy_key TEXT PRIMARY KEY,
+                character TEXT NOT NULL DEFAULT '',
                 entity_type TEXT NOT NULL,
                 entity_id INTEGER NOT NULL DEFAULT 0,
                 imported_at INTEGER NOT NULL DEFAULT 0

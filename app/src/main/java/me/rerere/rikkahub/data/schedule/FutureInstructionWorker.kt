@@ -18,6 +18,10 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.HEARTBEAT_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.data.active.ActiveRuleStore
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import org.koin.core.context.GlobalContext
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
 import me.rerere.rikkahub.data.ai.ChatDelivery
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -36,16 +40,22 @@ class FutureInstructionWorker(
 ) : CoroutineWorker(context, params), KoinComponent {
 
     private val chatDelivery: ChatDelivery by inject()
+    private val conversationRepository: me.rerere.rikkahub.data.repository.ConversationRepository by inject()
+    private val settingsStore: SettingsStore by inject()
 
     override suspend fun doWork(): Result {
         val context = applicationContext
         val id = inputData.getString(KEY_ITEM_ID) ?: return Result.success()
+        val assistantId = inputData.getString(KEY_ASSISTANT_ID)
+            ?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return Result.success()
         val forced = inputData.getBoolean(KEY_FORCE, false)
         val recover = inputData.getBoolean(KEY_RECOVER, false)
+        if (settingsStore.settingsFlow.value.isAssistantArchived(assistantId)) return Result.success()
 
         // 占用失败 = 这个触发点已经结算过、未到点、或已到期/次数用尽；直接成功退出，绝不重试轰炸。
         val claim = FutureInstructionStore.claim(
             context = context,
+            assistantId = assistantId,
             id = id,
             forced = forced,
             recover = recover,
@@ -54,20 +64,20 @@ class FutureInstructionWorker(
         val item = claim.item
         if (!claim.isAgreement) {
             val delivery = deliverOnce(context, item)
-            FutureInstructionStore.setDelivery(context, item.id, delivery)
+            FutureInstructionStore.setDelivery(context, assistantId, item.id, delivery)
             return Result.success()
         }
-        handleAgreement(context, item, claim)
+        handleAgreement(context, assistantId, item, claim)
         return Result.success()
     }
 
-    private suspend fun handleAgreement(context: Context, item: FutureInstruction, claim: InstructionClaim) {
+    private suspend fun handleAgreement(context: Context, assistantId: Uuid, item: FutureInstruction, claim: InstructionClaim) {
         val rule = item.agreement ?: return
         val now = System.currentTimeMillis()
 
         // 定时触发才受总开关/静默/每日上限约束；用户点「立即执行」是明确的一次性人工操作，直接放行。
         if (!claim.manual) {
-            val active = ActiveRuleStore.load(context)
+            val active = ActiveRuleStore.load(context, assistantId)
             val decision = AgreementGate.check(
                 globalEnabled = active.settings.enabled,
                 globalQuietStart = active.settings.quietStart,
@@ -81,6 +91,7 @@ class FutureInstructionWorker(
             if (!decision.allowed) {
                 FutureInstructionStore.finishAgreementRun(
                     context = context,
+                    assistantId = assistantId,
                     claim = claim,
                     status = AgreementRunStatus.SKIPPED,
                     delivery = FutureInstructionDelivery.NONE,
@@ -97,16 +108,18 @@ class FutureInstructionWorker(
         if (outcome.delivery == FutureInstructionDelivery.CHAT || outcome.delivery == FutureInstructionDelivery.NOTIFICATION) {
             FutureInstructionStore.finishAgreementRun(
                 context = context,
+                assistantId = assistantId,
                 claim = claim,
                 status = AgreementRunStatus.SUCCESS,
                 delivery = outcome.delivery,
                 reason = AgreementReasons.OK,
                 now = finishedAt,
             )
-            if (!claim.manual) FutureInstructionStore.markDailySent(context, item, finishedAt)
+            if (!claim.manual) FutureInstructionStore.markDailySent(context, assistantId, item, finishedAt)
         } else {
             FutureInstructionStore.finishAgreementRun(
                 context = context,
+                assistantId = assistantId,
                 claim = claim,
                 status = AgreementRunStatus.FAILED,
                 delivery = FutureInstructionDelivery.FAILED,
@@ -129,12 +142,13 @@ class FutureInstructionWorker(
     }
 
     private suspend fun deliverOnceToChat(context: Context, item: FutureInstruction): Boolean {
-        val rawId = item.conversationId
-            ?: context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_LAST_CONVERSATION_ID, null)
+        val ownerId = item.assistantId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        val conversationId = item.conversationId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+            ?: ownerId?.let { conversationRepository.getRecentConversations(it, limit = 1).firstOrNull()?.id }
             ?: return false
-        val conversationId = runCatching { Uuid.parse(rawId) }.getOrNull() ?: return false
         val conversation = runCatching { chatDelivery.getConversation(conversationId) }.getOrNull() ?: return false
+        // ELO-002：绝不借全局 lastConversationId 投递；指令必须回到自己助手的会话。
+        if (ownerId != null && conversation.assistantId != ownerId) return false
         val notice = UIMessagePart.Notice(
             title = item.title.ifBlank { "给未来的指令" },
             text = item.instruction,
@@ -229,6 +243,7 @@ class FutureInstructionWorker(
 
     companion object {
         const val KEY_ITEM_ID = "future_instruction_item_id"
+        const val KEY_ASSISTANT_ID = "future_instruction_assistant_id"
         const val KEY_FORCE = "future_instruction_force"
         const val KEY_RECOVER = "future_instruction_recover"
         private const val PREFS_NAME = "rikkahub.preferences"
@@ -239,6 +254,10 @@ class FutureInstructionWorker(
         private fun workName(id: String): String = "future_instruction_$id"
 
         /** 按条目的 nextTriggerAt（没有则 triggerAt）安排下一次；非 PENDING 一律撤掉任务。 */
+        private fun ownerOf(context: Context, item: FutureInstruction): Uuid =
+            item.assistantId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+                ?: LegacyOwnerStore.legacyOwnerId(context) ?: Uuid.NIL
+
         fun schedule(context: Context, item: FutureInstruction) {
             if (item.status != FutureInstructionStatus.PENDING) {
                 cancel(context, item.id)
@@ -246,13 +265,23 @@ class FutureInstructionWorker(
             }
             val next = item.nextTriggerAt ?: item.triggerAt
             val delay = (next - System.currentTimeMillis()).coerceAtLeast(0L)
-            enqueue(context, item.id, delay, force = false, recover = false)
+            val owner = ownerOf(context, item)
+            if (owner == Uuid.NIL) return
+            val archived = runCatching {
+                GlobalContext.get().get<SettingsStore>().settingsFlow.value.isAssistantArchived(owner)
+            }.getOrDefault(false)
+            if (archived) {
+                cancel(context, item.id)
+                return
+            }
+            enqueue(context, owner, item.id, delay, force = false, recover = false)
         }
 
-        private fun enqueue(context: Context, id: String, delayMs: Long, force: Boolean, recover: Boolean) {
+        private fun enqueue(context: Context, assistantId: Uuid, id: String, delayMs: Long, force: Boolean, recover: Boolean) {
             val request = OneTimeWorkRequestBuilder<FutureInstructionWorker>()
                 .setInputData(workDataOf(
                     KEY_ITEM_ID to id,
+                    KEY_ASSISTANT_ID to assistantId.toString(),
                     KEY_FORCE to force,
                     KEY_RECOVER to recover,
                 ))
@@ -274,17 +303,25 @@ class FutureInstructionWorker(
          *  - 已暂停/已取消/已结算：清掉残留任务。
          */
         fun rescheduleAll(context: Context) {
-            FutureInstructionStore.all(context).forEach { item ->
+            val ids = runCatching {
+                GlobalContext.get().get<SettingsStore>().settingsFlow.value.assistants
+                    .filter { it.archivedAt == null }
+                    .map { it.id }
+            }.getOrDefault(emptyList())
+            val seen = HashSet<String>()
+            ids.forEach { assistantId ->
+            FutureInstructionStore.all(context, assistantId).forEach { item ->
+                if (!seen.add(item.id)) return@forEach
                 runCatching {
                     when (item.status) {
                         FutureInstructionStatus.PENDING -> {
                             if (item.isAgreement) {
                                 if (item.runs.lastOrNull()?.status == AgreementRunStatus.CLAIMED) {
-                                    enqueue(context, item.id, 0L, force = false, recover = true)
+                                    enqueue(context, assistantId, item.id, 0L, force = false, recover = true)
                                 } else if (item.nextTriggerAt != null) {
                                     schedule(context, item)
                                 } else {
-                                    FutureInstructionStore.recoverSchedule(context, item.id)
+                                    FutureInstructionStore.recoverSchedule(context, assistantId, item.id)
                                 }
                             } else {
                                 schedule(context, item)
@@ -293,7 +330,7 @@ class FutureInstructionWorker(
 
                         FutureInstructionStatus.FIRED -> {
                             if (item.runs.lastOrNull()?.status == AgreementRunStatus.CLAIMED) {
-                                enqueue(context, item.id, 0L, force = false, recover = true)
+                                enqueue(context, assistantId, item.id, 0L, force = false, recover = true)
                             } else {
                                 cancel(context, item.id)
                             }
@@ -303,16 +340,21 @@ class FutureInstructionWorker(
                     }
                 }
             }
+            }
         }
 
         /**
          * 「现在试一下 / 立即执行」：立即排一次强制任务。
          * 只接受 PENDING 条目（已暂停的约定要先恢复；一次性已触发/取消的不再重跑）。
          */
-        fun triggerNow(context: Context, id: String): Boolean {
-            val item = FutureInstructionStore.get(context, id) ?: return false
+        fun triggerNow(context: Context, assistantId: Uuid, id: String): Boolean {
+            val archived = runCatching {
+                GlobalContext.get().get<SettingsStore>().settingsFlow.value.isAssistantArchived(assistantId)
+            }.getOrDefault(false)
+            if (archived) return false
+            val item = FutureInstructionStore.get(context, assistantId, id) ?: return false
             if (item.status != FutureInstructionStatus.PENDING) return false
-            enqueue(context, id, 0L, force = true, recover = false)
+            enqueue(context, assistantId, id, 0L, force = true, recover = false)
             return true
         }
     }

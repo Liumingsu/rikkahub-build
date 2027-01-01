@@ -14,6 +14,7 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import kotlin.uuid.Uuid
 
 /**
  * 朋友圈的聊天工具。
@@ -27,6 +28,7 @@ import me.rerere.ai.ui.UIMessagePart
  */
 internal fun buildMomentsTools(
     context: Context,
+    assistantId: Uuid,
     actor: String = MomentsStore.AUTHOR_HIM,
 ): List<Tool> = listOf(
     momentTool(context, actor),
@@ -172,7 +174,7 @@ private fun handleList(context: Context, actor: String, args: JsonObject): JsonO
         0
     }
     if (offset < 0) return failure("offset 需要是不小于 0 的整数")
-    val all = MomentsStore.load(context).posts.asReversed()
+    val all = MomentsStore.load(context, assistantId).posts.asReversed()
     val page = all.drop(offset).take(MOMENT_LIST_PAGE_SIZE)
     return buildJsonObject {
         put("success", true)
@@ -190,7 +192,7 @@ private fun handleList(context: Context, actor: String, args: JsonObject): JsonO
 
 private fun handleRead(context: Context, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要查看的动态 id")
-    val post = MomentsStore.load(context).posts.firstOrNull { it.id == id }
+    val post = MomentsStore.load(context, assistantId).posts.firstOrNull { it.id == id }
         ?: return failure("这条朋友圈已经找不到了", "not_found")
     return buildJsonObject {
         put("success", true)
@@ -205,7 +207,7 @@ private fun handleRead(context: Context, actor: String, args: JsonObject): JsonO
 private fun handlePublish(context: Context, actor: String, args: JsonObject): JsonObject {
     val text = args.requireString("text") ?: ""
     if (text.isEmpty()) return failure("朋友圈正文不能为空")
-    val post = MomentsStore.addPost(context, author = actor, text = text)
+    val post = MomentsStore.addPost(context, assistantId, author = actor, text = text)
         ?: return failure("没保存成功，请稍后再试", "save_failed")
     return buildJsonObject {
         put("success", true)
@@ -220,7 +222,7 @@ private fun handlePublish(context: Context, actor: String, args: JsonObject): Js
 private fun handleLike(context: Context, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要点赞的动态 id")
     val liked = args.requireBoolean("liked") ?: return failure("liked 需要是 true 或 false")
-    return when (val result = MomentsStore.setLike(context, id, actor, liked)) {
+    return when (val result = MomentsStore.setLike(context, assistantId, id, actor, liked)) {
         is MomentOutcome.Failure -> failure(result.message, result.code)
         is MomentOutcome.Success -> {
             val post = result.value
@@ -240,12 +242,12 @@ private fun handleComment(context: Context, actor: String, args: JsonObject): Js
     val id = args.requireString("id") ?: return failure("缺少要评论的动态 id")
     val text = args.requireString("text") ?: ""
     val replyTo = args.requireString("reply_to")
-    return when (val result = MomentsStore.addComment(context, id, actor, text, replyTo)) {
+    return when (val result = MomentsStore.addComment(context, assistantId, id, actor, text, replyTo)) {
         is MomentOutcome.Failure -> failure(result.message, result.code)
         is MomentOutcome.Success -> {
             val comment = result.value
             // 重新读一次只为了带上最新评论数；评论本身已经由 addComment 成功写入。
-            val post = MomentsStore.load(context).posts.firstOrNull { it.id == id }
+            val post = MomentsStore.load(context, assistantId).posts.firstOrNull { it.id == id }
             val target = comment.replyTo?.let { targetId -> post?.comments?.firstOrNull { it.id == targetId } }
             buildJsonObject {
                 put("success", true)
@@ -261,7 +263,7 @@ private fun handleComment(context: Context, actor: String, args: JsonObject): Js
 
 private fun handleDelete(context: Context, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要删除的动态 id")
-    return when (val result = MomentsStore.deletePost(context, id, actor)) {
+    return when (val result = MomentsStore.deletePost(context, assistantId, id, actor)) {
         is MomentOutcome.Failure -> {
             if (result.code == "forbidden") {
                 failure("只能删除自己（先生）发布的动态，不能删她的", result.code)
@@ -398,7 +400,7 @@ private fun momentPostTool(context: Context, actor: String): Tool = Tool(
                 if (text.isEmpty()) {
                     failure("朋友圈正文不能为空")
                 } else {
-                    val post = MomentsStore.addPost(context, author = actor, text = text)
+                    val post = MomentsStore.addPost(context, assistantId, author = actor, text = text)
                     if (post == null) {
                         failure("没保存成功，请稍后再试", "save_failed")
                     } else {

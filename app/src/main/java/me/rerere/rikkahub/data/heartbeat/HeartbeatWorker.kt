@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import me.rerere.rikkahub.data.active.ActiveRuleGate
 import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
 import me.rerere.rikkahub.data.wake.WakeTrace
 import me.rerere.rikkahub.data.wake.WakeTraceGate
 import me.rerere.rikkahub.data.wake.WakeTraceMode
@@ -17,7 +18,9 @@ import me.rerere.rikkahub.data.wake.WakeTraceStore
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
-private const val WORK_NAME = "heartbeat_tick"
+private const val WORK_PREFIX = "heartbeat_tick_"
+private const val KEY_ASSISTANT_ID = "assistant_id"
+private fun workName(assistantId: kotlin.uuid.Uuid) = WORK_PREFIX + assistantId
 
 /**
  * 心跳第一步：只是"到点能醒"。
@@ -35,15 +38,19 @@ class HeartbeatWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
+        val assistantId = inputData.getString(KEY_ASSISTANT_ID)
+            ?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
+            ?: return Result.success() // 没有明确助手 id 时不猜、不借用
+        if (settingsStore.settingsFlow.value.isAssistantArchived(assistantId)) return Result.success()
         // 新的自主心跳接管期间，旧的触发式心跳与主动消息都静默让位。
-        if (HeartbeatLoopStore.isEnabled(context)) return Result.success()
+        if (HeartbeatLoopStore.isEnabled(context, assistantId)) return Result.success()
         val forced = inputData.getBoolean(KEY_FORCE, false)
 
         // 有排好的规则就先按规则走（哨兵有自己的总开关）
-        val state = SentinelStore.load(context)
+        val state = SentinelStore.load(context, assistantId)
         if (!forced && state.masterEnabled && state.rules.any { it.enabled }) {
-            SentinelTicker.tick(context) { title, text ->
-                speakIntoChat(context, title, text)
+            SentinelTicker.tick(context, assistantId) { title, text ->
+                speakIntoChat(context, assistantId, title, text)
             }
             return Result.success()
         }
@@ -51,31 +58,29 @@ class HeartbeatWorker(
         // 旧的「沉默一段时间就来找你」心跳已下线；只有触发式叫醒（解锁/电量/打开/外部口令）才走下面
         if (!forced) return Result.success()
 
-        if (!HeartbeatStore.isEnabled(context)) return Result.success()
+        if (!HeartbeatStore.isEnabled(context, assistantId)) return Result.success()
 
         val now = System.currentTimeMillis()
-        val next = HeartbeatStore.nextWakeAt(context)
+        val next = HeartbeatStore.nextWakeAt(context, assistantId)
 
         // 还没到点，什么都不做（手动试一次时不管这个）
         if (!forced && next > 0L && now < next) return Result.success()
 
         // 没到点但计时是空的（例如刚开机），补一个
         if (!forced && next <= 0L) {
-            HeartbeatStore.resetTimer(context)
+            HeartbeatStore.resetTimer(context, assistantId)
             return Result.success()
         }
 
-        val silence = HeartbeatStore.silenceMinutes(context)
+        val silence = HeartbeatStore.silenceMinutes(context, assistantId)
         // 她刚说过话，安静待着（手动试一次时不拦）
         if (!forced && silence in 0..29) {
-            HeartbeatStore.resetTimer(context)
+            HeartbeatStore.resetTimer(context, assistantId)
             return Result.success()
         }
 
-        val name = runCatching {
-            settingsStore.settingsFlow.value.assistants.firstOrNull()?.name.orEmpty()
-        }.getOrDefault("")
-        val caller = name.ifBlank { "先生" }
+        val caller = settingsStore.settingsFlow.value.getAssistantById(assistantId)?.name?.ifBlank { "助手" }
+            ?: return Result.success() // 助手不存在时不借用其他助手
 
         // 先把情况说给它，让它自己决定说什么
         val reason = inputData.getString(KEY_REASON).orEmpty()
@@ -107,12 +112,12 @@ class HeartbeatWorker(
         if (traceManaged && trace.outcome == WakeTraceMode.SILENT) {
             // 静默档、静默时段、上限、间隔：这一下不打扰，只在本机记一笔
             val why = trace.reason.ifBlank { "按设置只记录，不打扰" }
-            SentinelStore.recordSkips(context, listOf("心跳" to why))
+            SentinelStore.recordSkips(context, assistantId, listOf("心跳" to why))
             WakeTraceStore.record(
                 context,
                 WakeTrace.silent(source = "心跳", reason = why, fact = situation, atMs = now),
             )
-            HeartbeatStore.resetTimer(context)
+            HeartbeatStore.resetTimer(context, assistantId)
             return Result.success()
         }
 
@@ -121,17 +126,18 @@ class HeartbeatWorker(
         // Wake-Trace 开着时，静默、上限、间隔已经由它判过，这里不再重复判一遍。
         val gate = ActiveRuleGate.check(
             context = context,
+            assistantId = assistantId,
             text = situation,
             bypass = manual,
             ignoreRateLimits = traceManaged,
         )
         if (!gate.allowed) {
-            SentinelStore.recordSkips(context, listOf("心跳" to gate.reason))
+            SentinelStore.recordSkips(context, assistantId, listOf("心跳" to gate.reason))
             WakeTraceStore.record(
                 context,
                 WakeTrace.silent(source = "心跳", reason = gate.reason, fact = situation, atMs = now),
             )
-            HeartbeatStore.resetTimer(context)
+            HeartbeatStore.resetTimer(context, assistantId)
             return Result.success()
         }
 
@@ -141,7 +147,7 @@ class HeartbeatWorker(
                 context,
                 WakeTrace.trace(source = "心跳", content = situation, fact = situation, atMs = now),
             )
-            HeartbeatStore.resetTimer(context)
+            HeartbeatStore.resetTimer(context, assistantId)
             return Result.success()
         }
 
@@ -154,16 +160,17 @@ class HeartbeatWorker(
         }
 
         // 能写进对话就写进去；会话找不到了才退回一条通知
-        val wrote = runCatching { speakIntoChat(context, caller, prompt) }
+        val wrote = runCatching { speakIntoChat(context, assistantId, caller, prompt) }
             .getOrDefault(false)
         if (!wrote) {
             HeartbeatNotifier.show(
                 context = context,
+                assistantId = assistantId,
                 title = caller,
                 text = situation,
             )
         }
-        ActiveRuleGate.markSent(context, gate)
+        ActiveRuleGate.markSent(context, assistantId, gate)
         if (traceManaged) {
             WakeTraceStore.markMessage(context, now)
             WakeTraceStore.record(
@@ -171,7 +178,7 @@ class HeartbeatWorker(
                 WakeTrace.message(source = "心跳", content = situation, fact = situation, atMs = now),
             )
         }
-        HeartbeatStore.resetTimer(context)
+        HeartbeatStore.resetTimer(context, assistantId)
         return Result.success()
     }
 
@@ -183,16 +190,20 @@ class HeartbeatWorker(
      */
     private suspend fun speakIntoChat(
         context: android.content.Context,
+        assistantId: kotlin.uuid.Uuid,
         title: String,
         text: String,
     ): Boolean {
-        val raw = context.getSharedPreferences("rikkahub.preferences", android.content.Context.MODE_PRIVATE)
-            .getString("lastConversationId", null)
-            ?: return false
-        val conversationId = runCatching { kotlin.uuid.Uuid.parse(raw) }.getOrNull() ?: return false
+        // ELO-002：只投递到该助手自己的会话；不再读全局 lastConversationId。
+        val bound = HeartbeatLoopStore.load(context, assistantId).conversationId
+            ?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
+        val conversationId = bound ?: org.koin.core.context.GlobalContext.get()
+            .get<me.rerere.rikkahub.data.repository.ConversationRepository>()
+            .getConversationsOfAssistant(assistantId).first()
+            .maxByOrNull { it.updatedAt }?.id ?: return false
 
-        // 会话必须真的存在，否则这一轮会直接丢掉
-        chatDelivery.getConversation(conversationId) ?: return false
+        // 会话必须存在且属于该助手，否则宁可退回通知，绝不投给别的助手
+        if (chatDelivery.getConversation(conversationId)?.assistantId != assistantId) return false
 
         val now = SentinelEngine.nowText(System.currentTimeMillis())
         val body = buildString {
@@ -219,37 +230,42 @@ class HeartbeatWorker(
         const val KEY_DETAIL = "detail"
 
         /** 手动跑一次，走完整链路：生成 → 写进对话 → 后台通知。 */
-        fun runOnceNow(context: Context, reason: String = "", detail: String = "") {
+        fun runOnceNow(context: Context, assistantId: kotlin.uuid.Uuid, reason: String = "", detail: String = "") {
             val request = androidx.work.OneTimeWorkRequestBuilder<HeartbeatWorker>()
                 .setInputData(
                     androidx.work.workDataOf(
                         KEY_FORCE to true,
                         KEY_REASON to reason,
                         KEY_DETAIL to detail,
+                        KEY_ASSISTANT_ID to assistantId.toString(),
                     )
                 )
                 .build()
-            WorkManager.getInstance(context).enqueue(request)
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                workName(assistantId) + "_once",
+                androidx.work.ExistingWorkPolicy.REPLACE,
+                request,
+            )
         }
 
-        fun ensureScheduled(context: Context) {
+        fun ensureScheduled(context: Context, assistantId: kotlin.uuid.Uuid) {
             val request = PeriodicWorkRequestBuilder<HeartbeatWorker>(
                 15, TimeUnit.MINUTES,
-            ).build()
+            ).setInputData(androidx.work.workDataOf(KEY_ASSISTANT_ID to assistantId.toString()))
+                .build()
 
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork(
-                    WORK_NAME,
+                    workName(assistantId),
                     ExistingPeriodicWorkPolicy.KEEP,
                     request,
                 )
-            // 自主查岗跟着哨兵总开关走：同一周期唤醒，是否真的触发由 SentinelPatrol 内部判断。
-            SentinelPatrolWorker.ensureScheduled(context)
+            SentinelPatrolWorker.ensureScheduled(context, assistantId)
         }
 
-        fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
-            SentinelPatrolWorker.cancel(context)
+        fun cancel(context: Context, assistantId: kotlin.uuid.Uuid) {
+            WorkManager.getInstance(context).cancelUniqueWork(workName(assistantId))
+            SentinelPatrolWorker.cancel(context, assistantId)
         }
     }
 }

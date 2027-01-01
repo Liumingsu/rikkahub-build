@@ -50,12 +50,13 @@ object ArchiveImporter {
      * @param onProgress 已处理的条数
      */
     fun importFrom(
+        assistantId: Uuid,
         context: Context,
         uri: Uri,
         batch: String = TEST_BATCH,
         onProgress: (Int) -> Unit = {},
     ): Result {
-        val state = ArchiveStore.load(context)
+        val state = ArchiveStore.load(context, assistantId)
         val existingKeys = HashSet<String>(state.entries.size * 2)
         state.entries.forEach { e ->
             existingKeys.add(keyOf(e.sessionId, e.at, e.text))
@@ -177,31 +178,31 @@ object ArchiveImporter {
             sessions = sessions,
             entries = state.entries + newEntries,
         )
-        ArchiveStore.save(context, merged)
+        ArchiveStore.save(context, assistantId, merged)
         onProgress(processed)
         return Result(newEntries.size, sessionMeta.size, skipped, failed)
     }
 
     /** 按批次清空（测试数据专用），返回删掉多少条。 */
-    fun clearBatch(context: Context, batch: String = TEST_BATCH): Int {
-        val state = ArchiveStore.load(context)
+    fun clearBatch(context: Context, assistantId: Uuid, batch: String = TEST_BATCH): Int {
+        val state = ArchiveStore.load(context, assistantId)
         val keep = state.entries.filter { it.batch != batch }
         val removed = state.entries.size - keep.size
         if (removed == 0) return 0
 
         // 被清掉的条目的版本历史一并清掉，不留孤儿
         val removedIds = state.entries.filter { it.batch == batch }.map { it.id }.toSet()
-        ArchiveVersionStore.purge(context, removedIds)
+        ArchiveVersionStore.purge(context, assistantId, removedIds)
         val aliveSessions = keep.map { it.sessionId }.toSet()
         val sessions = state.sessions.filter { it.id in aliveSessions }
         // 用 copy 保留 embedUrl / embedToken，清空测试数据不应丢掉向量检索配置
-        ArchiveStore.save(context, state.copy(sessions = sessions, entries = keep))
+        ArchiveStore.save(context, assistantId, state.copy(sessions = sessions, entries = keep))
         return removed
     }
 
     /** 当前有多少条属于某个批次。 */
-    fun countBatch(context: Context, batch: String = TEST_BATCH): Int =
-        ArchiveStore.load(context).entries.count { it.batch == batch }
+    fun countBatch(context: Context, assistantId: Uuid, batch: String = TEST_BATCH): Int =
+        ArchiveStore.load(context, assistantId).entries.count { it.batch == batch }
 
     private fun keyOf(sessionId: String, at: Long, text: String): String =
         "$sessionId|$at|${text.hashCode()}"

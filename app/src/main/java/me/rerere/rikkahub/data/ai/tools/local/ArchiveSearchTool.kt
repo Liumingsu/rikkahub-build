@@ -20,6 +20,7 @@ import me.rerere.rikkahub.data.archive.ArchiveSemanticSearch
 import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.archive.ChineseLexicon
 import me.rerere.rikkahub.data.homestead.MemoryWindowStore
+import kotlin.uuid.Uuid
 
 /**
  * 往昔搜索：让柳行舟能回头查旧对话，而不是凭印象编。
@@ -32,7 +33,7 @@ import me.rerere.rikkahub.data.homestead.MemoryWindowStore
  *  - 排序：两路归一化 + RRF 统一排序；每条结果标注来源（词法/语义/两者）与分数类型，LLM 与界面不混用两种分数。
  * 已归档与私密会话在候选阶段就排除，远程向量命中回填也只认候选集内的正文指纹。
  */
-internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
+internal fun buildArchiveSearchTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "archive_search",
     description = """
         查往昔里的旧对话（从 2026-08 到现在，一万七千多条）。
@@ -73,7 +74,7 @@ internal fun buildArchiveSearchTool(context: Context): Tool = Tool(
         } else {
             val now = System.currentTimeMillis()
             val from = now - days.toLong() * 24L * 60L * 60L * 1000L
-            val state = ArchiveStore.load(context)
+            val state = ArchiveStore.load(context, assistantId)
             // 已归档的不再参与召回；用户可在往昔「已归档」里找回。私密会话也不参与。
             val privacy = PrivacyStore.load(context)
             val candidates = state.entries.filter {

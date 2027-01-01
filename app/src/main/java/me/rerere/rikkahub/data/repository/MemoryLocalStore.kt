@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import me.rerere.rikkahub.data.identity.AssistantIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,9 +43,16 @@ private const val SQL_CREATE_META =
  * 记忆库本地 SQLite 的唯一建库入口（独立文件 `memory_library.db`，与主 Room 库无关）。
  * 只在建库 / 版本升级 / 降级时补建缺失的表，不删已有数据。
  */
-private class MemoryLibraryDbHelper(context: Context) : SQLiteOpenHelper(
+private fun dbNameFor(scope: String): String =
+    if (AssistantIdentity.requireScope(scope) == AssistantIdentity.LEGACY_CLOUD_SCOPE) {
+        DB_NAME
+    } else {
+        "memory_library_${scope}.db"
+    }
+
+private class MemoryLibraryDbHelper(context: Context, scope: String) : SQLiteOpenHelper(
     context.applicationContext ?: context,
-    DB_NAME,
+    dbNameFor(scope),
     null,
     DB_VERSION,
 ) {
@@ -92,14 +100,15 @@ object MemoryLocalStore {
      * 条数与 stats.total 对不上，都视为没有可用数据并返回 null，不抛异常。
      * 云端为空库时（total == 0 且没有任何记忆行）返回 items 为空的合法快照。
      */
-    suspend fun load(context: Context): LocalMemorySnapshot? = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, character: String): LocalMemorySnapshot? = withContext(Dispatchers.IO) {
+        val scope = AssistantIdentity.requireScope(character)
         mutex.withLock {
-            runCatching { loadLocked(context) }.getOrNull()
+            runCatching { loadLocked(context, scope) }.getOrNull()
         }
     }
 
-    private fun loadLocked(context: Context): LocalMemorySnapshot? {
-        val helper = MemoryLibraryDbHelper(context)
+    private fun loadLocked(context: Context, scope: String): LocalMemorySnapshot? {
+        val helper = MemoryLibraryDbHelper(context, scope)
         try {
             val db = helper.readableDatabase
             val meta = readMeta(db)
@@ -144,14 +153,15 @@ object MemoryLocalStore {
      * 成功就全换、失败回滚保留旧数据；写库失败会抛出异常，由调用方决定怎么提示。
      * [sync] 只在校验通过后调用这里；[syncedAt] 按传入的快照原样保存，不自己改时间。
      */
-    suspend fun save(context: Context, snapshot: LocalMemorySnapshot) {
+    suspend fun save(context: Context, snapshot: LocalMemorySnapshot, character: String) {
+        val scope = AssistantIdentity.requireScope(character)
         withContext(Dispatchers.IO) {
-            mutex.withLock { saveLocked(context, snapshot) }
+            mutex.withLock { saveLocked(context, snapshot, scope) }
         }
     }
 
-    private fun saveLocked(context: Context, snapshot: LocalMemorySnapshot) {
-        val helper = MemoryLibraryDbHelper(context)
+    private fun saveLocked(context: Context, snapshot: LocalMemorySnapshot, scope: String) {
+        val helper = MemoryLibraryDbHelper(context, scope)
         try {
             val db = helper.writableDatabase
             db.beginTransaction()
@@ -194,11 +204,12 @@ object MemoryLocalStore {
     }
 
     /** 清空本地记忆库（记忆行与 meta 一起删，在一个事务里）；没有数据也算成功，失败不抛。 */
-    suspend fun clear(context: Context) {
+    suspend fun clear(context: Context, character: String) {
+        val scope = AssistantIdentity.requireScope(character)
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 runCatching {
-                    val helper = MemoryLibraryDbHelper(context)
+                    val helper = MemoryLibraryDbHelper(context, scope)
                     try {
                         val db = helper.writableDatabase
                         db.beginTransaction()
@@ -226,19 +237,20 @@ object MemoryLocalStore {
      * 云端为空库（total == 0 且没有返回任何记忆）时保存空列表，这是合法结果。
      * 只落盘记忆内容、stats 与 synced_at，不存云端地址或口令。
      */
-    suspend fun sync(context: Context): LocalMemorySnapshot = withContext(Dispatchers.IO) {
-        mutex.withLock { syncLocked(context) }
+    suspend fun sync(context: Context, character: String): LocalMemorySnapshot = withContext(Dispatchers.IO) {
+        val scope = AssistantIdentity.requireScope(character)
+        mutex.withLock { syncLocked(context, scope) }
     }
 
-    private suspend fun syncLocked(context: Context): LocalMemorySnapshot {
-        val stats = MemoryCloudClient.stats()
+    private suspend fun syncLocked(context: Context, scope: String): LocalMemorySnapshot {
+        val stats = MemoryCloudClient.stats(scope)
         val items = ArrayList<CloudMemory>()
         val seenIds = HashSet<String>()
         var offset = 0
         var searchTotal: Int? = null
         while (true) {
-            // 旧“记忆库”是全角色总览；用 * 让服务端返回全部角色，快照读取本身不携带任何角色语义。
-            val page = MemoryCloudClient.searchPage(q = "", k = PAGE_SIZE, offset = offset, character = "*")
+            // ELO-002：只同步当前助手自己的 scope，不再用 * 拉全库。
+            val page = MemoryCloudClient.searchPage(q = "", k = PAGE_SIZE, offset = offset, character = scope)
             if (searchTotal == null) searchTotal = page.total
             var added = 0
             page.items.forEach { item ->
@@ -265,7 +277,7 @@ object MemoryLocalStore {
             stats = stats,
             syncedAt = System.currentTimeMillis(),
         )
-        saveLocked(context, snapshot)
+        saveLocked(context, snapshot, scope)
         return snapshot
     }
 }

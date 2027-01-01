@@ -6,6 +6,8 @@ import java.io.File
 import java.time.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /**
  * 一道菜。
@@ -113,8 +115,8 @@ object KitchenStore {
     @Volatile
     private var bookCache: KitchenBook? = null
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "$DIR/$FILE").apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "kitchen/state.json")
 
     // ---------------- 食谱库（assets，只读，进程内缓存一次） ----------------
 
@@ -122,7 +124,8 @@ object KitchenStore {
      * 读食谱库。失败（asset 丢了、JSON 坏了）返回空库并打日志，页面自己走空态，
      * 不抛异常——厨房打不开不该把家园一起带崩。
      */
-    fun book(context: Context): KitchenBook {
+    fun book(context: Context,
+        assistantId: Uuid): KitchenBook {
         bookCache?.let { return it }
         val loaded = runCatching {
             context.applicationContext.assets.open(RECIPE_ASSET).bufferedReader(Charsets.UTF_8)
@@ -136,8 +139,9 @@ object KitchenStore {
     // ---------------- 冰箱（存档） ----------------
 
     /** 冰箱里现在有什么，按添加顺序。读坏了就当空冰箱。 */
-    fun items(context: Context): List<String> {
-        val f = file(context)
+    fun items(context: Context,
+        assistantId: Uuid): List<String> {
+        val f = file(context, assistantId)
         if (!f.isFile) return emptyList()
         val parsed = runCatching {
             json.decodeFromString<PantryFile>(f.readText())
@@ -152,36 +156,40 @@ object KitchenStore {
      * 会先去空格、掐长度、按 [canon] 去重（「番茄」和「西红柿」只留先加的那个），
      * 满了 [MAX_ITEMS] 就不再收。
      */
-    fun add(context: Context, raw: String): List<String> {
+    fun add(context: Context,
+        assistantId: Uuid, raw: String): List<String> {
         val name = clean(raw)
-        if (name.isEmpty()) return items(context)
-        val current = items(context).toMutableList()
+        if (name.isEmpty()) return items(context, assistantId)
+        val current = items(context, assistantId).toMutableList()
         val key = canon(name)
         if (current.any { canon(it) == key }) return current
         if (current.size >= MAX_ITEMS) return current
         current.add(name)
-        save(context, current)
+        save(context, assistantId, current)
         return current
     }
 
     /** 拿走一样（按 [canon] 比，所以「番茄」也能删掉「西红柿」），返回删除后的清单。 */
-    fun remove(context: Context, name: String): List<String> {
+    fun remove(context: Context,
+        assistantId: Uuid, name: String): List<String> {
         val key = canon(clean(name))
-        if (key.isEmpty()) return items(context)
-        val left = items(context).filterNot { canon(it) == key }
-        if (left.size == items(context).size) return left
-        save(context, left)
+        if (key.isEmpty()) return items(context, assistantId)
+        val left = items(context, assistantId).filterNot { canon(it) == key }
+        if (left.size == items(context, assistantId).size) return left
+        save(context, assistantId, left)
         return left
     }
 
     /** 清空冰箱（空态要能自己走出来）。 */
-    fun clear(context: Context): List<String> {
-        save(context, emptyList())
+    fun clear(context: Context,
+        assistantId: Uuid): List<String> {
+        save(context, assistantId, emptyList())
         return emptyList()
     }
 
-    private fun save(context: Context, items: List<String>) {
-        val f = file(context)
+    private fun save(context: Context,
+        assistantId: Uuid, items: List<String>) {
+        val f = file(context, assistantId)
         val text = json.encodeToString(PantryFile(items = items.take(MAX_ITEMS)))
         runCatching { writeTextAtomic(f, text) }
             .onFailure { Log.w(TAG, "冰箱存档写入失败：${f.absolutePath}", it) }

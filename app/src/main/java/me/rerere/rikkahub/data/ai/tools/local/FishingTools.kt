@@ -15,6 +15,7 @@ import me.rerere.rikkahub.data.homestead.Angler
 import me.rerere.rikkahub.data.homestead.FishCatalog
 import me.rerere.rikkahub.data.homestead.FishingStore
 import me.rerere.rikkahub.data.homestead.bookOf
+import kotlin.uuid.Uuid
 
 /**
  * 家园钓鱼给先生的工具：自己下竿、查双方图鉴、放/捞/回漂流瓶。
@@ -22,13 +23,13 @@ import me.rerere.rikkahub.data.homestead.bookOf
  * 先生的渔获写入 FishingState.assistant，她的是 FishingState.user，互不混。
  * 这些工具和 GardenTools 一样始终可用，不需要在助手设置里单独勾选。
  */
-internal fun buildFishingTools(context: Context, assistantName: () -> String): List<Tool> = listOf(
-    fishCastTool(context),
-    fishCodexTool(context),
-    driftBottleTool(context, assistantName),
+internal fun buildFishingTools(context: Context, assistantId: Uuid, assistantName: () -> String): List<Tool> = listOf(
+    fishCastTool(context, assistantId),
+    fishCodexTool(context, assistantId),
+    driftBottleTool(context, assistantId, assistantName),
 )
 
-private fun fishCastTool(context: Context): Tool = Tool(
+private fun fishCastTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "fish_cast",
     description = """
         Go fishing at the homestead pond as yourself (the assistant). You catch one random fish
@@ -43,7 +44,7 @@ private fun fishCastTool(context: Context): Tool = Tool(
         )
     },
     execute = {
-        val result = FishingStore.cast(context, Angler.ASSISTANT)
+        val result = FishingStore.cast(context, assistantId, Angler.ASSISTANT)
         val payload = buildJsonObject {
             put("success", true)
             put("species", result.species.name)
@@ -60,7 +61,7 @@ private fun fishCastTool(context: Context): Tool = Tool(
     },
 )
 
-private fun fishCodexTool(context: Context): Tool = Tool(
+private fun fishCodexTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "fish_codex",
     description = """
         Read the fish codex. who="assistant" (default) reads your own records;
@@ -86,7 +87,7 @@ private fun fishCodexTool(context: Context): Tool = Tool(
     execute = {
         val args = it.jsonObject
         val angler = if (args["who"]?.jsonPrimitive?.contentOrNull == "user") Angler.USER else Angler.ASSISTANT
-        val book = FishingStore.load(context).bookOf(angler)
+        val book = FishingStore.load(context, assistantId).bookOf(angler)
         val entries = FishCatalog.ALL.mapNotNull { species ->
             val record = book.records[species.id] ?: return@mapNotNull null
             buildJsonObject {
@@ -111,7 +112,7 @@ private fun fishCodexTool(context: Context): Tool = Tool(
     },
 )
 
-private fun driftBottleTool(context: Context, assistantName: () -> String): Tool = Tool(
+private fun driftBottleTool(context: Context, assistantId: Uuid, assistantName: () -> String): Tool = Tool(
     name = "drift_bottle",
     description = """
         Drift bottles in the homestead pond. action:
@@ -160,11 +161,12 @@ private fun driftBottleTool(context: Context, assistantName: () -> String): Tool
                 val text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val bottle = FishingStore.releaseBottle(
                     context = context,
+                    assistantId = assistantId,
                     text = text,
                     author = name,
                     fromAssistant = true,
                 )
-                val floating = FishingStore.load(context).bottles.count { it.caughtAt <= 0L }
+                val floating = FishingStore.load(context, assistantId).bottles.count { it.caughtAt <= 0L }
                 buildJsonObject {
                     put("success", bottle != null)
                     put("floating", floating)
@@ -182,6 +184,7 @@ private fun driftBottleTool(context: Context, assistantName: () -> String): Tool
                 val reply = args["reply"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                 val bottle = FishingStore.catchBottle(
                     context = context,
+                    assistantId = assistantId,
                     byAssistant = true,
                     reply = reply.takeIf { it.isNotBlank() },
                     replyAuthor = name,
@@ -207,6 +210,7 @@ private fun driftBottleTool(context: Context, assistantName: () -> String): Tool
                 val reply = args["reply"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val bottle = FishingStore.replyBottle(
                     context = context,
+                    assistantId = assistantId,
                     id = id,
                     reply = reply,
                     author = name,
@@ -225,7 +229,7 @@ private fun driftBottleTool(context: Context, assistantName: () -> String): Tool
             }
 
             else -> {
-                val bottles = FishingStore.load(context)
+                val bottles = FishingStore.load(context, assistantId)
                     .bottles
                     .sortedByDescending { it.createdAt }
                     .take(20)

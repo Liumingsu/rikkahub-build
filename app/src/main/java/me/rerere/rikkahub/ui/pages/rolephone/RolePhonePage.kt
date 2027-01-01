@@ -67,6 +67,9 @@ import me.rerere.rikkahub.data.rolephone.RolePhoneContent
 import me.rerere.rikkahub.data.rolephone.RolePhoneStore
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 private val ROLE_PHONE_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm")
@@ -122,9 +125,13 @@ private fun RolePhoneApp.hint(content: RolePhoneContent): String = when (this) {
 @Composable
 fun RolePhonePage() {
     val context = LocalContext.current
-    val content by RolePhoneStore.contentFlow.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) {
-        RolePhoneStore.refresh(context)
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
+    val content by RolePhoneStore.contentFlow(assistantId).collectAsStateWithLifecycle()
+    AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
+    LifecycleResumeEffect(assistantId) {
+        RolePhoneStore.refresh(context, assistantId)
         onPauseOrDispose {}
     }
     var openApp by rememberSaveable { mutableStateOf<RolePhoneApp?>(null) }

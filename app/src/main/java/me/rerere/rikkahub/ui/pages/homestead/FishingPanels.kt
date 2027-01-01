@@ -43,6 +43,7 @@ import me.rerere.rikkahub.data.homestead.FishSpecies
 import me.rerere.rikkahub.data.homestead.FishingState
 import me.rerere.rikkahub.data.homestead.FishingStore
 import me.rerere.rikkahub.data.homestead.formatCm
+import kotlin.uuid.Uuid
 
 private val PaperColor = Color(0xFFFDFAF2)
 private val InkColor = Color(0xFF3B3348)
@@ -216,7 +217,7 @@ private fun FishRecordCard(species: FishSpecies, record: FishRecord, showIntro: 
  * 捞到后如果瓶子里没有先生写的回复，会显示 [me.rerere.rikkahub.data.homestead.BottleReplies] 的本地回音。
  */
 @Composable
-internal fun DriftBottlePanel(state: FishingState, onChanged: () -> Unit) {
+internal fun DriftBottlePanel(state: FishingState, assistantId: Uuid, onChanged: () -> Unit) {
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
     var tip by remember { mutableStateOf("写下想放进海里的那句话。") }
@@ -263,6 +264,7 @@ internal fun DriftBottlePanel(state: FishingState, onChanged: () -> Unit) {
                 onClick = {
                     val bottle = FishingStore.releaseBottle(
                         context = context,
+                        assistantId = assistantId,
                         text = input,
                         author = "她",
                         fromAssistant = false,
@@ -287,6 +289,7 @@ internal fun DriftBottlePanel(state: FishingState, onChanged: () -> Unit) {
                 onClick = {
                     val bottle = FishingStore.catchBottle(
                         context = context,
+                        assistantId = assistantId,
                         byAssistant = false,
                     )
                     if (bottle == null) {

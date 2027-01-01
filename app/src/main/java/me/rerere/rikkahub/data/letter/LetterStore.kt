@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.letter
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -57,14 +58,13 @@ object LetterStore {
     )
     private val displayFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "letters/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "letters/$FILE_NAME")
 
     @Synchronized
-    fun load(context: Context): LetterState {
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): LetterState {
+        val f = file(context, assistantId)
         if (!f.exists()) return LetterState()
         return runCatching {
             letterJson.decodeFromString<LetterState>(f.readText())
@@ -83,9 +83,11 @@ object LetterStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: LetterState) {
+    fun save(context: Context,
+        assistantId: Uuid,
+        state: LetterState) {
         runCatching {
-            val target = file(context)
+            val target = file(context, assistantId)
             val tmp = File(target.parentFile, "$FILE_NAME.tmp")
             tmp.writeText(letterJson.encodeToString(state.copy(letters = state.letters.takeLast(MAX_LETTERS))))
             if (!tmp.renameTo(target)) {
@@ -99,6 +101,7 @@ object LetterStore {
     @Synchronized
     fun addLetter(
         context: Context,
+        assistantId: Uuid,
         from: String,
         to: String,
         title: String,
@@ -120,8 +123,8 @@ object LetterStore {
             createdAt = now,
             unlockAt = unlockAt,
         )
-        val state = load(context)
-        save(context, state.copy(letters = state.letters + letter))
+        val state = load(context, assistantId)
+        save(context, assistantId, state.copy(letters = state.letters + letter))
         return letter
     }
 
@@ -130,13 +133,15 @@ object LetterStore {
 
     /** 到日子后拆信并记下已读时间；没到日子或找不到返回 null。 */
     @Synchronized
-    fun markOpened(context: Context, id: String, now: Long = System.currentTimeMillis()): Letter? {
-        val state = load(context)
+    fun markOpened(context: Context,
+        assistantId: Uuid,
+        id: String, now: Long = System.currentTimeMillis()): Letter? {
+        val state = load(context, assistantId)
         val target = state.letters.firstOrNull { it.id == id } ?: return null
         if (now < target.unlockAt) return null
         if (target.openedAt != null) return target
         val opened = target.copy(openedAt = now)
-        save(context, state.copy(letters = state.letters.map { if (it.id == id) opened else it }))
+        save(context, assistantId, state.copy(letters = state.letters.map { if (it.id == id) opened else it }))
         return opened
     }
 

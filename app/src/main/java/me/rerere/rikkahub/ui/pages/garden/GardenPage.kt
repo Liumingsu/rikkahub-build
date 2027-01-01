@@ -55,6 +55,13 @@ import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.pages.corner.CornerContent
+import androidx.compose.runtime.LaunchedEffect
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.components.ai.AssistantScopedContent
+import kotlin.uuid.Uuid
 
 private const val GARDEN_TAB_GARDEN = "garden"
 private const val GARDEN_TAB_CORNER = "corner"
@@ -62,9 +69,12 @@ private const val GARDEN_TAB_CORNER = "corner"
 @Composable
 fun GardenPage() {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
 
     var kind by remember { mutableStateOf(GardenKind.DIARY) }
-    var allEntries by remember { mutableStateOf(GardenStore.ofKind(context, kind)) }
+    var allEntries by remember(assistantId) { mutableStateOf(GardenStore.ofKind(context, assistantId, kind)) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
     var showAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GardenEntry?>(null) }
@@ -82,8 +92,12 @@ fun GardenPage() {
     // tab 级可保存状态容器：保留每日一问等 rememberSaveable 状态，切 tab 再回来不丢。
     val tabStateHolder = rememberSaveableStateHolder()
 
+    LaunchedEffect(assistantId, kind) {
+        allEntries = GardenStore.ofKind(context, assistantId, kind)
+    }
+
     fun reload() {
-        allEntries = GardenStore.ofKind(context, kind)
+        allEntries = GardenStore.ofKind(context, assistantId, kind)
     }
 
     fun openEntry(entry: GardenEntry) {
@@ -96,6 +110,7 @@ fun GardenPage() {
 
     if (composing || editing != null) {
         GardenEditor(
+            assistantId = assistantId,
             entry = editing,
             kind = kind,
             onDismiss = {
@@ -123,6 +138,7 @@ fun GardenPage() {
     val organizingDate = organizingDay
     if (organizingDate != null) {
         DiaryOrganizerScreen(
+            assistantId = assistantId,
             date = organizingDate,
             focusEntry = organizerFocus,
             onDismiss = {
@@ -145,6 +161,7 @@ fun GardenPage() {
     val managingDate = managingDay
     if (managingDate != null) {
         DiaryDayManagerScreen(
+            assistantId = assistantId,
             date = managingDate,
             onBack = {
                 managingDay = null
@@ -209,6 +226,13 @@ fun GardenPage() {
                 }
             }
 
+            AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+                label = "正在查看后花园",
+            )
+
             // 后花园 / 小角落：和下面的分类用同一套 KindPill 样式
             Row(
                 modifier = Modifier
@@ -259,7 +283,7 @@ fun GardenPage() {
                             }
                         }
 
-                        item { DailyQaCard() }
+                        item { DailyQaCard(assistantId = assistantId) }
 
                         item {
                             TogetherDaysCard()
@@ -283,6 +307,7 @@ fun GardenPage() {
                         if (kind == GardenKind.DIARY && !showAll) {
                             item {
                                 DayDiaryActionCard(
+        assistantId = assistantId,
                                     date = selected,
                                     entries = dayEntries,
                                     onOrganize = {
@@ -405,6 +430,7 @@ internal fun GlassCard(
 /** 当天的日记操作卡：整理（新增）、管理这一天、对上次整理稿重新整理。 */
 @Composable
 private fun DayDiaryActionCard(
+    assistantId: Uuid,
     date: LocalDate,
     entries: List<GardenEntry>,
     onOrganize: () -> Unit,
@@ -413,7 +439,7 @@ private fun DayDiaryActionCard(
 ) {
     val context = LocalContext.current
     val restorable = remember(entries, date) {
-        GardenStore.restorableTrash(context.applicationContext, date.toString()).size
+        GardenStore.restorableTrash(context.applicationContext, assistantId, date.toString()).size
     }
     val lastGenerated = remember(entries) {
         entries.filter { it.generation != null && !it.isLocked() }.maxByOrNull { it.createdAt }

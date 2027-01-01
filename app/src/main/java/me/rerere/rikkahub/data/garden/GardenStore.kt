@@ -2,6 +2,8 @@ package me.rerere.rikkahub.data.garden
 
 import android.content.Context
 import android.util.Log
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
 import java.io.File
 
 /**
@@ -22,10 +24,8 @@ object GardenStore {
     var corruptFallback: Boolean = false
         private set
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "garden/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "garden/$FILE_NAME")
 
     // ---------------- 存档自保：损坏另存 + 原子写 ----------------
 
@@ -79,8 +79,9 @@ object GardenStore {
 
     /** 含当天软删的日记在内的完整存档；对外展示请用 [all]。 */
     @Synchronized
-    private fun allIncludingDeleted(context: Context): List<GardenEntry> {
-        val f = file(context)
+    private fun allIncludingDeleted(context: Context,
+        assistantId: Uuid): List<GardenEntry> {
+        val f = file(context, assistantId)
         if (!f.exists()) return emptyList()
         corruptFallback = false
         return runCatching {
@@ -94,8 +95,9 @@ object GardenStore {
 
     /** 还在的条目（不含已删除、待恢复的）。 */
     @Synchronized
-    fun all(context: Context): List<GardenEntry> =
-        allIncludingDeleted(context).filter { it.deletedAt == 0L }
+    fun all(context: Context,
+        assistantId: Uuid): List<GardenEntry> =
+        allIncludingDeleted(context, assistantId).filter { it.deletedAt == 0L }
 
     /**
      * 写入前清掉过期的软删项：只保留未删除、删除时间晚于今天、或删除日就是今天的。
@@ -104,6 +106,7 @@ object GardenStore {
     @Synchronized
     private fun write(
         context: Context,
+        assistantId: Uuid,
         entries: List<GardenEntry>,
         now: Long = System.currentTimeMillis(),
     ) {
@@ -111,18 +114,21 @@ object GardenStore {
         val kept = entries.filter {
             it.deletedAt == 0L || it.deletedAt > now || gardenDayKey(it.deletedAt) == today
         }
-        writeTextAtomic(file(context), gardenJson.encodeToString(kept))
+        writeTextAtomic(file(context, assistantId), gardenJson.encodeToString(kept))
     }
 
-    fun ofKind(context: Context, kind: GardenKind): List<GardenEntry> =
-        all(context).filter { it.kind == kind }.sortedByDescending { it.createdAt }
+    fun ofKind(context: Context,
+        assistantId: Uuid, kind: GardenKind): List<GardenEntry> =
+        all(context, assistantId).filter { it.kind == kind }.sortedByDescending { it.createdAt }
 
-    fun find(context: Context, id: String): GardenEntry? =
-        all(context).firstOrNull { it.id == id }
+    fun find(context: Context,
+        assistantId: Uuid, id: String): GardenEntry? =
+        all(context, assistantId).firstOrNull { it.id == id }
 
     /** 新增一条（手写或工具写入），返回它。整理稿请用 [addDiary] 以带上目标日与来源。 */
     fun add(
         context: Context,
+        assistantId: Uuid,
         kind: GardenKind,
         title: String,
         body: String,
@@ -137,7 +143,7 @@ object GardenStore {
             author = author,
             unlockAt = unlockAt,
         )
-        write(context, allIncludingDeleted(context) + entry)
+        write(context, assistantId, allIncludingDeleted(context, assistantId) + entry)
         return entry
     }
 
@@ -148,6 +154,7 @@ object GardenStore {
      */
     fun addDiary(
         context: Context,
+        assistantId: Uuid,
         targetDate: String,
         title: String,
         body: String,
@@ -170,16 +177,18 @@ object GardenStore {
             generation = generation,
             recallExcluded = recallExcluded,
         )
-        write(context, allIncludingDeleted(context) + entry, now)
+        write(context, assistantId, allIncludingDeleted(context, assistantId) + entry, now)
         // 写后读回：写入失败时不假装保存成功（界面会明确提示，草稿仍在）。
-        return if (all(context).any { it.id == entry.id }) entry else null
+        return if (all(context, assistantId).any { it.id == entry.id }) entry else null
     }
 
-    fun update(context: Context, entry: GardenEntry) {
+    fun update(context: Context,
+        assistantId: Uuid, entry: GardenEntry) {
         val now = System.currentTimeMillis()
         write(
             context,
-            allIncludingDeleted(context).map {
+            assistantId,
+            allIncludingDeleted(context, assistantId).map {
                 if (it.id == entry.id && it.deletedAt == 0L) {
                     entry.copy(
                         body = entry.body.take(MAX_BODY_CHARS),
@@ -201,6 +210,7 @@ object GardenStore {
     /** 在一条已经可以打开的条目下新增留言。锁定中、找不到、已删除或内容为空都返回 null。 */
     fun addComment(
         context: Context,
+        assistantId: Uuid,
         entryId: String,
         author: String,
         text: String,
@@ -216,7 +226,8 @@ object GardenStore {
         var added: GardenComment? = null
         write(
             context,
-            allIncludingDeleted(context).map {
+            assistantId,
+            allIncludingDeleted(context, assistantId).map {
                 if (it.id == entryId && it.deletedAt == 0L && !it.isLocked(now)) {
                     added = comment
                     it.copy(
@@ -236,8 +247,9 @@ object GardenStore {
      * 删除一条。日记（DIARY）软删，当天内可在「管理这一天」恢复；
      * 其它种类保持旧行为：直接从存档移除。
      */
-    fun remove(context: Context, id: String, now: Long = System.currentTimeMillis()) {
-        val entries = allIncludingDeleted(context)
+    fun remove(context: Context,
+        assistantId: Uuid, id: String, now: Long = System.currentTimeMillis()) {
+        val entries = allIncludingDeleted(context, assistantId)
         val target = entries.firstOrNull { it.id == id && it.deletedAt == 0L } ?: return
         if (target.kind == GardenKind.DIARY) {
             write(
@@ -246,7 +258,7 @@ object GardenStore {
                 now,
             )
         } else {
-            write(context, entries.filterNot { it.id == id }, now)
+            write(context, assistantId, entries.filterNot { it.id == id }, now)
         }
     }
 
@@ -257,11 +269,12 @@ object GardenStore {
      */
     fun restorableTrash(
         context: Context,
+        assistantId: Uuid,
         selectedDayKey: String,
         now: Long = System.currentTimeMillis(),
     ): List<GardenEntry> {
         val today = gardenDayKey(now)
-        return allIncludingDeleted(context)
+        return allIncludingDeleted(context, assistantId)
             .filter { entry ->
                 entry.kind == GardenKind.DIARY &&
                     entry.deletedAt > 0L &&
@@ -272,14 +285,16 @@ object GardenStore {
     }
 
     /** 恢复一篇当天删掉的日记；找不到、不是日记、已过期或已恢复都返回 false。 */
-    fun restore(context: Context, id: String, now: Long = System.currentTimeMillis()): Boolean {
-        val entries = allIncludingDeleted(context)
+    fun restore(context: Context,
+        assistantId: Uuid, id: String, now: Long = System.currentTimeMillis()): Boolean {
+        val entries = allIncludingDeleted(context, assistantId)
         val target = entries.firstOrNull {
             it.id == id && it.kind == GardenKind.DIARY && it.deletedAt > 0L
         } ?: return false
         if (gardenDayKey(target.deletedAt) != gardenDayKey(now)) return false
         write(
             context,
+            assistantId,
             entries.map { if (it.id == id) it.copy(deletedAt = 0L) else it },
             now,
         )
@@ -290,12 +305,14 @@ object GardenStore {
      * 设置「不参与回忆」。只改这一个标记，不动正文和留言；条目不存在（或已删除）返回 false。
      * 自动召回、整理这一天的参考日记和月度回望都会过滤该标记。
      */
-    fun setRecallExcluded(context: Context, id: String, excluded: Boolean): Boolean {
-        val entries = allIncludingDeleted(context)
+    fun setRecallExcluded(context: Context,
+        assistantId: Uuid, id: String, excluded: Boolean): Boolean {
+        val entries = allIncludingDeleted(context, assistantId)
         val target = entries.firstOrNull { it.id == id && it.deletedAt == 0L } ?: return false
         if (target.recallExcluded == excluded) return true
         write(
             context,
+            assistantId,
             entries.map { if (it.id == id) it.copy(recallExcluded = excluded) else it },
         )
         return true

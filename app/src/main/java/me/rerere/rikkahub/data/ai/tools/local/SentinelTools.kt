@@ -19,23 +19,23 @@ import me.rerere.rikkahub.data.heartbeat.SentinelRule
 import me.rerere.rikkahub.data.heartbeat.SentinelStore
 import me.rerere.rikkahub.data.heartbeat.SentinelTicker
 import me.rerere.rikkahub.data.heartbeat.SentinelType
+import kotlin.uuid.Uuid
 
 /**
  * 时间感 + 哨兵：让它知道现在几点、她走了多久，也能自己约"什么时候醒来"。
  */
-internal fun buildSentinelTools(context: Context): List<Tool> = listOf(
-    timeNowTool(context),
-    sentinelCreateTool(context),
-    sentinelUpdateTool(context),
-    sentinelListTool(context),
-    sentinelCancelTool(context),
-    sentinelReturnInTool(context),
-    sentinelSenseTool(context),
+internal fun buildSentinelTools(context: Context, assistantId: Uuid?): List<Tool> = listOf(
+    timeNowTool(context, assistantId),
+    sentinelCreateTool(context, assistantId),
+    sentinelUpdateTool(context, assistantId),
+    sentinelListTool(context, assistantId),
+    sentinelCancelTool(context, assistantId),
+    sentinelReturnInTool(context, assistantId),
+    sentinelSenseTool(context, assistantId),
 ) +
-    // 自主查岗的状态/配置（查岗本身由 SentinelPatrolWorker 周期评估，不从这里直接触发）
-    buildSentinelPatrolTools(context)
+    buildSentinelPatrolTools(context, assistantId)
 
-private fun timeNowTool(context: Context): Tool = Tool(
+private fun timeNowTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "time_now",
     description = """
         Check the real current time and how long since the user last spoke to you.
@@ -46,8 +46,8 @@ private fun timeNowTool(context: Context): Tool = Tool(
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
     execute = {
         val now = System.currentTimeMillis()
-        val lastUser = HeartbeatStore.lastUserMessageAt(context)
-        val state = SentinelStore.load(context)
+        val lastUser = assistantId?.let { HeartbeatStore.lastUserMessageAt(context, it) } ?: 0L
+        val state = assistantId?.let { SentinelStore.load(context, it) } ?: me.rerere.rikkahub.data.heartbeat.SentinelState()
         val lastWake = state.recentWakes.lastOrNull()?.atMs ?: 0L
         val payload = buildJsonObject {
             put("success", true)
@@ -61,7 +61,7 @@ private fun timeNowTool(context: Context): Tool = Tool(
     },
 )
 
-private fun sentinelCreateTool(context: Context): Tool = Tool(
+private fun sentinelCreateTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_create",
     description = """
         Schedule yourself to wake up later and reach out. Use it when the user asks you to
@@ -171,7 +171,7 @@ private fun sentinelCreateTool(context: Context): Tool = Tool(
             cooldownMs = (args["cooldown_minutes"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 30L) * 60_000L,
             probabilityPercent = args["probability_percent"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 100,
         )
-        SentinelStore.addRule(context, rule)
+        assistantId?.let { SentinelStore.addRule(context, it, rule) }
 
         val payload = buildJsonObject {
             put("success", true)
@@ -184,12 +184,12 @@ private fun sentinelCreateTool(context: Context): Tool = Tool(
     },
 )
 
-private fun sentinelListTool(context: Context): Tool = Tool(
+private fun sentinelListTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_list",
     description = "List your scheduled wake-ups (sentinel rules) with their state.",
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
     execute = {
-        val state = SentinelStore.load(context)
+        val state = assistantId?.let { SentinelStore.load(context, it) } ?: me.rerere.rikkahub.data.heartbeat.SentinelState()
         val payload = buildJsonObject {
             put("success", true)
             put("master_enabled", state.masterEnabled)
@@ -219,7 +219,7 @@ private fun sentinelListTool(context: Context): Tool = Tool(
  * 改一条已有的哨兵：名字、图标、类型、时间、说什么、免打扰、上限、开关。
  * 只传要改的字段。
  */
-private fun sentinelUpdateTool(context: Context): Tool = Tool(
+private fun sentinelUpdateTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_update",
     description = """
         Change one of your sentries. Pass name_or_id plus only the fields you want to change.
@@ -271,7 +271,7 @@ private fun sentinelUpdateTool(context: Context): Tool = Tool(
     execute = {
         val args = it.jsonObject
         val key = args["name_or_id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-        val existing = SentinelStore.findRule(context, key)
+        val existing = assistantId?.let { SentinelStore.findRule(context, it, key) }
             ?: return@Tool listOf(UIMessagePart.Text("""{"success":false,"error":"没有找到这条哨兵：$key"}"""))
         fun str(name: String): String? = args[name]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
         fun num(name: String): Long? = args[name]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
@@ -302,7 +302,7 @@ private fun sentinelUpdateTool(context: Context): Tool = Tool(
             probabilityPercent = num("probability_percent")?.toInt() ?: existing.probabilityPercent,
             enabled = args["enabled"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: existing.enabled,
         )
-        SentinelStore.replaceRule(context, rule)
+        assistantId?.let { SentinelStore.replaceRule(context, it, rule) }
         val payload = buildJsonObject {
             put("success", true)
             put("id", rule.id)
@@ -319,7 +319,7 @@ private fun sentinelUpdateTool(context: Context): Tool = Tool(
 /**
  * 哪些外面的事能叫醒他：查看或者开关某个由头。
  */
-private fun sentinelSenseTool(context: Context): Tool = Tool(
+private fun sentinelSenseTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_sense",
     description = """
         See or change which outside events are allowed to wake you:
@@ -349,9 +349,9 @@ private fun sentinelSenseTool(context: Context): Tool = Tool(
         val reason = args["reason"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
         val enabled = args["enabled"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
         if (reason != null && reason in HeartbeatTriggers.senses && enabled != null) {
-            HeartbeatTriggers.setOn(context, reason, enabled)
+            assistantId?.let { HeartbeatTriggers.setOn(context, it, reason, enabled) }
         }
-        val state = SentinelStore.load(context)
+        val state = assistantId?.let { SentinelStore.load(context, it) } ?: me.rerere.rikkahub.data.heartbeat.SentinelState()
         val payload = buildJsonObject {
             put("success", true)
             put("master_enabled", state.masterEnabled)
@@ -360,7 +360,7 @@ private fun sentinelSenseTool(context: Context): Tool = Tool(
                     add(buildJsonObject {
                         put("reason", s)
                         put("label", HeartbeatTriggers.label(s))
-                        put("enabled", HeartbeatTriggers.isOn(context, s))
+                        put("enabled", assistantId?.let { HeartbeatTriggers.isOn(context, it, s) } ?: false)
                     })
                 }
             })
@@ -369,7 +369,7 @@ private fun sentinelSenseTool(context: Context): Tool = Tool(
     },
 )
 
-private fun sentinelCancelTool(context: Context): Tool = Tool(
+private fun sentinelCancelTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_cancel",
     description = "Cancel a scheduled wake-up by name or id.",
     parameters = {
@@ -385,7 +385,7 @@ private fun sentinelCancelTool(context: Context): Tool = Tool(
     },
     execute = {
         val key = it.jsonObject["name_or_id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-        SentinelStore.removeRule(context, key)
+        assistantId?.let { SentinelStore.removeRule(context, it, key) }
         val payload = buildJsonObject {
             put("success", true)
             put("removed", key)
@@ -397,7 +397,7 @@ private fun sentinelCancelTool(context: Context): Tool = Tool(
 /**
  * 话头提醒：聊到一半，约自己几分钟后回来接这个话题。
  */
-private fun sentinelReturnInTool(context: Context): Tool = Tool(
+private fun sentinelReturnInTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_return_in",
     description = """
         Come back to this thread of conversation later. Use it when a topic is left hanging
@@ -437,7 +437,7 @@ private fun sentinelReturnInTool(context: Context): Tool = Tool(
             maxPerDay = 10,
             cooldownMs = 60_000L,
         )
-        SentinelStore.addRule(context, rule)
+        assistantId?.let { SentinelStore.addRule(context, it, rule) }
         listOf(UIMessagePart.Text("""{"success":true,"id":"${rule.id}","in_minutes":$minutes}"""))
     },
 )

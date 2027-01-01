@@ -15,7 +15,6 @@ import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -66,17 +65,18 @@ object DreamRunner : KoinComponent {
      * 到点了吗？到了就做一场梦。返回 null 表示这次没有合适的内容（不会有记录）。
      * 失败会记一条 error 的梦，但不会推进覆盖进度，下一次还会再试。
      */
-    suspend fun runIfDue(context: Context, force: Boolean = false): Result<DreamRun?> = mutex.withLock {
-        val state = DreamStore.load(context)
+    suspend fun runIfDue(
+        context: Context,
+        assistantId: Uuid,
+        force: Boolean = false,
+    ): Result<DreamRun?> = mutex.withLock {
+        val state = DreamStore.load(context, assistantId)
         val auto = state.auto
         if (!force && !auto.enabled) return@withLock Result.success(null)
 
         val settings = settingsStore.settingsFlow.value
-        if (settings.assistants.isEmpty()) {
-            return@withLock Result.failure(IllegalStateException("还没有助手，做不了梦。"))
-        }
-        val assistant = settings.assistants.firstOrNull { it.name == "先生" }
-            ?: settings.getCurrentAssistant()
+        val assistant = settings.getAssistantById(assistantId)
+            ?: return@withLock Result.failure(IllegalStateException("助手不存在，做不了梦。"))
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
 
@@ -149,7 +149,7 @@ object DreamRunner : KoinComponent {
                 conversationCount = conversationCount,
                 note = "模型调用失败：${e.userMessage()}",
             )
-            DreamStore.addRun(context, run)
+            DreamStore.addRun(context, assistantId, run)
             return@withLock Result.failure(IllegalStateException(run.note, e))
         }
 
@@ -163,7 +163,7 @@ object DreamRunner : KoinComponent {
                 conversationCount = conversationCount,
                 note = "这次没有值得记下的新东西，梦什么都没写。",
             )
-            DreamStore.addRun(context, run)
+            DreamStore.addRun(context, assistantId, run)
             return@withLock Result.success(run)
         }
 
@@ -177,7 +177,7 @@ object DreamRunner : KoinComponent {
                 conversationCount = conversationCount,
                 note = "模型没有按约定格式写「${MARKER}…」，这次梦没写成。",
             )
-            DreamStore.addRun(context, run)
+            DreamStore.addRun(context, assistantId, run)
             return@withLock Result.failure(IllegalStateException(run.note))
         }
 
@@ -226,7 +226,7 @@ object DreamRunner : KoinComponent {
                 entries = items,
                 note = "写记忆失败：${e.userMessage()}",
             )
-            DreamStore.addRun(context, run)
+            DreamStore.addRun(context, assistantId, run)
             return@withLock Result.failure(IllegalStateException(run.note, e))
         }
 
@@ -239,7 +239,7 @@ object DreamRunner : KoinComponent {
                 conversationCount = conversationCount,
                 note = "写出来的东西和已有记忆太像，这场梦没记新的。",
             )
-            DreamStore.addRun(context, run)
+            DreamStore.addRun(context, assistantId, run)
             return@withLock Result.success(run)
         }
 
@@ -256,13 +256,13 @@ object DreamRunner : KoinComponent {
                 "写进记忆 $written 条。"
             },
         )
-        DreamStore.addRun(context, run)
+        DreamStore.addRun(context, assistantId, run)
         Result.success(run)
     }
 
     /** 把一条候选收进云端记忆库，返回写入后的 id。 */
-    suspend fun acceptItem(context: Context, runId: String, index: Int): Result<DreamItem> {
-        val state = DreamStore.load(context)
+    suspend fun acceptItem(context: Context, assistantId: Uuid, runId: String, index: Int): Result<DreamItem> {
+        val state = DreamStore.load(context, assistantId)
         val run = state.runs.firstOrNull { it.id == runId }
             ?: return Result.failure(IllegalStateException("找不到这场梦，可能已经删了。"))
         val item = run.entries.getOrNull(index)
@@ -270,8 +270,8 @@ object DreamRunner : KoinComponent {
         if (item.skipped) return Result.failure(IllegalStateException("这一条已经跳过了。"))
         if (item.accepted && item.memoryId != null) return Result.success(item)
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.assistants.firstOrNull { it.name == "先生" }
-            ?: settings.getCurrentAssistant()
+        val assistant = settings.getAssistantById(assistantId)
+            ?: return Result.failure(IllegalStateException("助手不存在，没法写入记忆。"))
         val zone = ZoneId.systemDefault()
         return try {
             val id = MemoryCloudClient.write(
@@ -285,7 +285,7 @@ object DreamRunner : KoinComponent {
                 character = CloudMemoryIdentity.memoryCharacterFor(assistant),
             )
             val updated = item.copy(accepted = true, memoryId = id, error = "")
-            DreamStore.updateRun(context, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
+            DreamStore.updateRun(context, assistantId, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
             Result.success(updated)
         } catch (e: CancellationException) {
             throw e
@@ -295,33 +295,33 @@ object DreamRunner : KoinComponent {
     }
 
     /** 候选先跳过，不改云端。 */
-    suspend fun skipItem(context: Context, runId: String, index: Int): Result<DreamItem> {
-        val run = DreamStore.load(context).runs.firstOrNull { it.id == runId }
+    suspend fun skipItem(context: Context, assistantId: Uuid, runId: String, index: Int): Result<DreamItem> {
+        val run = DreamStore.load(context, assistantId).runs.firstOrNull { it.id == runId }
             ?: return Result.failure(IllegalStateException("找不到这场梦，可能已经删了。"))
         val item = run.entries.getOrNull(index)
             ?: return Result.failure(IllegalStateException("找不到这一条梦。"))
         val updated = item.copy(accepted = false, skipped = true)
-        DreamStore.updateRun(context, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
+        DreamStore.updateRun(context, assistantId, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
         return Result.success(updated)
     }
 
     /** 把一条已经写进云端记忆库的梦删掉（软删），并把记录标成已删。 */
-    suspend fun deleteItem(context: Context, runId: String, index: Int): Result<DreamItem> {
-        val run = DreamStore.load(context).runs.firstOrNull { it.id == runId }
+    suspend fun deleteItem(context: Context, assistantId: Uuid, runId: String, index: Int): Result<DreamItem> {
+        val run = DreamStore.load(context, assistantId).runs.firstOrNull { it.id == runId }
             ?: return Result.failure(IllegalStateException("找不到这场梦，可能已经删了。"))
         val item = run.entries.getOrNull(index)
             ?: return Result.failure(IllegalStateException("找不到这一条梦。"))
         val memoryId = item.memoryId
             ?: return Result.failure(IllegalStateException("这一条还没进记忆库，没法删。"))
         return try {
-            val ok = MemoryCloudClient.delete(memoryId, reason = "诉诉删掉了这场梦")
+            val ok = MemoryCloudClient.delete(memoryId, reason = "诉诉删掉了这场梦", character = CloudMemoryIdentity.scopeFor(assistantId))
             if (!ok) return Result.failure(IllegalStateException("云端没有删掉，可能已经删过了。"))
             val updated = item.copy(
                 accepted = false,
                 memoryId = null,
                 error = "已从记忆库删除。",
             )
-            DreamStore.updateRun(context, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
+            DreamStore.updateRun(context, assistantId, run.copy(entries = run.entries.toMutableList().also { it[index] = updated }))
             Result.success(updated)
         } catch (e: CancellationException) {
             throw e

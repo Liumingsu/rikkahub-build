@@ -6,7 +6,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.isAssistantArchived
 import me.rerere.rikkahub.data.heartbeat.HeartbeatNotifier
+import org.koin.core.context.GlobalContext
+import kotlin.uuid.Uuid
 
 /**
  * 提醒精确到分钟。
@@ -16,29 +20,31 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatNotifier
  */
 object TodoAlarm {
     const val EXTRA_ID = "todo_id"
+    const val EXTRA_ASSISTANT_ID = "todo_assistant_id"
     private const val REQUEST_BASE = 4200
 
     private fun alarmManager(context: Context): AlarmManager? =
         context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
-    private fun pendingIntent(context: Context, id: String, flags: Int): PendingIntent {
+    private fun pendingIntent(context: Context, assistantId: Uuid, id: String, flags: Int): PendingIntent {
         val intent = Intent(context, TodoAlarmReceiver::class.java).apply {
             putExtra(EXTRA_ID, id)
+            putExtra(EXTRA_ASSISTANT_ID, assistantId.toString())
             // 每条提醒一个独立的 action，不然 extras 会被当成同一个
-            action = "me.rerere.rikkahub.TODO_ALARM.$id"
+            action = "me.rerere.rikkahub.TODO_ALARM.$assistantId.$id"
         }
-        val requestCode = REQUEST_BASE + (id.hashCode() and 0xFFFF)
+        val requestCode = REQUEST_BASE + (assistantId.hashCode() and 0x7FFF) + (id.hashCode() and 0x7FFF)
         return PendingIntent.getBroadcast(context, requestCode, intent, flags)
     }
 
     /** 到点前挂上。时间已经过了就不挂，交给 Worker 补。 */
-    fun schedule(context: Context, item: TodoItem) {
+    fun schedule(context: Context, assistantId: Uuid, item: TodoItem) {
         val at = item.dueAt ?: return
         if (item.done || item.muted) return
         if (at <= System.currentTimeMillis() + 500) return
 
         val am = alarmManager(context) ?: return
-        val pi = pendingIntent(context, item.id, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pi = pendingIntent(context, assistantId, item.id, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         runCatching {
             // 有精确闹钟权限就用精确的；没有就退到「尽量准」，误差在几分钟内
@@ -51,9 +57,9 @@ object TodoAlarm {
         }
     }
 
-    fun cancel(context: Context, id: String) {
+    fun cancel(context: Context, id: String, assistantId: Uuid? = null) {
         val am = alarmManager(context) ?: return
-        val pi = pendingIntent(context, id, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pi = pendingIntent(context, assistantId ?: Uuid.NIL, id, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         runCatching { am.cancel(pi) }
         runCatching { pi.cancel() }
     }
@@ -61,10 +67,16 @@ object TodoAlarm {
     /** 开机或者改动之后，把所有还没响的重新挂一遍。 */
     fun rescheduleAll(context: Context) {
         runCatching {
-            TodoStore.load(context)
-            TodoStore.items.value
-                .filter { it.isReminder && !it.done && !it.muted && it.notifiedAt == null }
-                .forEach { schedule(context, it) }
+            val assistantIds = org.koin.core.context.GlobalContext.get()
+                .get<SettingsStore>().settingsFlow.value.assistants
+                .filter { it.archivedAt == null }
+                .map { it.id }
+            assistantIds.forEach { assistantId ->
+                TodoStore.load(context, assistantId)
+                TodoStore.items(assistantId).value
+                    .filter { it.isReminder && !it.done && !it.muted && it.notifiedAt == null }
+                    .forEach { schedule(context, assistantId, it) }
+            }
         }
     }
 }
@@ -73,9 +85,15 @@ object TodoAlarm {
 class TodoAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(TodoAlarm.EXTRA_ID) ?: return
+        val assistantId = runCatching { Uuid.parse(intent.getStringExtra(TodoAlarm.EXTRA_ASSISTANT_ID).orEmpty()) }.getOrNull()
+            ?: return
+        val archived = runCatching {
+            GlobalContext.get().get<SettingsStore>().settingsFlow.value.isAssistantArchived(assistantId)
+        }.getOrDefault(false)
+        if (archived) return
 
-        runCatching { TodoStore.load(context) }
-        val item = TodoStore.items.value.firstOrNull { it.id == id } ?: return
+        runCatching { TodoStore.load(context, assistantId) }
+        val item = TodoStore.items(assistantId).value.firstOrNull { it.id == id } ?: return
         if (item.done || item.muted) return
         if (item.notifiedAt != null) return
 
@@ -86,11 +104,12 @@ class TodoAlarmReceiver : BroadcastReceiver() {
         runCatching {
             HeartbeatNotifier.show(
                 context = context,
+                assistantId = assistantId,
                 title = if (item.fromHim) "他给你留了个提醒" else "该你了",
                 text = body.take(180),
             )
         }
-        TodoStore.markNotified(context, id, System.currentTimeMillis())
+        TodoStore.markNotified(context, assistantId, id, System.currentTimeMillis())
     }
 }
 

@@ -69,6 +69,9 @@ import me.rerere.rikkahub.ui.components.ui.CardGroupValue
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 private fun formatDreamTime(at: Long): String {
     val dt = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
@@ -104,9 +107,13 @@ private fun nextChars(cur: Int): Int = when {
 @Composable
 fun DreamPage() {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var state by remember { mutableStateOf(DreamStore.load(context)) }
+    var state by remember(assistantId) { mutableStateOf(DreamStore.load(context, assistantId)) }
+    LaunchedEffect(assistantId) { state = DreamStore.load(context, assistantId) }
     var tab by remember { mutableStateOf(0) } // 0 念头，1 梦
     var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
@@ -128,17 +135,17 @@ fun DreamPage() {
     val shownCount = if (tab == 0) thoughts.size else dreams.size
 
     val saveAuto: (DreamAutoSettings) -> Unit = { next ->
-        DreamStore.saveAuto(context, next)
-        val saved = DreamStore.load(context).auto
-        state = DreamStore.load(context)
-        if (saved.enabled) DreamWorker.ensureScheduled(context) else DreamWorker.cancel(context)
+        DreamStore.saveAuto(context, assistantId, next)
+        val saved = DreamStore.load(context, assistantId).auto
+        state = DreamStore.load(context, assistantId)
+        if (saved.enabled) DreamWorker.ensureScheduled(context, assistantId) else DreamWorker.cancel(context, assistantId)
     }
     val runNow: () -> Unit = {
         if (!running) {
             running = true
             runNote = ""
             scope.launch {
-                val result = DreamRunner.runIfDue(context, force = true)
+                val result = DreamRunner.runIfDue(context, assistantId, force = true)
                 runNote = result.fold(
                     onSuccess = { run ->
                         when {
@@ -150,7 +157,7 @@ fun DreamPage() {
                     },
                     onFailure = { it.message?.takeIf { m -> m.isNotBlank() } ?: "没能做成这场梦。" },
                 )
-                state = DreamStore.load(context)
+                state = DreamStore.load(context, assistantId)
                 running = false
             }
         }
@@ -192,6 +199,12 @@ fun DreamPage() {
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
+                AssistantScopeBar(
+                    settings = settings,
+                    selectedAssistantId = assistantId,
+                    onSelectAssistant = { scopeState.value = it },
+                    label = "正在查看梦境",
+                )
                 LargeFlexibleTopAppBar(
                     title = { Text("念头池") },
                     navigationIcon = { BackButton() },
@@ -279,24 +292,24 @@ fun DreamPage() {
                                     run = run,
                                     onAccept = { idx ->
                                         scope.launch {
-                                            DreamRunner.acceptItem(context, run.id, idx).onFailure {
+                                            DreamRunner.acceptItem(context, assistantId, run.id, idx).onFailure {
                                                 runNote = it.message.orEmpty()
                                             }
-                                            state = DreamStore.load(context)
+                                            state = DreamStore.load(context, assistantId)
                                         }
                                     },
                                     onSkip = { idx ->
                                         scope.launch {
-                                            DreamRunner.skipItem(context, run.id, idx)
-                                            state = DreamStore.load(context)
+                                            DreamRunner.skipItem(context, assistantId, run.id, idx)
+                                            state = DreamStore.load(context, assistantId)
                                         }
                                     },
                                     onDelete = { idx ->
                                         scope.launch {
-                                            DreamRunner.deleteItem(context, run.id, idx).onFailure {
+                                            DreamRunner.deleteItem(context, assistantId, run.id, idx).onFailure {
                                                 runNote = it.message.orEmpty()
                                             }
-                                            state = DreamStore.load(context)
+                                            state = DreamStore.load(context, assistantId)
                                         }
                                     },
                                 )
@@ -385,11 +398,11 @@ fun DreamPage() {
                         val t = draft.trim()
                         if (t.isNotEmpty()) {
                             if (tab == 0) {
-                                DreamStore.addThought(context, t, author = "her")
+                                DreamStore.addThought(context, assistantId, t, author = "her")
                             } else {
-                                DreamStore.addDream(context, t, from = "her")
+                                DreamStore.addDream(context, assistantId, t, from = "her")
                             }
-                            state = DreamStore.load(context)
+                            state = DreamStore.load(context, assistantId)
                         }
                         adding = false
                     },

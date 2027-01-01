@@ -94,13 +94,20 @@ import me.rerere.rikkahub.service.PetOverlayService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PetPage() {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var state by remember { mutableStateOf(PetStore.loadSettled(context)) }
+    var state by remember(assistantId) { mutableStateOf(PetStore.loadSettled(context, assistantId)) }
     var lastMessage by remember { mutableStateOf("") }
     // 头顶气泡的显示状态与计时序号（重复触发时换序号，重新计时）
     var bubbleVisible by remember { mutableStateOf(false) }
@@ -142,7 +149,7 @@ fun PetPage() {
     }
 
     fun care(action: String) {
-        val (next, message) = PetStore.care(context, action)
+        val (next, message) = PetStore.care(context, assistantId, action)
         state = next
         lastMessage = message
         // 不管按哪个照顾按钮，都把最新一句话放进头顶气泡，2.5 秒后淡出
@@ -173,6 +180,7 @@ fun PetPage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
             LargeFlexibleTopAppBar(
                 title = { Text("宠物") },
                 navigationIcon = { BackButton() },

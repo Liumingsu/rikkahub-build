@@ -23,6 +23,8 @@ import me.rerere.rikkahub.data.db.fts.MessageFtsManager
 import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.ConversationMergePlan
+import me.rerere.rikkahub.data.model.ConversationMergePlanner
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.utils.JsonInstant
 import java.time.Instant
@@ -305,6 +307,57 @@ class ConversationRepository(
         }
     }
 
+    /**
+     * 只计算批量合并计划，不写数据库。目标或任意来源已不存在时返回 null。
+     */
+    suspend fun planConversationMerge(
+        targetConversationId: Uuid,
+        sourceConversationIds: Collection<Uuid>,
+    ): ConversationMergePlan? {
+        val target = getConversationById(targetConversationId) ?: return null
+        val sources = sourceConversationIds
+            .distinct()
+            .filter { it != targetConversationId }
+            .map { getConversationById(it) ?: return null }
+        return ConversationMergePlanner.plan(target, sources)
+    }
+
+    /**
+     * 把选中的来源对话按空白自然日合并成一段新对话。
+     *
+     * 只在目标助手名下新增对话，不修改目标与来源对话本身；同一天内保持来源原来的消息顺序，
+     * 也不复制旧的上下文压缩检查点。没有可迁入日期时不创建新对话。
+     */
+    suspend fun mergeConversations(
+        targetConversationId: Uuid,
+        sourceConversationIds: Collection<Uuid>,
+    ): ConversationMergeResult? {
+        val target = getConversationById(targetConversationId) ?: return null
+        val sources = sourceConversationIds
+            .distinct()
+            .filter { it != targetConversationId }
+            .map { getConversationById(it) ?: return null }
+        val plan = ConversationMergePlanner.plan(target, sources)
+        if (plan.eligibleDays.isEmpty()) {
+            return ConversationMergeResult(conversation = null, plan = plan)
+        }
+
+        val now = Instant.now()
+        val baseTitle = target.title.trim().ifBlank { "对话" }
+        val mergedConversation = target.copy(
+            id = Uuid.random(),
+            title = "$baseTitle（合并）",
+            messageNodes = plan.mergedMessages.map { MessageNode.of(it) },
+            chatSuggestions = emptyList(),
+            isPinned = false,
+            createAt = now,
+            updateAt = now,
+            newConversation = false,
+        )
+        insertConversation(mergedConversation)
+        return ConversationMergeResult(conversation = mergedConversation, plan = plan)
+    }
+
     suspend fun existsConversationById(uuid: Uuid): Boolean {
         return conversationDAO.existsById(uuid.toString())
     }
@@ -358,7 +411,9 @@ class ConversationRepository(
                 conversationToConversationEntity(conversation)
             )
         }
-        filesManager.deleteChatFiles(fullConversation.files)
+        // 合并出来的新对话可能还引用着同一张图片/附件；仍被其他对话引用时不能删。
+        val removableFiles = fullConversation.files.filterNot { hasFileReference(it.toString()) }
+        filesManager.deleteChatFiles(removableFiles)
     }
 
     /** 删除这些节点的收藏，节点从会话里移除后调用 */
@@ -585,4 +640,10 @@ data class LightConversationEntity(
 data class ConversationPageResult(
     val items: List<Conversation>,
     val nextOffset: Int?,
+)
+
+data class ConversationMergeResult(
+    /** 新创建的合并对话；没有可迁入的空白日时为 null。 */
+    val conversation: Conversation?,
+    val plan: ConversationMergePlan,
 )

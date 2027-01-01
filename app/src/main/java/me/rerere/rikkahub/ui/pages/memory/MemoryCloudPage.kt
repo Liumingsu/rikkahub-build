@@ -75,6 +75,8 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.data.repository.CloudMemory
 import me.rerere.rikkahub.data.repository.CloudMemoryStats
 import me.rerere.rikkahub.data.repository.MemoryLocalStore
@@ -258,6 +260,17 @@ fun MemoryCloudPage() {
     var syncing by remember { mutableStateOf(true) }
     var syncError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    // ELO-002：记忆页显式按助手 UUID 查看；切换后整页重新加载该助手的独立快照。
+    var selectedAssistantId by rememberSaveable {
+        mutableStateOf(
+            settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
+                ?: settings.assistants.firstOrNull()?.id
+                ?: kotlin.uuid.Uuid.random()
+        )
+    }
+    val memoryScope = remember(selectedAssistantId) {
+        CloudMemoryIdentity.scopeFor(selectedAssistantId)
+    }
 
     // 本地分页：当前筛选结果展示前 visibleCount 条；条件变化时自动回到第一页 30 条
     val listKey = listOf(query, layer, source, filter).joinToString("\u0001")
@@ -279,13 +292,17 @@ fun MemoryCloudPage() {
 
     // 进入 / 重试 / 手动同步：先立即展示本地库全量数据，再后台同步一次刷新。
     // 搜索、切层、来源/文字筛选与加载更多都只作用于本地 items，不会进入这里触发同步。
-    LaunchedEffect(reloadKey) {
+    LaunchedEffect(reloadKey, memoryScope) {
         error = null
         syncError = null
+        items = emptyList()
+        stats = null
+        syncedAt = 0L
+        hasLocalData = false
 
         val hadData = hasLocalData && items.isNotEmpty()
         val local = try {
-            MemoryLocalStore.load(context)
+            MemoryLocalStore.load(context, memoryScope)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -311,7 +328,7 @@ fun MemoryCloudPage() {
 
         syncing = true
         try {
-            val fresh = MemoryLocalStore.sync(context)
+            val fresh = MemoryLocalStore.sync(context, memoryScope)
             items = fresh.items
             stats = fresh.stats
             syncedAt = fresh.syncedAt
@@ -385,6 +402,14 @@ fun MemoryCloudPage() {
             .navigationBarsPadding()
             .imePadding()
     ) {
+        Column(Modifier.fillMaxSize()) {
+        AssistantScopeBar(
+            settings = settings,
+            selectedAssistantId = selectedAssistantId,
+            onSelectAssistant = { selectedAssistantId = it },
+            label = "记忆归属助手",
+        )
+        Box(Modifier.weight(1f)) {
         val detail = opened
         val level = levelLayer
         when {
@@ -719,6 +744,8 @@ fun MemoryCloudPage() {
                     }
                 }
             }
+        }
+        }
         }
     }
 }

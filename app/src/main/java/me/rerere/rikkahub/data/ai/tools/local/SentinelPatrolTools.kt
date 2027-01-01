@@ -12,6 +12,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.heartbeat.SentinelEngine
 import me.rerere.rikkahub.data.heartbeat.SentinelPatrol
 import me.rerere.rikkahub.data.heartbeat.SentinelPatrolConfig
+import kotlin.uuid.Uuid
 
 /**
  * 哨兵自主查岗的配置/状态工具（给模型用；设置页入口后续由 UI 接同一份 Store）。
@@ -19,12 +20,12 @@ import me.rerere.rikkahub.data.heartbeat.SentinelPatrolConfig
  * 注意：这里只读写配置与查岗状态，不直接触发查岗——查岗由 [SentinelPatrolWorker] 每 15 分钟评估一次，
  * 避免模型在生成途中调用工具又往同一会话里塞一条查岗通知造成自我递归。
  */
-internal fun buildSentinelPatrolTools(context: Context): List<Tool> = listOf(
-    sentinelPatrolStatusTool(context),
-    sentinelPatrolConfigTool(context),
+internal fun buildSentinelPatrolTools(context: Context, assistantId: Uuid?): List<Tool> = listOf(
+    sentinelPatrolStatusTool(context, assistantId),
+    sentinelPatrolConfigTool(context, assistantId),
 )
 
-private fun sentinelPatrolStatusTool(context: Context): Tool = Tool(
+private fun sentinelPatrolStatusTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_patrol_status",
     description = """
         Check the sentinel's autonomous patrol ("自主查岗") setup and what it last saw.
@@ -36,7 +37,8 @@ private fun sentinelPatrolStatusTool(context: Context): Tool = Tool(
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
     execute = {
         val now = System.currentTimeMillis()
-        val status = SentinelPatrol.runtimeStatus(context)
+        val status = assistantId?.let { SentinelPatrol.runtimeStatus(context, it) }
+            ?: return@Tool listOf(UIMessagePart.Text("{"success":false,"error":"没有绑定助手，不能读取查岗状态"}"))
         val state = status.state
         fun ago(atMs: Long): String = if (atMs > 0L) SentinelEngine.durationText(now - atMs) else "从未"
         val payload = buildJsonObject {
@@ -72,7 +74,7 @@ private fun sentinelPatrolStatusTool(context: Context): Tool = Tool(
     },
 )
 
-private fun sentinelPatrolConfigTool(context: Context): Tool = Tool(
+private fun sentinelPatrolConfigTool(context: Context, assistantId: Uuid?): Tool = Tool(
     name = "sentinel_patrol_config",
     description = """
         Read or change autonomous patrol ("自主查岗") settings. All fields are optional; pass only what to change.
@@ -127,7 +129,8 @@ private fun sentinelPatrolConfigTool(context: Context): Tool = Tool(
             }
         }
         fun int(name: String): Int? = args[name]?.jsonPrimitive?.contentOrNull?.trim()?.toIntOrNull()
-        val updated = SentinelPatrol.updateConfig(context) { c ->
+        val assistant = assistantId ?: return@Tool listOf(UIMessagePart.Text("{"success":false,"error":"没有绑定助手，不能修改查岗配置"}"))
+        val updated = SentinelPatrol.updateConfig(context, assistant) { c ->
             c.copy(
                 enabled = bool("enabled") ?: c.enabled,
                 pullToApp = bool("pull_to_app") ?: c.pullToApp,

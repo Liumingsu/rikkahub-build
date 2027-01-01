@@ -148,6 +148,13 @@ fun HistoryConversationsPage(vm: HistoryVM = koinViewModel()) {
                 },
                 actions = {
                     if (selectedIds == null) {
+                        TextButton(
+                            onClick = {
+                                navController.navigate(Screen.HistoryMergeConversations)
+                            }
+                        ) {
+                            Text("合并")
+                        }
                         IconButton(
                             onClick = {
                                 navController.navigate(Screen.MessageSearch)

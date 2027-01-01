@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.data.active
 
 import android.content.Context
+import kotlin.uuid.Uuid
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import java.io.File
 import java.util.Calendar
 import kotlinx.serialization.Serializable
@@ -33,12 +36,12 @@ object PresenceStore {
     private const val DIR = "active"
     private const val FILE_NAME = "presence.json"
 
-    private fun file(context: Context): File =
-        File(File(context.applicationContext.filesDir, DIR), FILE_NAME)
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "$DIR/$FILE_NAME")
 
     @Synchronized
-    fun load(context: Context): PresenceState {
-        val f = file(context)
+    fun load(context: Context, assistantId: Uuid): PresenceState {
+        val f = file(context, assistantId)
         if (!f.exists()) return PresenceState()
         return runCatching {
             presenceJson.decodeFromString(PresenceState.serializer(), f.readText())
@@ -47,7 +50,7 @@ object PresenceStore {
 
     @Synchronized
     fun save(context: Context, state: PresenceState) {
-        val f = file(context)
+        val f = file(context, assistantId)
         runCatching {
             f.parentFile?.mkdirs()
             val text = presenceJson.encodeToString(PresenceState.serializer(), state)
@@ -61,17 +64,17 @@ object PresenceStore {
     }
 
     @Synchronized
-    fun update(context: Context, transform: (PresenceState) -> PresenceState): PresenceState {
-        val next = transform(load(context))
-        save(context, next)
+    fun update(context: Context, assistantId: Uuid, transform: (PresenceState) -> PresenceState): PresenceState {
+        val next = transform(load(context, assistantId))
+        save(context, assistantId, next)
         return next
     }
 
-    fun setEnabled(context: Context, value: Boolean): PresenceState = update(context) {
+    fun setEnabled(context: Context, assistantId: Uuid, value: Boolean): PresenceState = update(context, assistantId) {
         it.copy(enabled = value, updatedAtMs = System.currentTimeMillis())
     }
 
-    fun setManual(context: Context, mood: String, energy: Int, note: String): PresenceState = update(context) {
+    fun setManual(context: Context, assistantId: Uuid, mood: String, energy: Int, note: String): PresenceState = update(context, assistantId) {
         it.copy(
             manualMood = mood.trim().take(40),
             manualEnergy = energy.coerceIn(1, 5),
@@ -103,16 +106,16 @@ object PresenceEngine {
      * 渲染注入提示词的 <now_state> 块；状态块被关掉时返回 null。
      * 时间按 10 分钟取整，避免同一轮多次请求里时间跳动把提示词缓存打散。
      */
-    fun render(context: Context, nowMs: Long = System.currentTimeMillis()): String? {
-        val state = PresenceStore.load(context)
+    fun render(context: Context, assistantId: Uuid, nowMs: Long = System.currentTimeMillis()): String? {
+        val state = PresenceStore.load(context, assistantId)
         if (!state.enabled) return null
-        val ruleState = ActiveRuleStore.load(context)
+        val ruleState = ActiveRuleStore.load(context, assistantId)
         val settings = ruleState.settings
         val bucketMs = nowMs / 600_000L * 600_000L
         val timeText = SentinelEngine.nowText(bucketMs)
         val period = periodOf(nowMs)
 
-        val lastUser = HeartbeatStore.lastUserMessageAt(context)
+        val lastUser = HeartbeatStore.lastUserMessageAt(context, assistantId)
         val gapText = when {
             lastUser <= 0L -> "距离她上次说话：不清楚（还没记录）"
             else -> {

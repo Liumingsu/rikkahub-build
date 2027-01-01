@@ -3,6 +3,8 @@ package me.rerere.rikkahub.data.pet
 import android.content.Context
 import android.util.Log
 import java.io.File
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /** 宠物的状态存在本地一个 JSON 里。 */
 object PetStore {
@@ -15,10 +17,8 @@ object PetStore {
     var corruptFallback: Boolean = false
         private set
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "pet/$FILE_NAME").apply {
-            parentFile?.mkdirs()
-        }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "pet/pet.json")
 
     // ---------------- 存档自保：损坏另存 + 原子写 ----------------
 
@@ -71,8 +71,9 @@ object PetStore {
     }
 
     @Synchronized
-    fun load(context: Context): PetState {
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): PetState {
+        val f = file(context, assistantId)
         if (!f.exists()) return PetState()
         corruptFallback = false
         return runCatching {
@@ -85,27 +86,31 @@ object PetStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: PetState) {
-        writeTextAtomic(file(context), petJson.encodeToString(state))
+    fun save(context: Context,
+        assistantId: Uuid, state: PetState) {
+        writeTextAtomic(file(context, assistantId), petJson.encodeToString(state))
     }
 
     /** 读的时候顺便按流逝时间结算一次。 */
-    fun loadSettled(context: Context): PetState {
-        val state = load(context)
+    fun loadSettled(context: Context,
+        assistantId: Uuid): PetState {
+        val state = load(context, assistantId)
         val advanced = PetRules.advance(state, System.currentTimeMillis())
-        if (advanced != state) save(context, advanced)
+        if (advanced != state) save(context, assistantId, advanced)
         return advanced
     }
 
-    fun care(context: Context, action: String): Pair<PetState, String> {
-        val state = loadSettled(context)
+    fun care(context: Context,
+        assistantId: Uuid, action: String): Pair<PetState, String> {
+        val state = loadSettled(context, assistantId)
         val (next, message) = PetRules.apply(state, action, System.currentTimeMillis())
-        save(context, next)
+        save(context, assistantId, next)
         return next to message
     }
 
-    fun rename(context: Context, name: String) {
-        val state = load(context)
-        save(context, state.copy(name = name.trim().ifBlank { state.name }))
+    fun rename(context: Context,
+        assistantId: Uuid, name: String) {
+        val state = load(context, assistantId)
+        save(context, assistantId, state.copy(name = name.trim().ifBlank { state.name }))
     }
 }

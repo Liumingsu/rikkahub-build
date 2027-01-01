@@ -47,6 +47,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +95,16 @@ fun HeartbeatArchivePage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
     val scope = rememberCoroutineScope()
-    val vm = remember(context, scope) { HeartbeatArchiveVM(context.applicationContext, scope) }
+    val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
+    val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    var selectedAssistantId by rememberSaveable {
+        mutableStateOf(settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
+            ?: settings.assistants.firstOrNull()?.id
+            ?: kotlin.uuid.Uuid.random())
+    }
+    val vm = remember(context, scope, selectedAssistantId) {
+        HeartbeatArchiveVM(context.applicationContext, scope, selectedAssistantId)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val importLauncher = rememberLauncherForActivityResult(
@@ -103,6 +114,10 @@ fun HeartbeatArchivePage() {
     }
     val openImport: () -> Unit = {
         importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+    }
+
+    LaunchedEffect(selectedAssistantId) {
+        vm.reload()
     }
 
     LaunchedEffect(vm.notice) {
@@ -123,6 +138,12 @@ fun HeartbeatArchivePage() {
             Modifier
         },
         topBar = {
+            me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = selectedAssistantId,
+                onSelectAssistant = { selectedAssistantId = it },
+                label = "心跳册归属助手",
+            )
             if (detail == null) {
                 LargeFlexibleTopAppBar(
                     title = { Text("心跳") },

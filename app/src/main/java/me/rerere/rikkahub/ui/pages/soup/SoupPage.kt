@@ -65,6 +65,10 @@ import me.rerere.rikkahub.data.soup.SoupRecord
 import me.rerere.rikkahub.data.soup.SoupStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 /**
  * 海龟汤：云端题库（/rest/soup 的 397 道）优先，拉不到时回落到内置的 8 道小题。
@@ -76,9 +80,12 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 @Composable
 fun SoupPage() {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var state by remember { mutableStateOf(SoupStore.load(context)) }
+    var state by remember { mutableStateOf(SoupStore.load(context, assistantId)) }
     var revealing by remember { mutableStateOf<SoupPuzzle?>(null) }
     var playing by remember { mutableStateOf<SoupPuzzle?>(null) }
     var query by remember { mutableStateOf("") }
@@ -93,13 +100,13 @@ fun SoupPage() {
     }
 
     fun reload() {
-        state = SoupStore.load(context)
+        state = SoupStore.load(context, assistantId)
     }
 
     // 揭晓汤底：这一碗不算「没猜完」了；别的题正在玩就别动它
     fun reveal(puzzle: SoupPuzzle) {
         if (state.current?.puzzleId == puzzle.id) {
-            SoupStore.clearCurrent(context)
+            SoupStore.clearCurrent(context, assistantId)
             reload()
         }
         revealing = puzzle
@@ -107,7 +114,7 @@ fun SoupPage() {
 
     // 开一碗：写进续局，下次进来能接着猜
     fun start(puzzle: SoupPuzzle) {
-        SoupStore.startCurrent(context, puzzle)
+        SoupStore.startCurrent(context, assistantId, puzzle)
         reload()
         playing = puzzle
     }
@@ -129,6 +136,7 @@ fun SoupPage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
             LargeFlexibleTopAppBar(
                 title = { Text("海龟汤") },
                 navigationIcon = { BackButton() },
@@ -228,7 +236,7 @@ fun SoupPage() {
                             ) {
                                 TextButton(
                                     onClick = {
-                                        SoupStore.clearCurrent(context)
+                                        SoupStore.clearCurrent(context, assistantId)
                                         reload()
                                     },
                                 ) { Text("换一碗") }

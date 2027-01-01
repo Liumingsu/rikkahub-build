@@ -71,7 +71,7 @@ class ChatToolFactory(
         conversationId: Uuid,
         workspaceCwd: String? = null,
     ): AssembledTools {
-        // 记忆库现在只有一份，所有助手都共享先生的 Continuity 主库（读、写、同步都用同一个 character）。
+        // ELO-002：记忆 scope 严格来自当前会话绑定的助手 UUID；只有旧共享池唯一继承者映射到 liuxingzhou。
         val character = CloudMemoryIdentity.memoryCharacterFor(assistant)
         // 本地 Continuity 工具箱不再依赖云端开关：所有助手始终可读写本机主记忆库。
         val continuityMemoryEnabled = true

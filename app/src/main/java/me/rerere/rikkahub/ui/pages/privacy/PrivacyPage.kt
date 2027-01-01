@@ -36,6 +36,9 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 private fun formatTime(millis: Long): String =
     SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
@@ -50,14 +53,17 @@ fun PrivacyPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { PrivacyVM(context.applicationContext, scope) }
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
 
     var noteDialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf(vm.boundaryNote) }
 
     var chatLimit by remember { mutableStateOf(30) }
 
-    LaunchedEffect(vm) {
-        vm.load()
+    LaunchedEffect(vm, assistantId) {
+        vm.load(assistantId)
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -65,6 +71,12 @@ fun PrivacyPage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+                label = "正在查看隐私设置",
+            )
             LargeFlexibleTopAppBar(
                 title = { Text("隐私室") },
                 navigationIcon = { BackButton() },
@@ -224,12 +236,21 @@ fun SettingChangesPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { SettingChangesVM(context.applicationContext, scope) }
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(
+                settings = settings,
+                selectedAssistantId = assistantId,
+                onSelectAssistant = { scopeState.value = it },
+                label = "正在查看隐私设置",
+            )
             LargeFlexibleTopAppBar(
                 title = { Text("设置小助手") },
                 navigationIcon = { BackButton() },

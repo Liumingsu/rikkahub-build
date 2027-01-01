@@ -14,19 +14,24 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
+import kotlin.uuid.Uuid
 
 /**
  * 后花园：它也能读、也能写。
  *
  * 它写进去的东西署自己的名字，她写的署她的。
  */
-internal fun buildGardenTools(context: Context, assistantName: () -> String): List<Tool> = listOf(
-    gardenWriteTool(context, assistantName),
-    gardenCommentTool(context, assistantName),
-    gardenReadTool(context),
+internal fun buildGardenTools(
+    context: Context,
+    assistantId: Uuid,
+    assistantName: () -> String,
+): List<Tool> = listOf(
+    gardenWriteTool(context, assistantId, assistantName),
+    gardenCommentTool(context, assistantId, assistantName),
+    gardenReadTool(context, assistantId),
 )
 
-private fun gardenWriteTool(context: Context, assistantName: () -> String): Tool = Tool(
+private fun gardenWriteTool(context: Context, assistantId: Uuid, assistantName: () -> String): Tool = Tool(
     name = "garden_write",
     description = """
         Write something into the shared garden (本地后花园) — diary, anchor, letter or wish.
@@ -82,6 +87,7 @@ private fun gardenWriteTool(context: Context, assistantName: () -> String): Tool
         }
         val entry = GardenStore.add(
             context = context,
+            assistantId = assistantId,
             kind = kind,
             title = title,
             body = body,
@@ -100,7 +106,7 @@ private fun gardenWriteTool(context: Context, assistantName: () -> String): Tool
     },
 )
 
-private fun gardenReadTool(context: Context): Tool = Tool(
+private fun gardenReadTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "garden_read",
     description = """
         Read what is in the shared garden: recent diary entries, anchors, letters and wishes.
@@ -135,7 +141,7 @@ private fun gardenReadTool(context: Context): Tool = Tool(
             "wish" -> GardenKind.WISH
             else -> null
         }
-        val entries = PrivacyStore.withoutPrivateGarden(context, GardenStore.all(context)) { it.id }
+        val entries = PrivacyStore.withoutPrivateGarden(context, GardenStore.all(context, assistantId)) { it.id }
             // 「不参与回忆」：不进入任何自动召回 / 摘要（含本工具读给模型的内容）。
             .filter { !it.recallExcluded }
             .filter { kind == null || it.kind == kind }
@@ -189,7 +195,7 @@ private fun gardenReadTool(context: Context): Tool = Tool(
     },
 )
 
-private fun gardenCommentTool(context: Context, assistantName: () -> String): Tool = Tool(
+private fun gardenCommentTool(context: Context, assistantId: Uuid, assistantName: () -> String): Tool = Tool(
     name = "garden_comment",
     description = """
         Leave a comment under an existing entry in the shared garden (diary, anchor, letter or wish).
@@ -216,7 +222,7 @@ private fun gardenCommentTool(context: Context, assistantName: () -> String): To
         val args = it.jsonObject
         val entryId = args["entry_id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
         val content = args["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val visible = PrivacyStore.withoutPrivateGarden(context, GardenStore.all(context)) { entry ->
+        val visible = PrivacyStore.withoutPrivateGarden(context, GardenStore.all(context, assistantId)) { entry ->
             entry.id
         }
         val entry = visible.firstOrNull { it.id == entryId }
@@ -231,6 +237,7 @@ private fun gardenCommentTool(context: Context, assistantName: () -> String): To
         val comment = if (failed == null) {
             GardenStore.addComment(
                 context = context,
+                assistantId = assistantId,
                 entryId = entryId,
                 author = assistantName().ifBlank { "先生" },
                 text = content,

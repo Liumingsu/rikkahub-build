@@ -58,6 +58,10 @@ import me.rerere.rikkahub.data.jinianri.JinianriStatus
 import me.rerere.rikkahub.data.jinianri.JinianriStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
+import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
+import me.rerere.rikkahub.ui.context.LocalSettings
 
 /**
  * 纪念日页：列出记下的重要日子，今天命中的用主色卡片高亮。
@@ -67,9 +71,12 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 @Composable
 fun JinianriPage() {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val scopeState = rememberAssistantScope()
+    val assistantId = scopeState.value
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val today = LocalDate.now()
-    var state by remember(context) { mutableStateOf(JinianriStore.load(context)) }
+    var state by remember(context) { mutableStateOf(JinianriStore.load(context, assistantId)) }
 
     var adding by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
@@ -94,6 +101,7 @@ fun JinianriPage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
             LargeFlexibleTopAppBar(
                 title = { Text("纪念日") },
                 navigationIcon = { BackButton() },
@@ -149,8 +157,8 @@ fun JinianriPage() {
                         entry = entry,
                         status = status,
                         onDelete = {
-                            JinianriStore.remove(context, entry.id)
-                            state = JinianriStore.load(context)
+                            JinianriStore.remove(context, assistantId, entry.id)
+                            state = JinianriStore.load(context, assistantId)
                         },
                     )
                 }
@@ -233,8 +241,8 @@ fun JinianriPage() {
                         } else if (parsed == null) {
                             draftError = "日期要像 2026-12-15 这样"
                         } else {
-                            JinianriStore.add(context, draftName, parsed.toString(), draftRepeat)
-                            state = JinianriStore.load(context)
+                            JinianriStore.add(context, assistantId, draftName, parsed.toString(), draftRepeat)
+                            state = JinianriStore.load(context, assistantId)
                             adding = false
                             pickingDate = false
                         }

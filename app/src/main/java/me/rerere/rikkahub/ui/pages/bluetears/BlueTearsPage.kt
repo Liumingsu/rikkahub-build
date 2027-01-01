@@ -43,6 +43,7 @@ import me.rerere.rikkahub.data.bluetears.HeartTideRuntime
 import me.rerere.rikkahub.data.bluetears.heartTideJson
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.getActivity
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
 /**
  * 蓝眼泪：原版「心潮 · 蓝眼泪」离线网页版。
@@ -131,7 +132,7 @@ fun BlueTearsPage() {
         while (true) {
             val payload = runCatching {
                 withContext(Dispatchers.IO) {
-                    HeartTideRuntime.settle(appContext)
+                    HeartTideRuntime.settle(appContext, LocalAssistantScopeId.current)
                     HeartTideRuntime.snapshot(appContext)
                 }
             }.getOrNull()

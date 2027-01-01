@@ -498,7 +498,10 @@ class StoryGameController(
                 tags = draft.tags,
                 importance = (draft.importance * 5f).roundToInt().coerceIn(1, 5),
                 source = "jiaren",
-                character = CloudMemoryIdentity.JIAREN,
+                character = CloudMemoryIdentity.memoryCharacterFor(
+                    settings.assistants.firstOrNull { it.id == settings.assistantId }
+                        ?: error("未选择助手，不能写入归属不明的记忆"),
+                ),
             )
             memoryStatus = "ok"
             addLine("system", text = "📝 先生写了一条【游玩】记忆：${draft.title}")

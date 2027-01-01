@@ -8,6 +8,8 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.data.game.GameAccountStore
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /**
  * 钓鱼存档：filesDir/homestead/fishing.json。
@@ -47,8 +49,8 @@ object FishingStore {
     var corruptFallback: Boolean = false
         private set
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "$DIR/$FILE").apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "fishing/state.json")
 
     // ---------------- 存档自保：损坏另存 + 原子写 ----------------
 
@@ -99,9 +101,10 @@ object FishingStore {
     }
 
     /** 读盘；缺字段由 Kotlin 默认值补齐，老数据兼容。 */
-    fun load(context: Context): FishingState {
+    fun load(context: Context,
+        assistantId: Uuid): FishingState {
         cache?.let { return it }
-        val f = file(context)
+        val f = file(context, assistantId)
         val state = if (!f.exists()) {
             FishingState()
         } else {
@@ -119,22 +122,24 @@ object FishingStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: FishingState) {
+    fun save(context: Context,
+        assistantId: Uuid, state: FishingState) {
         cache = state
-        writeTextAtomic(file(context), json.encodeToString(state))
+        writeTextAtomic(file(context, assistantId), json.encodeToString(state))
     }
 
     // ---------------- 钓鱼 ----------------
 
     /** 重新检查钓点解锁情况并保存（进入钓鱼页时调用，老存档也能自然解锁）。 */
     @Synchronized
-    fun refresh(context: Context, now: Long = System.currentTimeMillis()): FishingState {
-        val state = load(context)
+    fun refresh(context: Context,
+        assistantId: Uuid, now: Long = System.currentTimeMillis()): FishingState {
+        val state = load(context, assistantId)
         val (refreshed, _) = FishingSpots.refreshUnlocks(state, now)
         val active = FishingSpots.activeSpot(refreshed)
         val bait = activeBait(refreshed)
         val normalized = refreshed.copy(activeSpotId = active.id, activeBaitId = bait.id)
-        if (normalized != state) save(context, normalized)
+        if (normalized != state) save(context, assistantId, normalized)
         return normalized
     }
 
@@ -142,10 +147,11 @@ object FishingStore {
     @Synchronized
     fun configure(
         context: Context,
+        assistantId: Uuid,
         spotId: String? = null,
         baitId: String? = null,
     ): FishingState {
-        val state = load(context)
+        val state = load(context, assistantId)
         var next = state
         if (spotId != null) {
             val spot = FishingSpot.find(spotId)
@@ -159,13 +165,14 @@ object FishingStore {
                 next = next.copy(activeBaitId = bait.id)
             }
         }
-        if (next != state) save(context, next)
+        if (next != state) save(context, assistantId, next)
         return next
     }
 
     /** 潜水冷却还剩多少毫秒（0 = 可以潜）。 */
-    fun diveCooldownRemaining(context: Context, now: Long = System.currentTimeMillis()): Long {
-        val last = load(context).lastDiveAt
+    fun diveCooldownRemaining(context: Context,
+        assistantId: Uuid, now: Long = System.currentTimeMillis()): Long {
+        val last = load(context, assistantId).lastDiveAt
         if (last <= 0L) return 0L
         return (DIVE_COOLDOWN_MS - (now - last)).coerceAtLeast(0L)
     }
@@ -175,19 +182,20 @@ object FishingStore {
      *
      * 用户和先生各自一份 records / 总数，绝不合并。
      *
-     * 新增参数都带默认值：旧调用 `cast(context, Angler.ASSISTANT)` 不用改。
+     * 新增参数都带默认值：旧调用 `cast(context, assistantId, Angler.ASSISTANT)` 不用改。
      * 钓点、季节、鱼饵影响抽到的鱼种；她钓到的鱼同时记入游戏账户（成就/积分，走幂等协议）。
      */
     @Synchronized
     fun cast(
         context: Context,
+        assistantId: Uuid,
         angler: Angler = Angler.USER,
         random: Random = Random.Default,
         spotId: String = "",
         baitId: String = "",
         now: Long = System.currentTimeMillis(),
     ): CatchResult {
-        var state = load(context)
+        var state = load(context, assistantId)
         val (refreshed, unlockedBefore) = FishingSpots.refreshUnlocks(state, now)
         state = refreshed
         val spot = FishingSpot.find(spotId)
@@ -249,7 +257,7 @@ object FishingStore {
             baits = baits,
         ).withBook(angler, newBook)
         val (finalState, unlockedAfter) = FishingSpots.refreshUnlocks(next, now)
-        save(context, finalState)
+        save(context, assistantId, finalState)
 
         val unlocked = unlockedBefore + unlockedAfter
         var pointsEarned = 0
@@ -292,10 +300,11 @@ object FishingStore {
     @Synchronized
     fun dive(
         context: Context,
+        assistantId: Uuid,
         random: Random = Random.Default,
         now: Long = System.currentTimeMillis(),
     ): DiveResult {
-        var state = load(context)
+        var state = load(context, assistantId)
         val (refreshed, unlockedBefore) = FishingSpots.refreshUnlocks(state, now)
         state = refreshed
         val remaining = if (state.lastDiveAt <= 0L) {
@@ -345,7 +354,7 @@ object FishingStore {
             lastDiveAt = now,
         )
         val (finalState, unlockedAfter) = FishingSpots.refreshUnlocks(next, now)
-        save(context, finalState)
+        save(context, assistantId, finalState)
 
         val unlocked = unlockedBefore + unlockedAfter
         GameAccountStore.recordFishCaught(
@@ -457,6 +466,7 @@ object FishingStore {
     @Synchronized
     fun releaseBottle(
         context: Context,
+        assistantId: Uuid,
         text: String,
         author: String = "她",
         fromAssistant: Boolean = false,
@@ -470,8 +480,8 @@ object FishingStore {
             fromAssistant = fromAssistant,
             createdAt = System.currentTimeMillis(),
         )
-        val state = load(context)
-        save(context, state.copy(bottles = pruneBottles(state.bottles + bottle)))
+        val state = load(context, assistantId)
+        save(context, assistantId, state.copy(bottles = pruneBottles(state.bottles + bottle)))
         return bottle
     }
 
@@ -485,11 +495,12 @@ object FishingStore {
     @Synchronized
     fun catchBottle(
         context: Context,
+        assistantId: Uuid,
         byAssistant: Boolean,
         reply: String? = null,
         replyAuthor: String = "",
     ): DriftBottle? {
-        val state = load(context)
+        val state = load(context, assistantId)
         val floating = state.bottles.filter { it.caughtAt <= 0L }
         if (floating.isEmpty()) return null
         val target = floating.firstOrNull { it.fromAssistant != byAssistant } ?: floating.first()
@@ -512,7 +523,7 @@ object FishingStore {
             repliedAt = if (cleanReply.isNotBlank() || target.repliedAt <= 0L) now else target.repliedAt,
         )
         val bottles = state.bottles.map { if (it.id == target.id) caught else it }
-        save(context, state.copy(bottles = pruneBottles(bottles)))
+        save(context, assistantId, state.copy(bottles = pruneBottles(bottles)))
         return caught
     }
 
@@ -520,13 +531,14 @@ object FishingStore {
     @Synchronized
     fun replyBottle(
         context: Context,
+        assistantId: Uuid,
         id: String,
         reply: String,
         author: String = "先生",
     ): DriftBottle? {
         val clean = reply.trim().take(MAX_BOTTLE_CHARS)
         if (clean.isEmpty()) return null
-        val state = load(context)
+        val state = load(context, assistantId)
         val target = state.bottles.firstOrNull { it.id == id } ?: return null
         val now = System.currentTimeMillis()
         val wasFloating = target.caughtAt <= 0L
@@ -538,7 +550,7 @@ object FishingStore {
             repliedAt = now,
         )
         val bottles = state.bottles.map { if (it.id == id) updated else it }
-        save(context, state.copy(bottles = pruneBottles(bottles)))
+        save(context, assistantId, state.copy(bottles = pruneBottles(bottles)))
         return updated
     }
 

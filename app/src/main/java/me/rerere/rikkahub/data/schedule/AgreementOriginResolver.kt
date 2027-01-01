@@ -31,10 +31,15 @@ object AgreementOriginResolver {
         val targetId = conversationId
             ?: lastConversationRawId(context)?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             ?: return null
-        val conversation = runCatching { repo.getConversationById(targetId) }.getOrNull() ?: return null
+        val conversation = runCatching { repo.getConversationById(targetId) }.getOrNull()
+            ?: runCatching { assistantId?.let { repo.getRecentConversations(it, limit = 1).firstOrNull() } }.getOrNull()
+            ?: return null
+        val owner = assistantId ?: conversation.assistantId
+        // 绝不允许把别的助手的会话绑到当前助手的约定上。
+        if (conversation.assistantId != owner) return null
         return AgreementOrigin(
             conversationId = conversation.id.toString(),
-            assistantId = (assistantId ?: conversation.assistantId).toString(),
+            assistantId = owner.toString(),
         )
     }
 }

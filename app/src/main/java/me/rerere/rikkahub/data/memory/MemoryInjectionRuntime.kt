@@ -66,11 +66,12 @@ object MemoryInjectionRuntime {
         var syncedAt: Long? = null
         var snapshotError = ""
         try {
-            val local = MemoryLocalStore.load(ctx)
+            val scope = character?.takeIf { me.rerere.rikkahub.data.identity.AssistantIdentity.isValidScope(it) }
+            val local = if (scope != null) MemoryLocalStore.load(ctx, scope) else null
             if (local != null) {
-                // 旧快照是全云端的；注入前必须按当前助手角色过滤，不能把先生/小深的记忆混给彼此。
+                // 快照按 scope 独立建库；注入前再按 scope 二次校验，绝不混入别的助手。
                 snapshot = local.items
-                    .filter { character.isNullOrBlank() || it.character == character }
+                    .filter { it.character == scope }
                     .map { it.toInjectionRecord() }
                 syncedAt = local.syncedAt
             } else {

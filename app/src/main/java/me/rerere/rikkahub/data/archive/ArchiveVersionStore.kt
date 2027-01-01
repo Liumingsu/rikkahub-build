@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.data.archive
 
 import android.content.Context
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
+import kotlin.uuid.Uuid
+import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -50,10 +53,10 @@ object ArchiveVersionStore {
     }
 
     @Volatile
-    private var cache: ArchiveVersionState? = null
+    private val cache = ConcurrentHashMap<Uuid, ArchiveVersionState>()
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, FILE).apply { parentFile?.mkdirs() }
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, FILE)
 
     /** 解码失败时把原文件另存为 <名字>.bad-<时间戳>，只保留最近两份。 */
     private fun quarantineCorruptFile(file: File): File? {
@@ -103,9 +106,10 @@ object ArchiveVersionStore {
         }
     }
 
-    fun load(context: Context): ArchiveVersionState {
-        cache?.let { return it }
-        val f = file(context)
+    fun load(context: Context,
+        assistantId: Uuid): ArchiveVersionState {
+        cache[assistantId]?.let { return it }
+        val f = file(context, assistantId)
         val state = if (!f.exists()) {
             ArchiveVersionState()
         } else {
@@ -118,33 +122,37 @@ object ArchiveVersionStore {
                 }
                 .getOrElse { ArchiveVersionState() }
         }
-        cache = state
+        cache[assistantId] = state
         return state
     }
 
-    fun save(context: Context, state: ArchiveVersionState) {
-        cache = state
-        writeTextAtomic(file(context), json.encodeToString(state))
+    fun save(context: Context,
+        assistantId: Uuid, state: ArchiveVersionState) {
+        cache[assistantId] = state
+        writeTextAtomic(file(context, assistantId), json.encodeToString(state))
     }
 
     /** 某条往昔的全部旧版本，新的在前。 */
-    fun versions(context: Context, entryId: String): List<ArchiveVersion> =
-        load(context).versions
+    fun versions(context: Context,
+        assistantId: Uuid, entryId: String): List<ArchiveVersion> =
+        load(context, assistantId).versions
             .filter { it.entryId == entryId }
             .sortedByDescending { it.savedAt }
 
     /** 找到某一版；找不到返回 null。 */
-    fun find(context: Context, entryId: String, versionId: String): ArchiveVersion? =
-        load(context).versions.firstOrNull { it.entryId == entryId && it.id == versionId }
+    fun find(context: Context,
+        assistantId: Uuid, entryId: String, versionId: String): ArchiveVersion? =
+        load(context, assistantId).versions.firstOrNull { it.entryId == entryId && it.id == versionId }
 
     /**
      * 给一条往昔留一版旧内容。内容与最新一版相同时不重复记。
      * 返回新留下的版本；被去重/无效时返回 null。
      */
     @Synchronized
-    fun record(context: Context, entry: ArchiveEntry, reason: String): ArchiveVersion? {
+    fun record(context: Context,
+        assistantId: Uuid, entry: ArchiveEntry, reason: String): ArchiveVersion? {
         if (entry.id.isBlank()) return null
-        val state = load(context)
+        val state = load(context, assistantId)
         val latest = state.versions.lastOrNull { it.entryId == entry.id }
         if (latest != null && latest.entry.sameContentAs(entry)) return null
         val snapshot = entry.copy(embedding = emptyList())
@@ -166,19 +174,20 @@ object ArchiveVersionStore {
         if (kept.size > MAX_TOTAL_VERSIONS) {
             kept = kept.sortedBy { it.savedAt }.drop(kept.size - MAX_TOTAL_VERSIONS)
         }
-        save(context, state.copy(versions = kept))
+        save(context, assistantId, state.copy(versions = kept))
         return version
     }
 
     /** 条目被删（比如清空测试批次）时，把它们的版本历史一起清掉，返回清掉几版。 */
     @Synchronized
-    fun purge(context: Context, entryIds: Set<String>): Int {
+    fun purge(context: Context,
+        assistantId: Uuid, entryIds: Set<String>): Int {
         if (entryIds.isEmpty()) return 0
-        val state = load(context)
+        val state = load(context, assistantId)
         val keep = state.versions.filterNot { it.entryId in entryIds }
         val removed = state.versions.size - keep.size
         if (removed == 0) return 0
-        save(context, state.copy(versions = keep))
+        save(context, assistantId, state.copy(versions = keep))
         return removed
     }
 }

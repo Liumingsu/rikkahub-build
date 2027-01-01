@@ -18,11 +18,19 @@ class ReminderWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
-        TodoStore.load(context)
-        val due = TodoStore.due(context)
-        due.forEach { item ->
-            show(context, item.title, item.note)
-            TodoStore.markNotified(context, item.id, System.currentTimeMillis())
+        val assistantIds = runCatching {
+            org.koin.core.context.GlobalContext.get()
+                .get<me.rerere.rikkahub.data.datastore.SettingsStore>().settingsFlow.value.assistants
+                .filter { it.archivedAt == null }
+                .map { it.id }
+        }.getOrDefault(emptyList())
+        assistantIds.forEach { assistantId ->
+            TodoStore.load(context, assistantId)
+            val due = TodoStore.due(context, assistantId)
+            due.forEach { item ->
+                show(context, item.title, item.note)
+                TodoStore.markNotified(context, assistantId, item.id, System.currentTimeMillis())
+            }
         }
         return Result.success()
     }

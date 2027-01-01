@@ -19,12 +19,12 @@ data class SentinelFacts(
 
 object SentinelEngine {
 
-    fun facts(context: Context): SentinelFacts {
-        val lastUser = HeartbeatStore.lastUserMessageAt(context)
+    fun facts(context: Context, assistantId: kotlin.uuid.Uuid): SentinelFacts {
+        val lastUser = HeartbeatStore.lastUserMessageAt(context, assistantId)
         return SentinelFacts(
             nowMs = System.currentTimeMillis(),
             lastUserMessageMs = lastUser,
-            lastAssistantMessageMs = SentinelStore.load(context).recentWakes.lastOrNull()?.atMs ?: 0L,
+            lastAssistantMessageMs = SentinelStore.load(context, assistantId).recentWakes.lastOrNull()?.atMs ?: 0L,
         )
     }
 

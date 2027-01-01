@@ -267,7 +267,7 @@ class ChatRequestFactory(
             noticeTurn && CloudMemoryIdentity.characterFor(assistant) == CloudMemoryIdentity.JIAREN
         ) {
             runCatching {
-                val read = HeartbeatSelfReadStore.load(context)
+                val read = HeartbeatSelfReadStore.load(context, assistant.id)
                 HeartbeatSelfReadPlanner.heartbeatSelfSummary(read)
                     .trim()
                     .takeIf { it.isNotBlank() }
@@ -288,7 +288,7 @@ class ChatRequestFactory(
         ) {
             withContext(Dispatchers.IO) {
                 // 自动收录后往昔里也有本窗自己的消息：交接时排除本窗，免得把本窗当往昔带回来
-                ArchiveHandoff.buildMessages(context, excludeSessionId = conversation.id.toString())
+                ArchiveHandoff.buildMessages(context, assistantId = assistant.id, excludeSessionId = conversation.id.toString())
             }.map { MessageTimestampTransformer.stampUserMessage(it, includeSynthetic = true) }
         } else {
             emptyList()

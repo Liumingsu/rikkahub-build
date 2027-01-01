@@ -90,6 +90,9 @@ class RikkaHubApp : Application() {
             workManagerFactory()
             modules(appModule, viewModelModule, dataSourceModule, repositoryModule, turnReceiptModule)
         }
+        // ELO-002：启动时先恢复 legacyOwnerAssistantId 与内存归属映射，
+        // 任何 Store / Worker / 工具在此之前都不得按名字或当前助手猜归属。
+        me.rerere.rikkahub.data.identity.LegacyOwnerStore.current(this@RikkaHubApp)
         this.createNotificationChannel()
 
         // set cursor window size to 32MB
@@ -126,24 +129,25 @@ class RikkaHubApp : Application() {
         // Load models.dev data for model capability matching, then refresh it in background
         updateModelsDev()
 
-        // 心跳：先把定时器挂上，开不开由设置决定
-        runCatching { HeartbeatWorker.ensureScheduled(this) }
-        runCatching {
-            // 哨兵默认值班：升级后自动打开一次，之后由用户或先生自己开关
-            val prefs = getSharedPreferences("sentinel_prefs", MODE_PRIVATE)
-            if (!prefs.getBoolean("master_defaulted", false)) {
-                me.rerere.rikkahub.data.heartbeat.SentinelTicker.setMaster(this, true)
-                prefs.edit().putBoolean("master_defaulted", true).apply()
-            }
-        }
-        runCatching { PresenceScheduler.reschedule(this) }
+        // ELO-002：按助手逐个恢复已经启用的心跳定时器；不再全局默认打开哨兵（会同时打开两个助手）。
+        runCatching { me.rerere.rikkahub.data.heartbeat.HeartbeatScheduler.ensureAllScheduled(this) }
+        runCatching { PresenceScheduler.rescheduleAll(this) }
         runCatching { FutureInstructionWorker.rescheduleAll(this) }
-        runCatching { FollowUpScheduler.reschedule(this) }
+        val assistantIds = runCatching {
+            org.koin.core.context.GlobalContext.get()
+                .get<me.rerere.rikkahub.data.datastore.SettingsStore>().settingsFlow.value.assistants.map { it.id }
+        }.getOrDefault(emptyList())
+        assistantIds.forEach { id ->
+            runCatching { FollowUpScheduler.reschedule(this, id) }
+            runCatching { FollowUpScheduler.ensureScheduled(this, id) }
+        }
         runCatching { me.rerere.rikkahub.data.music.ListenTogetherSession.start(this) }
-        // 梦境：定时把最近的日子整理成记忆
-        runCatching {
-            DreamWorker.ensureScheduled(this)
-            DreamWorker.runNow(this, force = false)
+        // 梦境：按助手各自定时把最近的日子整理成记忆
+        assistantIds.forEach { id ->
+            runCatching {
+                DreamWorker.ensureScheduled(this, id)
+                DreamWorker.runNow(this, id, force = false)
+            }
         }
         // 记忆库：每 12 小时把云端记忆完整同步到本地 SQLite（没配云端时 worker 自己直接成功）
         runCatching { MemorySyncWorker.ensureScheduled(this) }
@@ -183,7 +187,7 @@ class RikkaHubApp : Application() {
                 if (event == Lifecycle.Event.ON_START) {
                     runCatching {
                         me.rerere.rikkahub.data.heartbeat.HeartbeatTriggers
-                            .fire(this, me.rerere.rikkahub.data.heartbeat.HeartbeatTriggers.OPEN)
+                            .fireForAllAssistants(this, me.rerere.rikkahub.data.heartbeat.HeartbeatTriggers.OPEN)
                     }
                 }
             }

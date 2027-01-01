@@ -49,9 +49,11 @@ import me.rerere.rikkahub.data.garden.GardenComment
 import me.rerere.rikkahub.data.garden.GardenEntry
 import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
+import kotlin.uuid.Uuid
 
 @Composable
 internal fun GardenEditor(
+    assistantId: Uuid,
     entry: GardenEntry?,
     kind: GardenKind,
     onDismiss: () -> Unit,
@@ -80,6 +82,7 @@ internal fun GardenEditor(
         if (entry == null) {
             GardenStore.add(
                 context = context,
+                assistantId = assistantId,
                 kind = kind,
                 title = title,
                 body = body,
@@ -88,7 +91,8 @@ internal fun GardenEditor(
             )
         } else {
             GardenStore.update(
-                context,
+            context,
+            assistantId,
                 entry.copy(
                     title = title.trim().ifBlank { body.trim().take(20) },
                     body = body,
@@ -104,8 +108,8 @@ internal fun GardenEditor(
     fun submitComment() {
         val current = entry ?: return
         if (commentText.isBlank()) return
-        if (GardenStore.addComment(context, current.id, "她", commentText) != null) {
-            comments = GardenStore.find(context, current.id)?.comments.orEmpty()
+        if (GardenStore.addComment(context, assistantId, current.id, "她", commentText) != null) {
+            comments = GardenStore.find(context, assistantId, current.id)?.comments.orEmpty()
             commentText = ""
         }
     }
@@ -256,7 +260,7 @@ internal fun GardenEditor(
                     recallExcluded = recallExcluded,
                     onRecallExcludedChange = { checked ->
                         recallExcluded = checked
-                        GardenStore.setRecallExcluded(context, entry.id, checked)
+                        GardenStore.setRecallExcluded(context, assistantId, entry.id, checked)
                     },
                     onReorganize = { onReorganize(entry) },
                 )
@@ -349,7 +353,7 @@ internal fun GardenEditor(
             confirmButton = {
                 TextButton(onClick = {
                     // 日记走「当天可恢复」的软删；其它类型仍由 GardenStore 硬删。
-                    GardenStore.remove(context, entry.id)
+                    GardenStore.remove(context, assistantId, entry.id)
                     askDelete = false
                     onDismiss()
                 }) { Text("删掉", color = Color(0xFFC96A6A)) }

@@ -41,6 +41,7 @@ import me.rerere.rikkahub.data.homestead.CollectionStore
 import me.rerere.rikkahub.data.homestead.Garden
 import me.rerere.rikkahub.data.homestead.Species
 import kotlin.math.roundToInt
+import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
 private val Ink = Color(0xFF3B3348)
 private val Quiet = Color(0xFF9B93A8)
@@ -66,7 +67,7 @@ fun FlowerDetailPage(
     val petalDot = if (sp.petalColor.isNotBlank()) accent else null
     val context = LocalContext.current
     val stage = remember(sp.id, unlocked) {
-        CollectionStore.stageOf(context, sp.id, unlocked)
+        CollectionStore.stageOf(context, LocalAssistantScopeId.current, sp.id, unlocked)
     }
 
     Column(
