@@ -54,8 +54,8 @@ import kotlin.uuid.Uuid
 data class HeartbeatLoopBeat(
     val id: String = "",
     val at: Long = 0L,
-    /** spoke / quiet / error / skipped */
-    val outcome: String = "quiet",
+    /** spoke / silent / error */
+    val outcome: String = "silent",
     val note: String = "",
     val message: String = "",
     val nextMinutes: Int = 0,
@@ -120,15 +120,35 @@ object HeartbeatLoopStore {
 
     fun isEnabled(context: Context): Boolean = load(context).enabled
 
+    /**
+     * 留存钩子集中在这里：tick 成功/异常、手动醒、addBeat 及未来写入路径全部覆盖。
+     * 先由 updateLocked 在 Loop 锁内写盘并更新 cache，释放 Loop 锁后再合并 Timeline，
+     * 避免与 HeartbeatTimelineStore.snapshot 形成反向锁序；合并失败只记日志，不影响心跳返回。
+     */
+    fun update(context: Context, transform: (HeartbeatLoopState) -> HeartbeatLoopState): HeartbeatLoopState =
+        HeartbeatStoreCoordinator.commitLoopThenMerge(
+            commitLoop = { updateLocked(context, transform) },
+            mergeTimeline = { next ->
+                HeartbeatTimelineStore.merge(context.applicationContext, next.beats, next.beats)
+            },
+            onMergeError = { error ->
+                runCatching { Log.w(TAG, "心跳时间线留存钩子失败", error) }
+            },
+        )
+
     @Synchronized
-    fun update(context: Context, transform: (HeartbeatLoopState) -> HeartbeatLoopState): HeartbeatLoopState {
+    private fun updateLocked(
+        context: Context,
+        transform: (HeartbeatLoopState) -> HeartbeatLoopState,
+    ): HeartbeatLoopState {
         val next = transform(load(context))
         writeTextAtomic(file(context), json.encodeToString(HeartbeatLoopState.serializer(), next))
         cache = next
         return next
     }
 
-    @Synchronized
+    // 以下公开写入方法均委托 update，因此不在方法上持有 Loop 锁，
+    // 保证跨 Store 的 Timeline.merge 始终发生在 Loop 锁释放之后。
     fun setEnabled(context: Context, enabled: Boolean, now: Long = System.currentTimeMillis()): HeartbeatLoopState {
         return update(context) { current ->
             val interval = current.intervalMinutes.coerceIn(
@@ -144,7 +164,6 @@ object HeartbeatLoopStore {
         }
     }
 
-    @Synchronized
     fun setIntervalMinutes(
         context: Context,
         minutes: Int,
@@ -162,14 +181,12 @@ object HeartbeatLoopStore {
         }
     }
 
-    @Synchronized
     fun addBeat(context: Context, beat: HeartbeatLoopBeat): HeartbeatLoopState {
         return update(context) { current ->
             current.copy(beats = (listOf(beat) + current.beats).take(MAX_BEATS))
         }
     }
 
-    @Synchronized
     fun setSchedule(
         context: Context,
         intervalMinutes: Int,
@@ -194,7 +211,6 @@ object HeartbeatLoopStore {
     }
 
     /** 她主动说话了：清掉连续心跳计数；如果之前因为连续上限停住，就从现在重新排下一次。 */
-    @Synchronized
     fun onUserMessage(context: Context, now: Long = System.currentTimeMillis()): HeartbeatLoopState {
         return update(context) { current ->
             if (!current.enabled) return@update current.copy(consecutiveWakes = 0)
@@ -529,7 +545,7 @@ object HeartbeatLoopEngine : KoinComponent {
                         consecutiveWakes = nextStreak,
                         beats = (listOf(
                             HeartbeatLoopBeat(
-                                id = "loop-$now",
+                                id = HeartbeatTimeline.newBeatId(now),
                                 at = now,
                                 outcome = if (decision.speak) "spoke" else "silent",
                                 note = decision.note,
@@ -555,7 +571,7 @@ object HeartbeatLoopEngine : KoinComponent {
                         nextAt = nextAt,
                         beats = (listOf(
                             HeartbeatLoopBeat(
-                                id = "loop-$now",
+                                id = HeartbeatTimeline.newBeatId(now),
                                 at = now,
                                 outcome = "error",
                                 note = message,

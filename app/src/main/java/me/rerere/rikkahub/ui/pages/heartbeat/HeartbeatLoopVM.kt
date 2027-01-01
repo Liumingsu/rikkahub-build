@@ -23,7 +23,7 @@ import me.rerere.rikkahub.data.heartbeat.HeartbeatSelfReadStatus
 data class HeartbeatBeatItem(
     val id: String = "",
     val at: Long = 0L,
-    val outcome: String = "quiet",
+    val outcome: String = "silent",
     val note: String = "",
     val message: String = "",
     val nextMinutes: Int = 0,

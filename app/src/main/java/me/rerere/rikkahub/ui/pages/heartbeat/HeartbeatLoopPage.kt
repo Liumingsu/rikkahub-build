@@ -53,7 +53,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Pulse01
+import me.rerere.hugeicons.stroke.Time02
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.heartbeat.HeartbeatTimeline
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
@@ -302,6 +304,16 @@ fun HeartbeatLoopPage() {
             }
             item {
                 OutlinedButton(
+                    onClick = { nav.navigate(Screen.HeartbeatTimeline) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                ) {
+                    Icon(HugeIcons.Time02, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("心跳时间线")
+                }
+            }
+            item {
+                OutlinedButton(
                     onClick = { nav.navigate(Screen.HeartbeatLog) },
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 ) {
@@ -539,13 +551,7 @@ private fun RoundCard(
 
 @Composable
 private fun BeatCard(beat: HeartbeatBeatItem) {
-    val outcome = when (beat.outcome) {
-        "spoke" -> "说了一句话"
-        "silent" -> "只是安静着"
-        "error" -> "醒来时出了点差错"
-        "skipped" -> "这次先没有醒"
-        else -> "一次心跳"
-    }
+    val outcome = HeartbeatTimeline.outcomeLabel(beat.outcome)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),

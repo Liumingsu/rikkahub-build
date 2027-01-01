@@ -70,6 +70,17 @@
   `heartbeat_loop_manual`。真正是否发言、何时下一次完全由引擎每次醒来后写入。
 - 引擎用 `Mutex` 串行化，语音/手动/看门狗同时到点不会重复醒来。
 
+## 心跳时间线（ELO-001）
+
+心跳时间线是只读的合并视图，把旧心跳册与新心跳长期留存按时间排在一起，不改写任何原始文件。
+
+- 入口：聊天顶栏心形按钮仍进入「心跳」页；心跳页与旧心跳册页各有一个时间线入口，路由为 `Screen.HeartbeatTimeline`。
+- 数据：`filesDir/heartbeat/timeline_beats.json` 是独立留存文件，顶层 `{"version":1,"beats":[...]}`，复用 `HeartbeatLoopBeat` 结构；只追加不裁剪，原子替换写盘。`loop.json` 的 80 条窗口与 `records.json` 格式均保持不变。
+- 写入钩子：`HeartbeatLoopStore.update` 成功写盘并释放 Loop 锁后，由 `HeartbeatStoreCoordinator` 统一编排合并到 Timeline；成功、异常、手动醒及新增写入路径全部覆盖。留存写失败只记日志，不影响心跳状态；页面加载与下次写入会用 `loop.json` 当前 80 条自愈补并。跨 Store 保持单向锁序，不出现反向调用或锁嵌套。
+- 去重与容错：去重键为「来源 + id」，新写入 id 为抗碰撞的 `loop-<毫秒>-<短随机>`；同 id 不同内容按确定性哈希后缀保留两条，重复回放只留一条。文件损坏时保留 `.corrupt-<毫秒>` 副本，页面显示「有部分记录未能读出」并继续展示可读的旧心跳册与当前窗口。
+- 展示口径：`outcome` 规范值为 `spoke / silent / error`，历史 `quiet` 仅作读时别名映射为 `silent`，不保留 `skipped`；心跳页与时间线共用同一套中文文案。旧记录只有日期时按当地零点排序并标 `DAY` 精度与「约」，未知日期排在末尾；新记录按精确时刻显示。时间线固定白底＋月光紫，无编辑/删除/导入入口，旧分段复用原有解析器原文只读排版，新心跳剥离 `[sleep:...]` 标记后单独显示间隔胶囊。
+- 核心文件：`data/heartbeat/HeartbeatTimeline.kt`（纯逻辑）、`HeartbeatTimelineStore.kt`（读写与版本信号）、`HeartbeatStoreCoordinator.kt`（锁序编排）、`ui/pages/heartbeat/HeartbeatTimelineVM.kt`、`HeartbeatTimelinePage.kt`、`HeartbeatTimelinePresentation.kt`、`HeartbeatTimelineTokens.kt`。
+
 ## 已知边界
 
 - 看门狗 15 分钟一次，回看门狗本身不执行「到点就发」任务，所以实际醒来时刻精度约

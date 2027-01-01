@@ -69,6 +69,7 @@ import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.Moon02
 import me.rerere.hugeicons.stroke.Pulse01
 import me.rerere.hugeicons.stroke.Sparkles
+import me.rerere.hugeicons.stroke.Time02
 import me.rerere.rikkahub.data.heartbeat.HeartbeatRecord
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSection
 import me.rerere.rikkahub.data.heartbeat.heartbeatPreview
@@ -129,6 +130,9 @@ fun HeartbeatArchivePage() {
                     actions = {
                         IconButton(onClick = { nav.navigate(Screen.HeartbeatLoop) }) {
                             Icon(HugeIcons.Pulse01, contentDescription = "先生自己的心跳")
+                        }
+                        IconButton(onClick = { nav.navigate(Screen.HeartbeatTimeline) }) {
+                            Icon(HugeIcons.Time02, contentDescription = "心跳时间线")
                         }
                         IconButton(
                             onClick = openImport,
