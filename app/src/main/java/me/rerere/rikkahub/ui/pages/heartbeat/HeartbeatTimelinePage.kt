@@ -62,6 +62,7 @@ import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Moon02
+import me.rerere.hugeicons.stroke.Settings02
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.heartbeat.HeartbeatSection
@@ -132,6 +133,7 @@ fun HeartbeatTimelinePage() {
                 assistantAvatar = assistantAvatar,
                 total = vm.entries.size,
                 onBack = { nav.popBackStack() },
+                onSettings = { nav.navigate(Screen.HeartbeatLoop) },
             )
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -219,9 +221,9 @@ fun HeartbeatTimelinePage() {
     }
 }
 
-/** 时间线页面固定浅底，状态栏与导航栏图标保持深色；离开时恢复 App 原主题设置。 */
+/** 心跳浅底页面（时间线 / 心跳设置）让状态栏与导航栏图标保持深色；离开时恢复 App 原主题设置。 */
 @Composable
-private fun TimelineSystemBars() {
+internal fun TimelineSystemBars() {
     val view = LocalView.current
     val activity = view.context.getActivity()
     if (view.isInEditMode || activity == null) return
@@ -259,6 +261,7 @@ private fun TimelineHeader(
     assistantAvatar: Avatar,
     total: Int,
     onBack: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val tokens = HeartbeatTimelineTokens
     Box(
@@ -310,6 +313,22 @@ private fun TimelineHeader(
                 text = "$total 条",
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.AccentInk,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color(0x99FFFFFF))
+                .clickable(onClick = onSettings, onClickLabel = "心跳设置"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = HugeIcons.Settings02,
+                contentDescription = "心跳设置",
+                tint = tokens.HeadInk,
+                modifier = Modifier.size(22.dp),
             )
         }
     }

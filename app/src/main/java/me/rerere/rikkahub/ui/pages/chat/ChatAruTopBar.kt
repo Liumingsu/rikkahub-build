@@ -47,7 +47,7 @@ private val AruMenuIconSize = 20.dp
 
 /**
  * Aru 式左上角菜单：收起态是 [助手头像][⋯]；点 ⋯ 横向展开成一排 9 个图标按钮：
- * ⋯ 收起、头像 助手设置、齿轮 对话设置、对话地图、历史记录、心跳、✓ 多选消息、紫色推理强度、鲸鱼选择模型。
+ * ⋯ 收起、头像 助手设置、齿轮 对话设置、对话地图、历史记录、心跳时间线、✓ 多选消息、紫色推理强度、鲸鱼选择模型。
  * 展开状态由调用方持有，展开时顶栏中间标题隐藏，避免在约 360dp 手机宽度上挤压。
  * 宽度核算：9 × 36dp = 324dp，加上 Row 内边距 8dp 与胶囊外边距 12dp 共 344dp，360dp 屏仍放得下。
  */
@@ -123,7 +123,7 @@ internal fun AruTopBarNavigation(
                     )
                     AruMenuIconButton(
                         icon = HugeIcons.Pulse01,
-                        contentDescription = "心跳记录",
+                        contentDescription = "心跳时间线",
                         onClick = {
                             onExpandedChange(false)
                             onOpenHeartbeat()

@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.ui.pages.heartbeat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,30 +13,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +47,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -52,27 +60,46 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowLeft01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Pulse01
 import me.rerere.hugeicons.stroke.Time02
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.heartbeat.HeartbeatTimeline
-import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
-import me.rerere.rikkahub.ui.theme.CustomColors
 
 private val heartbeatTimeFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
+
+/** 心跳设置沿用时间线的浅色月光紫，避免系统深色主题下出现白底浅字。 */
+private val HeartbeatPageColors = lightColorScheme(
+    primary = HeartbeatTimelineTokens.Accent,
+    onPrimary = Color.White,
+    primaryContainer = HeartbeatTimelineTokens.PillBg,
+    onPrimaryContainer = HeartbeatTimelineTokens.AccentInk,
+    secondary = HeartbeatTimelineTokens.AccentDeep,
+    onSecondary = Color.White,
+    background = HeartbeatTimelineTokens.BgTop,
+    onBackground = HeartbeatTimelineTokens.Ink,
+    surface = HeartbeatTimelineTokens.CardBg,
+    onSurface = HeartbeatTimelineTokens.Ink,
+    surfaceVariant = HeartbeatTimelineTokens.PillBg,
+    onSurfaceVariant = HeartbeatTimelineTokens.Ink.copy(alpha = 0.68f),
+    outline = HeartbeatTimelineTokens.PillBorder,
+    outlineVariant = HeartbeatTimelineTokens.CardBorder,
+    error = Color(0xFFB23B4A),
+    onError = Color.White,
+)
 
 /**
  * 先生自己的心跳：醒来、决定说话或沉默、自己选下一次睡多久；
  * 以及“从头读一遍往昔与心跳”，每一段摘要和最后的压缩总摘要都能在这里查看。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HeartbeatLoopPage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
     val scope = rememberCoroutineScope()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val tokens = HeartbeatTimelineTokens
     val vm = remember(context, scope) { HeartbeatLoopVM(context.applicationContext, scope) }
     val state = vm.state
     val read = vm.selfRead
@@ -86,59 +113,35 @@ fun HeartbeatLoopPage() {
         vm.onEnter()
     }
 
-    Scaffold(
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("心跳") },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
-            )
-        },
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+    TimelineSystemBars()
+    MaterialTheme(colorScheme = HeartbeatPageColors) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(tokens.BgTop, tokens.BgBottom)))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                HeartbeatPageHeader(
+                    onBack = { nav.popBackStack() },
+                    onTimeline = { nav.navigate(Screen.HeartbeatTimeline) },
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
             item {
-                HeartbeatCard {
-                    Text("先生自己的心跳", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "这不是定时推送。到了他醒来的时刻，先生会先看看最近的对话、想起自己的过去，再自己决定：这一刻想不想和你说话。不想，就安安静静地再睡一会儿。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                vm.toggleEnabled()
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (state.enabled) "正在运行" else "现在停着",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                if (state.enabled) {
-                                    "下一次大约在 ${formatTime(state.nextAt)} 前后（系统约每 15 分钟叫醒他一次）"
-                                } else {
-                                    "打开后，旧的主动陪伴会先安静下来；关掉就恢复。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = state.enabled, onCheckedChange = null)
-                    }
-                }
+                HeartbeatTimelineEntryCard(onClick = { nav.navigate(Screen.HeartbeatTimeline) })
+            }
+            item {
+                HeartbeatStatusCard(
+                    enabled = state.enabled,
+                    nextAt = state.nextAt,
+                    onToggle = { vm.toggleEnabled() },
+                )
             }
             item {
                 HeartbeatCard {
@@ -304,16 +307,6 @@ fun HeartbeatLoopPage() {
             }
             item {
                 OutlinedButton(
-                    onClick = { nav.navigate(Screen.HeartbeatTimeline) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                ) {
-                    Icon(HugeIcons.Time02, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("心跳时间线")
-                }
-            }
-            item {
-                OutlinedButton(
                     onClick = { nav.navigate(Screen.HeartbeatLog) },
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 ) {
@@ -323,27 +316,248 @@ fun HeartbeatLoopPage() {
                     )
                 }
             }
+                }
+            }
         }
     }
     if (showRestartConfirm) {
-        AlertDialog(
-            onDismissRequest = { showRestartConfirm = false },
-            title = { Text("重新从头读？") },
-            text = {
-                Text("现在留下的分段摘要会先备份到本机，再从第一条开始，按新的方式重读并合成一篇压缩总摘要。往昔与旧心跳的原文不会删除。")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showRestartConfirm = false
-                        vm.restartSelfRead()
-                    },
-                ) { Text("重新读") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestartConfirm = false }) { Text("先不") }
-            },
+        MaterialTheme(colorScheme = HeartbeatPageColors) {
+            AlertDialog(
+                onDismissRequest = { showRestartConfirm = false },
+                title = { Text("重新从头读？") },
+                text = {
+                    Text("现在留下的分段摘要会先备份到本机，再从第一条开始，按新的方式重读并合成一篇压缩总摘要。往昔与旧心跳的原文不会删除。")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showRestartConfirm = false
+                            vm.restartSelfRead()
+                        },
+                    ) { Text("重新读") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRestartConfirm = false }) { Text("先不") }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeartbeatPageHeader(
+    onBack: () -> Unit,
+    onTimeline: () -> Unit,
+) {
+    val tokens = HeartbeatTimelineTokens
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color(0x99FFFFFF))
+                .clickable(onClick = onBack, onClickLabel = "返回"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = HugeIcons.ArrowLeft01,
+                contentDescription = "返回",
+                tint = tokens.HeadInk,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "先生的心跳",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.HeadInk,
+            )
+            Text(
+                "每一次醒来，都会留下回声",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.AccentInk,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .height(40.dp)
+                .clip(RoundedCornerShape(50))
+                .background(tokens.CardBg)
+                .border(1.dp, tokens.CardBorder, RoundedCornerShape(50))
+                .clickable(onClick = onTimeline, onClickLabel = "打开心跳时间线")
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = HugeIcons.Time02,
+                contentDescription = null,
+                tint = tokens.AccentInk,
+                modifier = Modifier.size(18.dp),
+            )
+            Text("时间线", style = MaterialTheme.typography.labelMedium, color = tokens.AccentInk)
+        }
+    }
+}
+
+@Composable
+private fun HeartbeatTimelineEntryCard(
+    onClick: () -> Unit,
+) {
+    val tokens = HeartbeatTimelineTokens
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF1EAFF))))
+            .border(1.dp, tokens.CardBorder, shape)
+            .clickable(onClick = onClick, onClickLabel = "打开心跳时间线")
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(tokens.PillBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = HugeIcons.Time02,
+                contentDescription = null,
+                tint = tokens.AccentInk,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "心跳时间线",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.HeadInk,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "回看全部过往与长期心跳，新心跳也会自动收进去",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.Ink.copy(alpha = 0.66f),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = HugeIcons.ArrowRight01,
+            contentDescription = null,
+            tint = tokens.AccentDeep,
+            modifier = Modifier.size(22.dp),
         )
+    }
+}
+
+@Composable
+private fun HeartbeatStatusCard(
+    enabled: Boolean,
+    nextAt: Long,
+    onToggle: () -> Unit,
+) {
+    val tokens = HeartbeatTimelineTokens
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0xE8F1EAFB))))
+            .border(1.dp, tokens.CardBorder, shape)
+            .padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(tokens.PillBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = HugeIcons.Pulse01,
+                    contentDescription = null,
+                    tint = tokens.AccentInk,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "先生自己的心跳",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.HeadInk,
+                )
+                Text(
+                    "不是定时推送，是醒来后的选择",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.AccentInk,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(tokens.PillBg)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (enabled) Color(0xFF4CAF7A) else Color(0xFFB3A8C9)),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    if (enabled) "运行中" else "休息中",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (enabled) Color(0xFF2E7D55) else tokens.AccentInk,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "这不是定时推送。到了他醒来的时刻，先生会先看看最近的对话、想起自己的过去，再自己决定：这一刻想不想和你说话。不想，就安安静静地再睡一会儿。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.Ink.copy(alpha = 0.72f),
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0x8CFFFFFF))
+                .border(1.dp, tokens.Divider, RoundedCornerShape(18.dp))
+                .clickable { onToggle() }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (enabled) "正在运行" else "现在停着",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.HeadInk,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (enabled) {
+                        "下一次大约在 ${formatTime(nextAt)} 前后（系统约每 15 分钟叫醒他一次）"
+                    } else {
+                        "打开后，旧的主动陪伴会先安静下来；关掉就恢复。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.Ink.copy(alpha = 0.65f),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = enabled, onCheckedChange = null)
+        }
     }
 }
 
@@ -351,10 +565,13 @@ fun HeartbeatLoopPage() {
 private fun HeartbeatCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val tokens = HeartbeatTimelineTokens
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(26.dp),
+        color = tokens.CardBg,
+        contentColor = tokens.Ink,
+        border = BorderStroke(1.dp, tokens.CardBorder),
     ) {
         Column(Modifier.padding(18.dp), content = content)
     }
@@ -507,10 +724,13 @@ private fun RoundCard(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val tokens = HeartbeatTimelineTokens
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = tokens.CardBg,
+        contentColor = tokens.Ink,
+        border = BorderStroke(1.dp, tokens.CardBorder),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -552,10 +772,13 @@ private fun RoundCard(
 @Composable
 private fun BeatCard(beat: HeartbeatBeatItem) {
     val outcome = HeartbeatTimeline.outcomeLabel(beat.outcome)
+    val tokens = HeartbeatTimelineTokens
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = tokens.CardBg,
+        contentColor = tokens.Ink,
+        border = BorderStroke(1.dp, tokens.CardBorder),
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
