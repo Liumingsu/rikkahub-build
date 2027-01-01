@@ -31,7 +31,7 @@ import kotlin.coroutines.resumeWithException
 
 /*
  * 云端记忆服务客户端（Elowen 小手机记忆库）。
- * 接口来自小手机 server.py `/api/memories` 转发目标：https://sc-mem.liumingsu.com/rest/ 下的各接口
+ * 接口为小手机记忆服务的 /rest/ 下各接口；地址由构建时注入，线上可直连记忆服务器以避开不稳定的公网隧道。
  *   GET /rest/search?q=&k=&offset=&layer=   Authorization: Bearer <token>
  *   GET /rest/stats                         Authorization: Bearer <token>
  *   GET /rest/continuity                    Authorization: Bearer <token>
