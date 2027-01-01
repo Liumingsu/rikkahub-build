@@ -38,7 +38,7 @@ private fun sentinelPatrolStatusTool(context: Context, assistantId: Uuid?): Tool
     execute = {
         val now = System.currentTimeMillis()
         val status = assistantId?.let { SentinelPatrol.runtimeStatus(context, it) }
-            ?: return@Tool listOf(UIMessagePart.Text("{"success":false,"error":"没有绑定助手，不能读取查岗状态"}"))
+            ?: return@Tool listOf(UIMessagePart.Text("{\"success\":false,\"error\":\"没有绑定助手，不能读取查岗状态\"}"))
         val state = status.state
         fun ago(atMs: Long): String = if (atMs > 0L) SentinelEngine.durationText(now - atMs) else "从未"
         val payload = buildJsonObject {
@@ -129,7 +129,7 @@ private fun sentinelPatrolConfigTool(context: Context, assistantId: Uuid?): Tool
             }
         }
         fun int(name: String): Int? = args[name]?.jsonPrimitive?.contentOrNull?.trim()?.toIntOrNull()
-        val assistant = assistantId ?: return@Tool listOf(UIMessagePart.Text("{"success":false,"error":"没有绑定助手，不能修改查岗配置"}"))
+        val assistant = assistantId ?: return@Tool listOf(UIMessagePart.Text("{\"success\":false,\"error\":\"没有绑定助手，不能修改查岗配置\"}"))
         val updated = SentinelPatrol.updateConfig(context, assistant) { c ->
             c.copy(
                 enabled = bool("enabled") ?: c.enabled,
