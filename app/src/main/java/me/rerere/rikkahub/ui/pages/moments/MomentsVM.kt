@@ -26,6 +26,8 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.getAssistantById
+import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.moments.MomentComment
 import me.rerere.rikkahub.data.moments.MomentOutcome
 import me.rerere.rikkahub.data.moments.MomentPost
@@ -77,9 +79,7 @@ class MomentsVM(
     private val usageRecorder: UsageRecorder,
 ) : ViewModel() {
 
-    private val _ui = MutableStateFlow(
-        MomentsUiState(posts = MomentsStore.load(context, assistantId).posts)
-    )
+    private val _ui = MutableStateFlow(MomentsUiState())
     val ui: StateFlow<MomentsUiState> = _ui.asStateFlow()
 
     /** ELO-002：页面显式选择的助手 UUID；切换后整页按新助手重载。 */
@@ -90,7 +90,7 @@ class MomentsVM(
         if (assistantId == id) return
         assistantId = id
         _ui.value = MomentsUiState()
-        reloadPosts()
+        viewModelScope.launch { reloadPosts() }
     }
 
     private val _events = Channel<MomentsEvent>(Channel.UNLIMITED)
@@ -123,6 +123,7 @@ class MomentsVM(
         viewModelScope.launch {
             try {
                 val text = generateHimMomentText(
+                    assistantId = assistantId,
                     settings = settings,
                     providerManager = providerManager,
                     usageRecorder = usageRecorder,
@@ -511,6 +512,7 @@ private fun buildHimMomentPrompt(posts: List<MomentPost>): String = buildString 
 }
 
 private suspend fun generateHimMomentText(
+    assistantId: Uuid,
     settings: Settings,
     providerManager: ProviderManager,
     usageRecorder: UsageRecorder,

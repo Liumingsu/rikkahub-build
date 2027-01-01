@@ -83,8 +83,8 @@ fun ArchivedAssistantPage(id: String) {
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = padding + PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -186,7 +186,7 @@ private fun ArchivedConversationCard(conversation: Conversation, onClick: () -> 
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${conversation.updateAt.toArchivedDate()} · 只读查看",
+                text = "${conversation.updateAt.toEpochMilliseconds().toArchivedDate()} · 只读查看",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -230,8 +230,8 @@ fun ArchivedConversationPage(id: String) {
             return@Scaffold
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = padding + PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {

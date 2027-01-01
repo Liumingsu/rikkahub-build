@@ -254,6 +254,7 @@ object GardenStore {
         if (target.kind == GardenKind.DIARY) {
             write(
                 context,
+                assistantId,
                 entries.map { if (it.id == id) it.copy(deletedAt = now) else it },
                 now,
             )

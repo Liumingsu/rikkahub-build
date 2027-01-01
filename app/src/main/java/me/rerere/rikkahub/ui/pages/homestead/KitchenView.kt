@@ -140,6 +140,7 @@ fun KitchenView(assistantId: Uuid, onClose: () -> Unit) {
             )
 
             else -> KitchenHome(
+                assistantId = assistantId,
                 book = book,
                 pantry = pantry,
                 onPantryChange = { pantry = it },
@@ -153,6 +154,7 @@ fun KitchenView(assistantId: Uuid, onClose: () -> Unit) {
 
 @Composable
 private fun KitchenHome(
+    assistantId: Uuid,
     book: KitchenBook,
     pantry: List<String>,
     onPantryChange: (List<String>) -> Unit,

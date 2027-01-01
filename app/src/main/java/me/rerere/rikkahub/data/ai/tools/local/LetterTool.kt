@@ -18,10 +18,10 @@ import kotlin.uuid.Uuid
  * 只读写本地 filesDir/letters/state.json，没有网络；未到解锁时间她打不开。
  */
 internal fun buildLetterTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    letterTool(context),
+    letterTool(context, assistantId),
 )
 
-private fun letterTool(context: Context): Tool = Tool(
+private fun letterTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "letter",
     description = """
         写一封「时间锁信件」，锁定到未来某个时间才能拆开；她会收到一封还没到日子的信，页面里能看到倒计时，但看不到正文。

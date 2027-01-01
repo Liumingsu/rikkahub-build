@@ -15,12 +15,12 @@ import kotlin.uuid.Uuid
 
 /** 待办：她能加，它也能加。 */
 internal fun buildTodoTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    todoAddTool(context),
-    todoListTool(context),
-    todoDoneTool(context),
+    todoAddTool(context, assistantId),
+    todoListTool(context, assistantId),
+    todoDoneTool(context, assistantId),
 )
 
-private fun todoAddTool(context: Context): Tool = Tool(
+private fun todoAddTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "todo_add",
     description = """
         往她的待办列表里加一条。她让你记着什么事、或者你想提醒她某件事的时候用。
@@ -66,7 +66,7 @@ private fun todoAddTool(context: Context): Tool = Tool(
     },
 )
 
-private fun todoListTool(context: Context): Tool = Tool(
+private fun todoListTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "todo_list",
     description = "看她现在的待办和提醒。加东西之前先看一眼，别重复加。",
     parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
@@ -84,7 +84,7 @@ private fun todoListTool(context: Context): Tool = Tool(
     },
 )
 
-private fun todoDoneTool(context: Context): Tool = Tool(
+private fun todoDoneTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "todo_done",
     description = "把某条待办标成做完。id 用 todo_list 里方括号里的六位。",
     parameters = {

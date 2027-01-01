@@ -34,12 +34,12 @@ import me.rerere.rikkahub.data.archive.ArchiveStore
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import kotlin.uuid.Uuid
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import kotlin.uuid.Uuid
 
 /**
  * 先生从头读自己的往昔与心跳时，每一轮留下的自述。
@@ -583,6 +583,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                 if (batch.isEmpty()) break
                 val (model, providerSetting) = resolveModel(assistantId)
                 val raw = generateWithRetry(
+                    assistantId = assistantId,
                     model = model,
                     providerSetting = providerSetting,
                     systemPrompt = HeartbeatSelfReadPlanner.batchSystemPrompt(),
@@ -618,6 +619,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                 )
                 val (model, providerSetting) = resolveModel(assistantId)
                 val finalSummary = summarizeAll(
+                    assistantId = assistantId,
                     model = model,
                     providerSetting = providerSetting,
                     rounds = afterBatches.rounds,
@@ -684,6 +686,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
     }
 
     private suspend fun generateWithRetry(
+        assistantId: Uuid,
         model: Model,
         providerSetting: ProviderSetting,
         systemPrompt: String,
@@ -738,6 +741,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
      * 分段摘要通常一次能全部放下；实在太多时按篇幅分组，先把组内并短，再继续往上合并。
      */
     private suspend fun summarizeAll(
+        assistantId: Uuid,
         model: Model,
         providerSetting: ProviderSetting,
         rounds: List<HeartbeatSelfReadRound>,
@@ -761,6 +765,7 @@ object HeartbeatSelfReadOrganizer : KoinComponent {
                     }
                 }
                 val raw = generateWithRetry(
+                    assistantId = assistantId,
                     model = model,
                     providerSetting = providerSetting,
                     systemPrompt = HeartbeatSelfReadPlanner.digestSystemPrompt(finalPass),

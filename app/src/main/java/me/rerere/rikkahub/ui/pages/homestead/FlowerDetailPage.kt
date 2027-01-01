@@ -66,8 +66,9 @@ fun FlowerDetailPage(
     // 花谱没给颜色时不画圆点：灰点旁边写「说不清」会像出了故障
     val petalDot = if (sp.petalColor.isNotBlank()) accent else null
     val context = LocalContext.current
+    val scopeId = LocalAssistantScopeId.current
     val stage = remember(sp.id, unlocked) {
-        CollectionStore.stageOf(context, LocalAssistantScopeId.current, sp.id, unlocked)
+        CollectionStore.stageOf(context, scopeId, sp.id, unlocked)
     }
 
     Column(

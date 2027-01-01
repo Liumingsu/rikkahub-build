@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.data.heartbeat
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -11,6 +13,7 @@ import me.rerere.rikkahub.data.active.ActiveRuleGate
 import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.isAssistantArchived
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.wake.WakeTrace
 import me.rerere.rikkahub.data.wake.WakeTraceGate
 import me.rerere.rikkahub.data.wake.WakeTraceMode

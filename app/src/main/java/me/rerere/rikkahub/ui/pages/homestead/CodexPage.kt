@@ -64,12 +64,13 @@ fun CodexPage(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scopeId = LocalAssistantScopeId.current
     val flowers = remember { Garden.all(context) }
     val unlocked = state.unlocked.toSet()
     val got = flowers.count { it.id in unlocked }
     // 五态：家园解锁的当作「初见」基线，再与藏品存档取较高的一阶
     val stages = remember(state.unlocked, flowers) {
-        CollectionStore.effectiveStages(context, LocalAssistantScopeId.current, state.unlocked)
+        CollectionStore.effectiveStages(context, scopeId, state.unlocked)
     }
 
     Column(

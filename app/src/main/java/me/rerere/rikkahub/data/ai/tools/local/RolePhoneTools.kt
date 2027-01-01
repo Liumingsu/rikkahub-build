@@ -34,7 +34,7 @@ import kotlin.uuid.Uuid
  * 写入 filesDir/rolephone/state.json，页面通过 RolePhoneStore.contentFlow 实时看到。
  */
 internal fun buildRolePhoneTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    rolePhoneTool(context),
+    rolePhoneTool(context, assistantId),
 )
 
 private val rolePhoneTimeFormatter: DateTimeFormatter =
@@ -43,7 +43,7 @@ private val rolePhoneTimeFormatter: DateTimeFormatter =
 private val rolePhoneDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
 
-private fun rolePhoneTool(context: Context): Tool = Tool(
+private fun rolePhoneTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "role_phone",
     description = """
         Update 先生's role phone (角色手机) — the phone view the user opens from the home page.

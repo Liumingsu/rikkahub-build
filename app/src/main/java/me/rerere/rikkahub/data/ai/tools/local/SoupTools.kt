@@ -23,12 +23,12 @@ import kotlin.uuid.Uuid
  * 它拿到汤面也拿到汤底，规则是只回答"是 / 否 / 是也不是 / 无关"，不许漏底。
  */
 internal fun buildSoupTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    soupStartTool(context),
-    soupHintTool(context),
-    soupFinishTool(context),
+    soupStartTool(context, assistantId),
+    soupHintTool(context, assistantId),
+    soupFinishTool(context, assistantId),
 )
 
-private fun soupStartTool(context: Context): Tool = Tool(
+private fun soupStartTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "soup_start",
     description = """
         Start a 海龟汤 (lateral-thinking riddle) where YOU are the host.
@@ -92,7 +92,7 @@ private fun soupStartTool(context: Context): Tool = Tool(
     },
 )
 
-private fun soupHintTool(context: Context): Tool = Tool(
+private fun soupHintTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "soup_hint",
     description = """
         Give the next hint for the current 海龟汤. Call it only when she asks for one or is clearly stuck.
@@ -131,7 +131,7 @@ private fun soupHintTool(context: Context): Tool = Tool(
     },
 )
 
-private fun soupFinishTool(context: Context): Tool = Tool(
+private fun soupFinishTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "soup_finish",
     description = """
         Close the current 海龟汤 round: record whether she solved it, then reveal the full solution

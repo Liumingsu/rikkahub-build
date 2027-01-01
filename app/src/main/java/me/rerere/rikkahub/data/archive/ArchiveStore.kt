@@ -115,7 +115,6 @@ object ArchiveStore {
         encodeDefaults = true
     }
 
-    @Volatile
     private val cache = ConcurrentHashMap<Uuid, ArchiveState>()
 
     private fun file(context: Context, assistantId: Uuid): File =
@@ -432,6 +431,7 @@ object ArchiveStore {
         }
         save(
             context,
+            assistantId,
             state.copy(
                 sessions = sessions,
                 entries = allEntries,

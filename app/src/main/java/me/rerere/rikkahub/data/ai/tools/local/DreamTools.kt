@@ -20,13 +20,13 @@ import kotlin.uuid.Uuid
  * 三个工具都只读写本地 state.json，没有网络、没有模型调用。
  */
 internal fun buildDreamTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    dreamNoteTool(context),
-    dreamWriteTool(context),
-    dreamReadTool(context),
-    dreamNowTool(context),
+    dreamNoteTool(context, assistantId),
+    dreamWriteTool(context, assistantId),
+    dreamReadTool(context, assistantId),
+    dreamNowTool(context, assistantId),
 )
 
-private fun dreamNowTool(context: Context): Tool = Tool(
+private fun dreamNowTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "dream_now",
     description = """
         现在做一场梦：把最近没整理过的一段对话回味一遍，把值得留下的写成记忆。
@@ -74,7 +74,7 @@ private fun dreamNowTool(context: Context): Tool = Tool(
     },
 )
 
-private fun dreamNoteTool(context: Context): Tool = Tool(
+private fun dreamNoteTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "dream_note",
     description = """
         在「念头池」里记下一条念头，作者标成你。
@@ -106,7 +106,7 @@ private fun dreamNoteTool(context: Context): Tool = Tool(
     },
 )
 
-private fun dreamWriteTool(context: Context): Tool = Tool(
+private fun dreamWriteTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "dream_write",
     description = """
         在「梦境」里写下一个梦，作者标成你。
@@ -138,7 +138,7 @@ private fun dreamWriteTool(context: Context): Tool = Tool(
     },
 )
 
-private fun dreamReadTool(context: Context): Tool = Tool(
+private fun dreamReadTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "dream_read",
     description = """
         查看念头池和梦境：返回最近的念头（thoughts）和梦（dreams），新的在前。

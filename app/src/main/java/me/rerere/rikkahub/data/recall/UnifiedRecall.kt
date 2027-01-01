@@ -362,7 +362,7 @@ object UnifiedRecall {
 
         // ② 往昔对话原文：复用往昔自己的 BM25 + 落盘 bge-small 向量，只在非私密、未归档的条目里找。
         var archiveSemanticUsed = false
-        val archiveEntries = assistantId?.let { runCatching { ArchiveStore.load(context, it) }.getOrNull()?.entries }.orEmpty()
+        val archiveEntries = targetAssistantId?.let { runCatching { ArchiveStore.load(context, it) }.getOrNull()?.entries }.orEmpty()
             .filter {
                 !it.archived && it.text.isNotBlank() &&
                     (privacy == null || !PrivacyStore.isPrivateChat(privacy, it.sessionId))

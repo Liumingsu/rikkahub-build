@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 
 /**
  * 提醒类型。存成字符串而不是枚举：以后加类型时，旧存档里不会出现解不出来的值。
@@ -102,14 +104,14 @@ object PresenceStore {
     }
     private val clockRegex = Regex("^(\\d{1,2}):(\\d{2})$")
 
-    private fun file(context: Context): File =
-        File(context.applicationContext.filesDir, "$DIR_NAME/$FILE_NAME").apply {
+    private fun file(context: Context, assistantId: Uuid): File =
+        LegacyOwnerStore.scopedFile(context, assistantId, "$DIR_NAME/$FILE_NAME").apply {
             parentFile?.mkdirs()
         }
 
     @Synchronized
-    fun load(context: Context): PresenceSettings {
-        val f = file(context)
+    fun load(context: Context, assistantId: Uuid): PresenceSettings {
+        val f = file(context, assistantId)
         if (!f.exists()) return PresenceSettings()
         return runCatching {
             json.decodeFromString<PresenceSettings>(f.readText())
@@ -127,9 +129,9 @@ object PresenceStore {
     }
 
     @Synchronized
-    fun save(context: Context, settings: PresenceSettings) {
+    fun save(context: Context, assistantId: Uuid, settings: PresenceSettings) {
         runCatching {
-            val target = file(context)
+            val target = file(context, assistantId)
             val tmp = File(target.parentFile, "$FILE_NAME.tmp")
             tmp.writeText(json.encodeToString(settings))
             if (!tmp.renameTo(target)) {
@@ -141,9 +143,9 @@ object PresenceStore {
 
     /** 读 → 改 → 写 一步做完，避免页面上拿到旧快照把别的字段写丢。 */
     @Synchronized
-    fun update(context: Context, transform: (PresenceSettings) -> PresenceSettings): PresenceSettings {
-        val next = transform(load(context))
-        save(context, next)
+    fun update(context: Context, assistantId: Uuid, transform: (PresenceSettings) -> PresenceSettings): PresenceSettings {
+        val next = transform(load(context, assistantId))
+        save(context, assistantId, next)
         return next
     }
 

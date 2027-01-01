@@ -58,7 +58,7 @@ object PresenceScheduler {
         context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
     /** 每助手独立 requestCode / 通知 id，避免取消或重排 A 影响 B。 */
-    private fun slot(assistantId: Uuid): Int = kotlin.math.abs(assistantId.hashCode() % 10_000) * 10
+    internal fun slot(assistantId: Uuid): Int = kotlin.math.abs(assistantId.hashCode() % 10_000) * 10
 
     private fun alarmPendingIntent(context: Context, assistantId: Uuid, kind: String, atMs: Long): PendingIntent {
         val intent = Intent(context, PresenceAlarmReceiver::class.java).apply {
@@ -338,7 +338,7 @@ internal object PresenceNotifier {
             .build()
         return runCatching {
             manager.notify(
-                (if (event.isMeeting) NOTIFY_MEETING else NOTIFY_PRESENCE) + slot(assistantId),
+                (if (event.isMeeting) NOTIFY_MEETING else NOTIFY_PRESENCE) + PresenceScheduler.slot(assistantId),
                 notification,
             )
             true
@@ -354,7 +354,7 @@ internal object PresenceNotifier {
             }
         }.getOrNull()
         val intent = if (ownId != null) {
-            conversationIntent(context, ownId).apply {
+            conversationIntent(context, ownId.toString()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         } else {
@@ -365,7 +365,7 @@ internal object PresenceNotifier {
         }
         return PendingIntent.getActivity(
             context,
-            REQUEST_CHAT + slot(assistantId),
+            REQUEST_CHAT + PresenceScheduler.slot(assistantId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -384,7 +384,7 @@ internal object PresenceNotifier {
         }
         return PendingIntent.getActivity(
             context,
-            REQUEST_MEETING + slot(assistantId),
+            REQUEST_MEETING + PresenceScheduler.slot(assistantId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

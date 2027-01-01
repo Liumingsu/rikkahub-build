@@ -24,10 +24,10 @@ import kotlin.uuid.Uuid
  * 这一轮仍然能写清单。
  */
 internal fun buildFollowUpTools(context: Context, conversationId: String, assistantId: Uuid): List<Tool> = listOf(
-    followUpAddTool(context, conversationId),
-    followUpListTool(context),
-    followUpDoneTool(context),
-    followUpCancelTool(context),
+    followUpAddTool(context, conversationId, assistantId),
+    followUpListTool(context, assistantId),
+    followUpDoneTool(context, assistantId),
+    followUpCancelTool(context, assistantId),
 )
 
 private fun JsonObject.str(key: String): String? =
@@ -68,7 +68,7 @@ private fun itemJson(item: FollowUpItem): JsonObject = buildJsonObject {
     put("lastError", item.lastError)
 }
 
-private fun followUpAddTool(context: Context, conversationId: String): Tool = Tool(
+private fun followUpAddTool(context: Context, conversationId: String, assistantId: Uuid): Tool = Tool(
     name = "follow_up_add",
     description = """
         往「待续清单」里记一件以后要回来问的事。
@@ -148,7 +148,7 @@ private fun followUpAddTool(context: Context, conversationId: String): Tool = To
     },
 )
 
-private fun followUpListTool(context: Context): Tool = Tool(
+private fun followUpListTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "follow_up_list",
     description = """
         查看「待续清单」。默认只看还没结束的待续（pending）；也可以看全部，或已经完成/取消的。
@@ -196,7 +196,7 @@ private fun followUpListTool(context: Context): Tool = Tool(
     },
 )
 
-private fun followUpDoneTool(context: Context): Tool = Tool(
+private fun followUpDoneTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "follow_up_done",
     description = """
         把待续清单里的一件事标成已经完成：她后来说结果出来了、事情解决了，或她自己说已经处理好了。
@@ -238,7 +238,7 @@ private fun followUpDoneTool(context: Context): Tool = Tool(
     },
 )
 
-private fun followUpCancelTool(context: Context): Tool = Tool(
+private fun followUpCancelTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "follow_up_cancel",
     description = """
         取消待续清单里的一件事：她明确说「别再提了」「不用问了」，或者这件事本来就不该再续。

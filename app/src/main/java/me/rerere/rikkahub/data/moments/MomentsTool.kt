@@ -31,8 +31,8 @@ internal fun buildMomentsTools(
     assistantId: Uuid,
     actor: String = MomentsStore.AUTHOR_HIM,
 ): List<Tool> = listOf(
-    momentTool(context, actor),
-    momentPostTool(context, actor),
+    momentTool(context, assistantId, actor),
+    momentPostTool(context, assistantId, actor),
 )
 
 private val MOMENT_ACTIONS = listOf("list", "read", "publish", "like", "comment", "delete")
@@ -167,7 +167,7 @@ private fun postDetailJson(post: MomentPost, actor: String): JsonObject = buildJ
     )
 }
 
-private fun handleList(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun handleList(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val offset = if (args.containsKey("offset")) {
         args.requireInt("offset") ?: return failure("offset 需要是不小于 0 的整数")
     } else {
@@ -190,7 +190,7 @@ private fun handleList(context: Context, actor: String, args: JsonObject): JsonO
     }
 }
 
-private fun handleRead(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun handleRead(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要查看的动态 id")
     val post = MomentsStore.load(context, assistantId).posts.firstOrNull { it.id == id }
         ?: return failure("这条朋友圈已经找不到了", "not_found")
@@ -204,7 +204,7 @@ private fun handleRead(context: Context, actor: String, args: JsonObject): JsonO
     }
 }
 
-private fun handlePublish(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun handlePublish(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val text = args.requireString("text") ?: ""
     if (text.isEmpty()) return failure("朋友圈正文不能为空")
     val post = MomentsStore.addPost(context, assistantId, author = actor, text = text)
@@ -219,7 +219,7 @@ private fun handlePublish(context: Context, actor: String, args: JsonObject): Js
     }
 }
 
-private fun handleLike(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun handleLike(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要点赞的动态 id")
     val liked = args.requireBoolean("liked") ?: return failure("liked 需要是 true 或 false")
     return when (val result = MomentsStore.setLike(context, assistantId, id, actor, liked)) {
@@ -238,7 +238,7 @@ private fun handleLike(context: Context, actor: String, args: JsonObject): JsonO
     }
 }
 
-private fun handleComment(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun handleComment(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要评论的动态 id")
     val text = args.requireString("text") ?: ""
     val replyTo = args.requireString("reply_to")
@@ -261,7 +261,7 @@ private fun handleComment(context: Context, actor: String, args: JsonObject): Js
     }
 }
 
-private fun handleDelete(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun handleDelete(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val id = args.requireString("id") ?: return failure("缺少要删除的动态 id")
     return when (val result = MomentsStore.deletePost(context, assistantId, id, actor)) {
         is MomentOutcome.Failure -> {
@@ -281,7 +281,7 @@ private fun handleDelete(context: Context, actor: String, args: JsonObject): Jso
 }
 
 /** `moment` 工具的调度核心：校验 action/参数白名单/类型，再按宿主注入的 actor 调 MomentsStore。 */
-private fun runMomentAction(context: Context, actor: String, args: JsonObject): JsonObject {
+private fun runMomentAction(context: Context, assistantId: Uuid, actor: String, args: JsonObject): JsonObject {
     val action = args.stringArg("action")?.trim()
         ?: return failure("缺少 action（可选：${MOMENT_ACTIONS.joinToString("、")}）")
     val allowed = allowedArgs(action)
@@ -290,12 +290,12 @@ private fun runMomentAction(context: Context, actor: String, args: JsonObject): 
     if (extra.isNotEmpty()) return failure("不认识的参数：${extra.joinToString("、")}")
     return try {
         when (action) {
-            "list" -> handleList(context, actor, args)
-            "read" -> handleRead(context, actor, args)
-            "publish" -> handlePublish(context, actor, args)
-            "like" -> handleLike(context, actor, args)
-            "comment" -> handleComment(context, actor, args)
-            "delete" -> handleDelete(context, actor, args)
+            "list" -> handleList(context, assistantId, actor, args)
+            "read" -> handleRead(context, assistantId, actor, args)
+            "publish" -> handlePublish(context, assistantId, actor, args)
+            "like" -> handleLike(context, assistantId, actor, args)
+            "comment" -> handleComment(context, assistantId, actor, args)
+            "delete" -> handleDelete(context, assistantId, actor, args)
             else -> failure("不支持的 action：$action（可选：${MOMENT_ACTIONS.joinToString("、")}）")
         }
     } catch (e: ArgError) {
@@ -303,7 +303,7 @@ private fun runMomentAction(context: Context, actor: String, args: JsonObject): 
     }
 }
 
-private fun momentTool(context: Context, actor: String): Tool = Tool(
+private fun momentTool(context: Context, assistantId: Uuid, actor: String): Tool = Tool(
     name = "moment",
     description = """
         朋友圈（只有她和先生可见，存在这台手机上）。可以看、读全文和评论、发动态、点赞/取消赞、评论/回复、删除自己发的动态。
@@ -362,7 +362,7 @@ private fun momentTool(context: Context, actor: String): Tool = Tool(
     },
     execute = { raw ->
         val payload = when (raw) {
-            is JsonObject -> runMomentAction(context, actor, raw)
+            is JsonObject -> runMomentAction(context, assistantId, actor, raw)
             else -> failure("参数需要是 JSON 对象")
         }
         listOf(UIMessagePart.Text(payload.toString()))
@@ -370,7 +370,7 @@ private fun momentTool(context: Context, actor: String): Tool = Tool(
 )
 
 /** 旧版 moment_post：保留工具名与 text 参数，内部复用 publish 逻辑；现在也走审批。 */
-private fun momentPostTool(context: Context, actor: String): Tool = Tool(
+private fun momentPostTool(context: Context, assistantId: Uuid, actor: String): Tool = Tool(
     name = "moment_post",
     description = """
         发一条朋友圈动态（只有她和先生可见，显示在 App 的「朋友圈」时间线里）。

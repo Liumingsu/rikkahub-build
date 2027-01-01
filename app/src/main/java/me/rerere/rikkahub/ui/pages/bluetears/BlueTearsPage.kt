@@ -127,12 +127,13 @@ fun BlueTearsPage() {
 
     // 本机心潮：页面加载后包一层 window.heartTide，把本地推演的 16 条测线喂给页面；
     // 页面自己的 demo 数据被忽略，ON/OFF 写回本地归档（不联网、不调用模型）。
-    LaunchedEffect(webView, pageLoaded, appContext, tideRefresh) {
+    val scopeId = LocalAssistantScopeId.current
+    LaunchedEffect(webView, pageLoaded, appContext, tideRefresh, scopeId) {
         if (!pageLoaded) return@LaunchedEffect
         while (true) {
             val payload = runCatching {
                 withContext(Dispatchers.IO) {
-                    HeartTideRuntime.settle(appContext, LocalAssistantScopeId.current)
+                    HeartTideRuntime.settle(appContext, scopeId)
                     HeartTideRuntime.snapshot(appContext)
                 }
             }.getOrNull()

@@ -297,6 +297,12 @@ class BookSkillVM(
         }
         val title = "读书技能卡 · " + current.chapterTitle.ifBlank { current.bookTitle }
         val content = BookSkillMarkdown.content(current)
+        val settings = settingsStore?.settingsFlow?.value
+        val assistant = settings?.assistants?.firstOrNull { it.id == settings.assistantId }
+        if (assistant == null) {
+            message = "未选择助手，不能写入归属不明的记忆。"
+            return
+        }
         busy = true
         message = ""
         scope.launch {
@@ -308,10 +314,7 @@ class BookSkillVM(
                     tags = listOf("读书", "技能卡", current.bookTitle),
                     importance = 3,
                     source = "reader",
-                    character = CloudMemoryIdentity.memoryCharacterFor(
-                        currentSettings.assistants.firstOrNull { it.id == currentSettings.assistantId }
-                            ?: error("未选择助手，不能写入归属不明的记忆"),
-                    ),
+                    character = CloudMemoryIdentity.memoryCharacterFor(assistant),
                 )
                 message = "已收入云端记忆：$title。之后的聊天会按需检索到它。"
             } catch (e: CancellationException) {

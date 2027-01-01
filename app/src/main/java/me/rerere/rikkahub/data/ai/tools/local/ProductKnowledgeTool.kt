@@ -22,7 +22,7 @@ import me.rerere.rikkahub.data.identity.LegacyOwnerStore
  * 使用说明挂在 product_knowledge 的 systemPrompt 上，随工具一起进系统提示词。
  */
 internal fun buildProductKnowledgeTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    productKnowledgeSearchTool(context),
+    productKnowledgeSearchTool(context, assistantId),
     productKnowledgeReadTool(context),
 )
 
@@ -37,7 +37,7 @@ private val PRODUCT_KNOWLEDGE_PROMPT = """
     【Elowen 产品知识】遇到不确定的功能、页面入口、某个工具怎么用、或者不知道该用哪个工具时，先调用 product_knowledge 搜索《Elowen 产品知识》，再用 product_knowledge_read 读命中的章节。查到就照手册做；手册里没写就如实说没写，不要编造入口或功能。只在拿不准时查，不要每次对话都查，也不要每次把整本手册读一遍。
 """.trimIndent().replace("\n", " ")
 
-private fun productKnowledgeSearchTool(context: Context): Tool = Tool(
+private fun productKnowledgeSearchTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "product_knowledge",
     description = """
         搜索《Elowen 产品知识》——写给先生看的 App 使用手册。

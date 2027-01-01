@@ -64,7 +64,6 @@ object ArchiveSummaryStore {
         encodeDefaults = true
     }
 
-    @Volatile
     private val cache = ConcurrentHashMap<Uuid, ArchiveSummaryState>()
 
     private fun file(context: Context, assistantId: Uuid): File =

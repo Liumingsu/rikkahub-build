@@ -2,7 +2,6 @@ package me.rerere.rikkahub.data.active
 
 import android.content.Context
 import kotlin.uuid.Uuid
-import kotlin.uuid.Uuid
 import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import java.io.File
 import java.util.Calendar
@@ -49,7 +48,7 @@ object PresenceStore {
     }
 
     @Synchronized
-    fun save(context: Context, state: PresenceState) {
+    fun save(context: Context, assistantId: Uuid, state: PresenceState) {
         val f = file(context, assistantId)
         runCatching {
             f.parentFile?.mkdirs()

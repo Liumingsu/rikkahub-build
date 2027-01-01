@@ -8,7 +8,6 @@ import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
-import kotlin.uuid.Uuid
 
 /** 一条往昔的旧版本：改之前先留一份，随时能回到这一版。 */
 @Serializable
@@ -52,7 +51,6 @@ object ArchiveVersionStore {
         encodeDefaults = true
     }
 
-    @Volatile
     private val cache = ConcurrentHashMap<Uuid, ArchiveVersionState>()
 
     private fun file(context: Context, assistantId: Uuid): File =

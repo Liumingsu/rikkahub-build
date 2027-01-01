@@ -18,11 +18,11 @@ import kotlin.uuid.Uuid
  * 宠物：它能看状态、能照顾。
  */
 internal fun buildPetTools(context: Context, assistantId: Uuid): List<Tool> = listOf(
-    petStatusTool(context),
-    petCareTool(context),
+    petStatusTool(context, assistantId),
+    petCareTool(context, assistantId),
 )
 
-private fun petStatusTool(context: Context): Tool = Tool(
+private fun petStatusTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "pet_status",
     description = """
         Check the pet's current state: food, water, mood, health and recent events.
@@ -54,7 +54,7 @@ private fun petStatusTool(context: Context): Tool = Tool(
     },
 )
 
-private fun petCareTool(context: Context): Tool = Tool(
+private fun petCareTool(context: Context, assistantId: Uuid): Tool = Tool(
     name = "pet_care",
     description = """
         Take care of the pet. action: "feed" | "water" | "pet" | "play" | "tidy" | "sleep" | "board" | "return".

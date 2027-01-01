@@ -78,6 +78,7 @@ import me.rerere.rikkahub.data.cipher.CipherNotice
 import me.rerere.rikkahub.data.cipher.ErshidianCipherHandler
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.files.FilesManager

@@ -361,7 +361,7 @@ class ArchiveVM(
         scope.launch {
             // 17MB 左右的旧记录，放到后台线程读，读完再回主线程更新提示
             val result = withContext(Dispatchers.IO) {
-                runCatching { ArchiveImporter.importFrom(appContext, assistantId, uri) }
+                runCatching { ArchiveImporter.importFrom(assistantId, appContext, uri) }
             }
             importing = false
             importMsg = result.fold(
@@ -526,7 +526,7 @@ class ArchiveVM(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    ArchiveManualImport.importText(appContext, assistantId, text, startAt, first, whole
+                    ArchiveManualImport.importText(assistantId, appContext, text, startAt, first, whole
                     )
                 }
             }

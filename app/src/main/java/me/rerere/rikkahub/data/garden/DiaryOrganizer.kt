@@ -23,6 +23,8 @@ import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.getAssistantById
+import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
 import me.rerere.rikkahub.data.privacy.PrivacyStore
@@ -192,7 +194,7 @@ object DiaryOrganizer {
                 }
                 // ELO-002：整理「今天」只读目标助手自己的会话，不混入其他助手的聊天。
                 val owner = runCatching { conversationDAO.getConversationById(node.conversationId)?.assistantId }.getOrNull()
-                if (owner != assistantId) continue
+                if (owner != assistantId.toString()) continue
                 val messages = runCatching {
                     JsonInstant.decodeFromString<List<UIMessage>>(node.messages)
                 }.getOrNull() ?: continue

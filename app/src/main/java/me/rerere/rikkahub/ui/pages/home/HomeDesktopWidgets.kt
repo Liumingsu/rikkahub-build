@@ -580,9 +580,10 @@ private fun TodoContent(span: WidgetSpan, skin: HomeSkin, def: HomeWidgetDef, in
             }
             Spacer(Modifier.weight(1f))
         } else {
+            val scopeId = LocalAssistantScopeId.current
             Column(verticalArrangement = Arrangement.spacedBy(if (tall) 5.dp else 3.dp)) {
                 shown.forEach { item ->
-                    TodoRow(item = item, skin = skin, interactive = interactive, onToggle = { TodoStore.toggleDone(context, LocalAssistantScopeId.current, item.id) })
+                    TodoRow(item = item, skin = skin, interactive = interactive, onToggle = { TodoStore.toggleDone(context, scopeId, item.id) })
                 }
             }
             if (open.size > shown.size || tall) {
@@ -1167,9 +1168,10 @@ private fun rememberLiveTime(): LocalTime {
 @Composable
 private fun rememberTodoItems(): List<TodoItem> {
     val context = LocalContext.current
-    val items by TodoStore.items(LocalAssistantScopeId.current).collectAsState()
+    val scopeId = LocalAssistantScopeId.current
+    val items by TodoStore.items(scopeId).collectAsState()
     LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.IO) { TodoStore.load(context, LocalAssistantScopeId.current) } }
+        runCatching { withContext(Dispatchers.IO) { TodoStore.load(context, scopeId) } }
     }
     return items
 }

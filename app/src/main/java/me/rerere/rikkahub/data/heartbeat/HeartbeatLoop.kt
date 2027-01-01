@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.data.heartbeat
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -38,6 +40,7 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.isAssistantArchived
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.identity.LegacyOwnerStore
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
