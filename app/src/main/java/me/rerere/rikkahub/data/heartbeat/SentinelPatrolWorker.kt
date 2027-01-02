@@ -33,9 +33,6 @@ class SentinelPatrolWorker(
         val assistantId = inputData.getString(KEY_ASSISTANT_ID)
             ?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
             ?: return Result.success(workDataOf(KEY_OUTCOME to "no_assistant"))
-        if (HeartbeatLoopStore.isEnabled(context, assistantId)) {
-            return Result.success(workDataOf(KEY_OUTCOME to "superseded"))
-        }
         return try {
             val outcome = SentinelPatrol.tick(context, assistantId)
             Result.success(workDataOf(KEY_OUTCOME to outcome))

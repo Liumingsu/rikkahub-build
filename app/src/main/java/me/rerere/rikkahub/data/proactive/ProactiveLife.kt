@@ -327,9 +327,6 @@ class ProactiveLifeWorker(
         }
         val now = System.currentTimeMillis()
         val context = applicationContext
-        if (HeartbeatLoopStore.isEnabled(context, assistantId)) {
-            return Result.success(workDataOf(KEY_DELIVERED to false))
-        }
         var delivered = false
         var attemptedAuto = false
         var failedAuto = false

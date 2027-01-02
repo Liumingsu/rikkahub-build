@@ -32,7 +32,9 @@ object HeartbeatScheduler {
                 .get<me.rerere.rikkahub.data.datastore.SettingsStore>().settingsFlow.value
         }.getOrNull() ?: return
         settings.assistants.forEach { assistant ->
-            if (HeartbeatStore.isEnabled(context, assistant.id)) {
+            if (HeartbeatStore.isEnabled(context, assistant.id) ||
+                SentinelStore.load(context, assistant.id).masterEnabled
+            ) {
                 HeartbeatWorker.ensureScheduled(context, assistant.id)
             }
         }

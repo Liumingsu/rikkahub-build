@@ -140,6 +140,8 @@ class RikkaHubApp : Application() {
         assistantIds.forEach { id ->
             runCatching { FollowUpScheduler.reschedule(this, id) }
             runCatching { FollowUpScheduler.ensureScheduled(this, id) }
+            runCatching { me.rerere.rikkahub.data.heartbeat.HeartbeatLoopWorker.ensureScheduled(this, id) }
+            runCatching { me.rerere.rikkahub.data.proactive.ProactiveLifeScheduler.ensureScheduled(this, id) }
         }
         runCatching { me.rerere.rikkahub.data.music.ListenTogetherSession.start(this) }
         // 梦境：按助手各自定时把最近的日子整理成记忆

@@ -45,11 +45,11 @@ class HeartbeatWorker(
             ?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
             ?: return Result.success() // 没有明确助手 id 时不猜、不借用
         if (settingsStore.settingsFlow.value.isAssistantArchived(assistantId)) return Result.success()
-        // 新的自主心跳接管期间，旧的触发式心跳与主动消息都静默让位。
-        if (HeartbeatLoopStore.isEnabled(context, assistantId)) return Result.success()
         val forced = inputData.getBoolean(KEY_FORCE, false)
+        val loopEnabled = HeartbeatLoopStore.isEnabled(context, assistantId)
 
-        // 有排好的规则就先按规则走（哨兵有自己的总开关）
+        // 有排好的规则就先按规则走（哨兵有自己的总开关）。自主心跳接管后，
+        // 旧的沉默心跳让位，但哨兵规则仍由这里定期检查。
         val state = SentinelStore.load(context, assistantId)
         if (!forced && state.masterEnabled && state.rules.any { it.enabled }) {
             SentinelTicker.tick(context, assistantId) { title, text ->
@@ -57,6 +57,8 @@ class HeartbeatWorker(
             }
             return Result.success()
         }
+        // 新的自主心跳接管期间，旧的触发式心跳静默让位。
+        if (loopEnabled) return Result.success()
 
         // 旧的「沉默一段时间就来找你」心跳已下线；只有触发式叫醒（解锁/电量/打开/外部口令）才走下面
         if (!forced) return Result.success()

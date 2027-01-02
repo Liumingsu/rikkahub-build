@@ -149,9 +149,6 @@ class FollowUpWorker(
         if (settingsStore.settingsFlow.value.assistants.find { it.id == assistantId }?.archivedAt != null) {
             return Result.success(workDataOf(KEY_DELIVERED to false))
         }
-        if (HeartbeatLoopStore.isEnabled(applicationContext, assistantId)) {
-            return Result.success(workDataOf(KEY_DELIVERED to false))
-        }
         return followUpDeliverMutex.withLock {
             val manual = inputData.getBoolean(KEY_MANUAL, false)
             try {
