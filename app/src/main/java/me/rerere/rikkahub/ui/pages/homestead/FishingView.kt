@@ -26,11 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +58,8 @@ import me.rerere.rikkahub.data.homestead.FishingStore
 import me.rerere.rikkahub.data.homestead.activeBait
 import me.rerere.rikkahub.data.homestead.formatCm
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 池塘 · 钓鱼小游戏。
@@ -165,7 +165,7 @@ fun FishingView(
                 color = Color(0xFF7A6E90),
             )
             Box(Modifier.weight(1f))
-            TextButton(onClick = onClose) { Text("回去") }
+            MoonlightTextButtonCompat(onClick = onClose) { Text("回去") }
         }
 
         Row(
@@ -415,15 +415,11 @@ fun FishingView(
                         )
                     }
                 } else {
-                    Button(
+                    MoonlightButton(
                         onClick = onCast,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF7FA268),
-                            contentColor = Color.White,
-                        ),
                     ) {
                         Text(castLabel)
                     }
@@ -449,7 +445,7 @@ fun FishingView(
                         )
                     }
                 } else {
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = onDive,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -640,7 +636,7 @@ private fun FishingChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    TextButton(
+    MoonlightTextButtonCompat(
         onClick = onClick,
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
@@ -665,7 +661,7 @@ private fun FishingTab(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    TextButton(
+    MoonlightTextButtonCompat(
         onClick = { onSelect(key) },
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
     ) {

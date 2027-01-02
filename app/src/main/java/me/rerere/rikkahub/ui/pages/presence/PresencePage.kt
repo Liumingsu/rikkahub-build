@@ -21,17 +21,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
@@ -72,6 +68,10 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.base64Encode
 import me.rerere.rikkahub.utils.navigateToChatPage
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
 
 /**
  * 想见你 / Presence 设置页。
@@ -269,14 +269,14 @@ fun PresencePage() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            OutlinedTextField(
+                            MoonlightOutlinedTextField(
                                 value = intervalHoursText,
                                 onValueChange = { intervalHoursText = it.filter { c -> c.isDigit() }.take(2) },
                                 modifier = Modifier.weight(1f),
                                 label = { Text("小时") },
                                 singleLine = true,
                             )
-                            TextButton(
+                            MoonlightTextButtonCompat(
                                 onClick = {
                                     val hours = (intervalHoursText.toIntOrNull() ?: (settings.intervalMinutes / 60))
                                         .coerceIn(1, 24)
@@ -309,14 +309,14 @@ fun PresencePage() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            OutlinedTextField(
+                            MoonlightOutlinedTextField(
                                 value = idleMinutesText,
                                 onValueChange = { idleMinutesText = it.filter { c -> c.isDigit() }.take(4) },
                                 modifier = Modifier.weight(1f),
                                 label = { Text("分钟") },
                                 singleLine = true,
                             )
-                            TextButton(
+                            MoonlightTextButtonCompat(
                                 onClick = {
                                     val minutes = (idleMinutesText.toIntOrNull() ?: settings.idleMinutes)
                                         .coerceIn(15, 1440)
@@ -417,25 +417,25 @@ fun PresencePage() {
                         headlineContent = { Text("见面时的开场白") },
                         supportingContent = { Text("进对话时填进输入框，不自动发送；留空就用默认的") },
                     ) {
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = meetingPromptText,
                             onValueChange = { meetingPromptText = it.take(200) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("约见开场白") },
                         )
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = wakePromptText,
                             onValueChange = { wakePromptText = it.take(200) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("起床开场白") },
                         )
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = sleepPromptText,
                             onValueChange = { sleepPromptText = it.take(200) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("睡前开场白") },
                         )
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 commit {
                                     it.copy(
@@ -455,7 +455,7 @@ fun PresencePage() {
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilledTonalButton(
+                    MoonlightTonalButton(
                         onClick = {
                             val prompt = settings.meetingPrompt.ifBlank { PRESENCE_DEFAULT_MEETING_PROMPT }
                             navigateToChatPage(nav, initText = prompt.base64Encode())
@@ -600,7 +600,7 @@ private fun ClockPickerDialog(
             initialMinute = minute,
             is24Hour = true,
         )
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(title) },
             text = {
@@ -609,14 +609,14 @@ private fun ClockPickerDialog(
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         onPicked(PresenceStore.formatClock(timeState.hour * 60 + timeState.minute))
                     },
                 ) { Text("就这个时间") }
             },
             dismissButton = {
-                TextButton(onClick = onDismiss) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = onDismiss) { Text("算了") }
             },
         )
     }

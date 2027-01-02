@@ -17,10 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +44,9 @@ import kotlin.uuid.Uuid
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeLabel
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 「管理这一天」：单日日记的集中管理页。
@@ -271,9 +271,8 @@ internal fun DiaryDayManagerScreen(
 
     val pending = pendingDelete
     if (pending != null) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = Color.White,
             title = { Text("删掉这篇日记？", color = GardenInk) },
             text = {
                 Text(
@@ -283,12 +282,12 @@ internal fun DiaryDayManagerScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { moveToTrash(pending) }) {
+                MoonlightTextButtonCompat(onClick = { moveToTrash(pending) }) {
                     Text("删掉", color = Color(0xFFC96A6A))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
+                MoonlightTextButtonCompat(onClick = { pendingDelete = null }) {
                     Text("算了", color = GardenMuted)
                 }
             },
@@ -405,7 +404,7 @@ private fun DiaryManagerCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Switch(
+            MoonlightSwitch(
                 checked = entry.recallExcluded,
                 onCheckedChange = onToggleRecall,
             )

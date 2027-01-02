@@ -27,23 +27,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -85,6 +77,15 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.pages.asmr.AsmrContent
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilledIconButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightModalBottomSheet
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSegmentedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSlider
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private enum class MusicTab(val label: String) {
     MUSIC("音乐"),
@@ -155,10 +156,10 @@ fun MusicPage() {
                         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
                 ) {
                     MusicTab.entries.forEachIndexed { index, item ->
-                        SegmentedButton(
+                        MoonlightSegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index, MusicTab.entries.size),
                             selected = tab == item,
                             onClick = { tab = item },
-                            shape = SegmentedButtonDefaults.itemShape(index, MusicTab.entries.size),
                         ) {
                             Text(item.label)
                         }
@@ -168,7 +169,7 @@ fun MusicPage() {
         },
         floatingActionButton = {
             if (tab == MusicTab.MUSIC) {
-                ExtendedFloatingActionButton(
+                MoonlightExtendedFAB(
                     onClick = { picker.launch(arrayOf("audio/*")) },
                 ) {
                     Text("导入歌曲")
@@ -267,11 +268,11 @@ fun MusicPage() {
                                 supportingContent = { Text("$count 首") },
                                 trailingContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TextButton(onClick = {
+                                        MoonlightTextButtonCompat(onClick = {
                                             renameText = name
                                             renaming = name
                                         }) { Text("改名") }
-                                        IconButton(onClick = {
+                                        MoonlightIconButtonCompat(onClick = {
                                             MusicStore.deletePlaylist(context, name)
                                             reload()
                                             message = "删掉了歌单「$name」，歌还在曲库里"
@@ -328,10 +329,10 @@ fun MusicPage() {
                                     },
                                     trailingContent = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(onClick = { addingTrack = track }) {
+                                            MoonlightIconButtonCompat(onClick = { addingTrack = track }) {
                                                 Icon(HugeIcons.PlusSign, contentDescription = "加入歌单")
                                             }
-                                            IconButton(onClick = {
+                                            MoonlightIconButtonCompat(onClick = {
                                                 MusicStore.remove(context, track.id)
                                                 reload()
                                             }) {
@@ -350,11 +351,11 @@ fun MusicPage() {
 
     // 新建歌单
     if (creating) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { creating = false },
             title = { Text("新建歌单") },
             text = {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
                     label = { Text("名字") },
@@ -363,7 +364,7 @@ fun MusicPage() {
                 )
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         val ok = MusicStore.createPlaylist(context, newName)
                         creating = false
@@ -373,17 +374,17 @@ fun MusicPage() {
                     enabled = newName.isNotBlank(),
                 ) { Text("建") }
             },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { creating = false }) { Text("算了") } },
         )
     }
 
     // 改名
     renaming?.let { from ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("给「$from」改名") },
             text = {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
                     label = { Text("新名字") },
@@ -392,7 +393,7 @@ fun MusicPage() {
                 )
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         val ok = MusicStore.renamePlaylist(context, from, renameText)
                         renaming = null
@@ -402,14 +403,14 @@ fun MusicPage() {
                     enabled = renameText.isNotBlank(),
                 ) { Text("改") }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { renaming = null }) { Text("算了") } },
         )
     }
 
     // 把歌加进歌单
     addingTrack?.let { track ->
         val names = playlists.keys.sorted()
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { addingTrack = null },
             title = { Text("把「${track.title}」放进") },
             text = {
@@ -418,7 +419,7 @@ fun MusicPage() {
                         Text("还没有歌单，先建一个")
                     } else {
                         names.forEach { name ->
-                            TextButton(
+                            MoonlightTextButtonCompat(
                                 onClick = {
                                     MusicStore.addToPlaylist(context, name, track.id)
                                     addingTrack = null
@@ -434,13 +435,13 @@ fun MusicPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     addingTrack = null
                     newName = ""
                     creating = true
                 }) { Text("新建一个") }
             },
-            dismissButton = { TextButton(onClick = { addingTrack = null }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { addingTrack = null }) { Text("算了") } },
         )
     }
 
@@ -448,7 +449,7 @@ fun MusicPage() {
     openingPlaylist?.let { name ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val list = MusicStore.tracksOf(context, name)
-        ModalBottomSheet(
+        MoonlightModalBottomSheet(
             onDismissRequest = { openingPlaylist = null },
             sheetState = sheetState,
         ) {
@@ -464,7 +465,7 @@ fun MusicPage() {
                         Text(name, style = MaterialTheme.typography.titleMediumEmphasized)
                         Text("${list.size} 首 · 点一首就从它开始放", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             MusicPlayer.playQueue(context, list)
                             openingPlaylist = null
@@ -522,11 +523,11 @@ fun MusicPage() {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(onClick = {
+                            MoonlightTextButtonCompat(onClick = {
                                 MusicPlayer.playQueue(context, list, track)
                                 openingPlaylist = null
                             }) { Text("放") }
-                            IconButton(onClick = {
+                            MoonlightIconButtonCompat(onClick = {
                                 MusicStore.removeFromPlaylist(context, name, track.id)
                                 reload()
                             }) {
@@ -635,7 +636,7 @@ private fun NowPlayingCard(
             }
             if (durationMs > 0L) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Slider(
+                    MoonlightSlider(
                         value = shownProgress,
                         onValueChange = { dragRatio = it },
                         onValueChangeFinished = {
@@ -665,30 +666,22 @@ private fun NowPlayingCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = onPrevious,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
                 ) { Text("上一首") }
-                IconButton(
+                MoonlightFilledIconButton(
                     onClick = onToggle,
-                    modifier = Modifier
-                        .size(58.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    modifier = Modifier.size(58.dp),
                 ) {
                     Icon(
                         imageVector = if (isPlaying) HugeIcons.Pause else HugeIcons.Play,
                         contentDescription = if (isPlaying) "暂停" else "播放",
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(30.dp),
                     )
                 }
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = onNext,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
                 ) { Text("下一首") }
             }
         }

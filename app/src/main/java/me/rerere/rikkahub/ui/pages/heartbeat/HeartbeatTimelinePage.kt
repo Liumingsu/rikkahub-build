@@ -26,10 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,6 +82,8 @@ import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
 import me.rerere.rikkahub.utils.getActivity
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
 
 private val ExpandedIdsSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
@@ -183,7 +183,7 @@ fun HeartbeatTimelinePage() {
                                 modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(color = tokens.Accent, strokeWidth = 2.dp)
+                                MoonlightCircularProgressIndicator( strokeWidth = 2.dp)
                             }
                         }
                     }
@@ -199,11 +199,9 @@ fun HeartbeatTimelinePage() {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = tokens.Ink,
                                 )
-                                OutlinedButton(
+                                MoonlightOutlinedButton(
                                     onClick = { vm.reload() },
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.AccentInk),
-                                    border = BorderStroke(1.dp, tokens.PillBorder),
                                 ) { Text("再看一次") }
                             }
                         }
@@ -220,11 +218,9 @@ fun HeartbeatTimelinePage() {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = tokens.Ink,
                                 )
-                                OutlinedButton(
+                                MoonlightOutlinedButton(
                                     onClick = { nav.navigate(Screen.HeartbeatLog) },
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.AccentInk),
-                                    border = BorderStroke(1.dp, tokens.PillBorder),
                                 ) { Text("去旧心跳页") }
                             }
                         }

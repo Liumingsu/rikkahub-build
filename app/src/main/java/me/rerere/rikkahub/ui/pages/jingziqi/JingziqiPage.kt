@@ -18,14 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -59,6 +57,8 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 井字棋：她在棋盘页落子，落完发通知让先生（AI）通过 tictactoe_place 下。
@@ -192,7 +192,7 @@ fun JingziqiPage() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 navController.navigate(Screen.Chat(id = Uuid.random().toString()))
                             },
@@ -210,7 +210,7 @@ fun JingziqiPage() {
                 onTap = { row, cell -> herMove(row, cell) },
             )
 
-            Button(
+            MoonlightButton(
                 onClick = { localReply() },
                 enabled = state.isHisTurn(),
                 modifier = Modifier.fillMaxWidth(),
@@ -228,7 +228,7 @@ fun JingziqiPage() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     JingziqiStore.reset(context)
                     hint = null
                     tellHim(

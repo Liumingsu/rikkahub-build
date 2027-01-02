@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +44,7 @@ import me.rerere.rikkahub.data.homestead.Garden
 import me.rerere.rikkahub.data.homestead.HomesteadState
 import me.rerere.rikkahub.data.homestead.Species
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
 
 private val Paper = MoonlightTokens.BgTop
 private val Ink = MoonlightTokens.Ink
@@ -88,7 +88,7 @@ fun CodexPage(
                 .padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+            MoonlightIconButtonCompat(onClick = onBack, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = HugeIcons.ArrowLeft01,
                     contentDescription = "返回",

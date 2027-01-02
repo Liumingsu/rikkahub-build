@@ -15,9 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +35,8 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.pages.setting.components.WakeResponseCard
 import me.rerere.rikkahub.ui.pages.setting.components.VoiceWakeTuningCard
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightComposeTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,11 +76,11 @@ fun SettingVoiceWakePage() {
                             Text(if (enabled) "在后台听着，通知栏会有一条常驻" else "不听了")
                         },
                         headlineContent = { Text("叫名字就叫醒它") },
-                        trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
+                        trailingContent = { MoonlightSwitch(checked = enabled, onCheckedChange = null) },
                     )
                     item(
                         headlineContent = {
-                            TextField(
+                            MoonlightComposeTextField(
                                 value = phrase,
                                 onValueChange = {
                                     phrase = it

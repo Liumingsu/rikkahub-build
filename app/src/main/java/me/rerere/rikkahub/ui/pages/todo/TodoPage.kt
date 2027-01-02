@@ -20,24 +20,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
@@ -83,6 +77,12 @@ import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButton
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCheckbox
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSegmentedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private fun formatDue(at: Long): String {
     val dt = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
@@ -173,11 +173,9 @@ fun TodoPage() {
                         .clickable(role = Role.Button, onClick = onAdd),
                 )
             } else {
-                ExtendedFloatingActionButton(
+                MoonlightExtendedFAB(
                     onClick = onAdd,
                     shape = RoundedCornerShape(16.dp),
-                    containerColor = MoonlightTokens.AccentDeep,
-                    contentColor = Color.White,
                 ) {
                     Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(" 加一条", modifier = Modifier.padding(start = 6.dp))
@@ -192,10 +190,10 @@ fun TodoPage() {
             ) {
                 listOf("待办 ${todos.count { !it.done }}", "提醒 ${reminders.count { !it.done }}")
                     .forEachIndexed { index, label ->
-                        SegmentedButton(
+                        MoonlightSegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index, 2),
                             selected = tab == index,
                             onClick = { tab = index },
-                            shape = SegmentedButtonDefaults.itemShape(index, 2),
                         ) { Text(label) }
                     }
             }
@@ -236,16 +234,12 @@ fun TodoPage() {
     }
 
     if (adding) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { adding = false },
-            containerColor = Color(0xFFFCFAFE),
-            shape = RoundedCornerShape(MoonlightTokens.CornerCard),
-            titleContentColor = MoonlightTokens.HeadInk,
-            textContentColor = MoonlightTokens.Ink,
             title = { Text("加一条") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
                         label = { Text("要做什么") },
@@ -317,21 +311,21 @@ fun TodoPage() {
                 onDismissRequest = { pickingTime = false },
                 confirmButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = {
                             draftAt = null
                             pickingTime = false
                         }) { Text("不提醒") }
-                        TextButton(onClick = { step = 1 }) { Text("下一步") }
+                        MoonlightTextButtonCompat(onClick = { step = 1 }) { Text("下一步") }
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { pickingTime = false }) { Text("算了") }
+                    MoonlightTextButtonCompat(onClick = { pickingTime = false }) { Text("算了") }
                 },
             ) {
                 DatePicker(state = dateState)
             }
         } else {
-            AlertDialog(
+            MoonlightAlertDialog(
                 onDismissRequest = { pickingTime = false },
                 title = { Text("几点") },
                 text = {
@@ -340,7 +334,7 @@ fun TodoPage() {
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    MoonlightTextButtonCompat(onClick = {
                         val picked = dateState.selectedDateMillis ?: System.currentTimeMillis()
                         val date = Instant.ofEpochMilli(picked)
                             .atZone(ZoneOffset.UTC)
@@ -355,7 +349,7 @@ fun TodoPage() {
                     }) { Text("就这个时间") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { step = 0 }) { Text("回去选日期") }
+                    MoonlightTextButtonCompat(onClick = { step = 0 }) { Text("回去选日期") }
                 },
             )
         }
@@ -444,7 +438,7 @@ private fun TodoRowBody(
                     .clickable(role = Role.Checkbox, onClick = onToggle),
             )
         } else {
-            Checkbox(checked = item.done, onCheckedChange = { onToggle() })
+            MoonlightCheckbox(checked = item.done, onCheckedChange = { onToggle() })
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(

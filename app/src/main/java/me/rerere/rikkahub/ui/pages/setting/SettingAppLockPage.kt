@@ -21,14 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,6 +55,10 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private data class AppLockInstalledApp(val pkg: String, val label: String)
 
@@ -324,7 +324,7 @@ fun SettingAppLockPage() {
                             )
                         },
                         trailingContent = {
-                            TextButton(onClick = { showPinDialog = true }) { Text(if (hasPin) "修改" else "设置") }
+                            MoonlightTextButtonCompat(onClick = { showPinDialog = true }) { Text(if (hasPin) "修改" else "设置") }
                         },
                     )
                     item(
@@ -334,7 +334,7 @@ fun SettingAppLockPage() {
                             Text("没有专属留言的被锁应用显示这句：\n「$defaultShown」")
                         },
                         trailingContent = {
-                            TextButton(onClick = { showDefaultMessageDialog = true }) { Text("修改") }
+                            MoonlightTextButtonCompat(onClick = { showDefaultMessageDialog = true }) { Text("修改") }
                         },
                     )
                     item(
@@ -387,7 +387,7 @@ fun SettingAppLockPage() {
                                 },
                                 trailingContent = {
                                     if (pinMode) {
-                                        Switch(
+                                        MoonlightSwitch(
                                             checked = true,
                                             onCheckedChange = { on -> if (!on) unlockNormal(app) },
                                         )
@@ -407,7 +407,7 @@ fun SettingAppLockPage() {
 
             // ------------------------------------------------------------ 待选应用
             item {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = appQuery,
                     onValueChange = { appQuery = it },
                     label = { Text("搜应用名或包名") },
@@ -495,7 +495,7 @@ fun SettingAppLockPage() {
         var pin1 by remember { mutableStateOf("") }
         var pin2 by remember { mutableStateOf("") }
         var pinError by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showPinDialog = false },
             title = { Text(if (hasPin) "修改解锁密码" else "设置解锁密码") },
             text = {
@@ -505,7 +505,7 @@ fun SettingAppLockPage() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = pin1,
                         onValueChange = { raw ->
                             pin1 = raw.filter { it in '0'..'9' }.take(6)
@@ -517,7 +517,7 @@ fun SettingAppLockPage() {
                         isError = pinError != null,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = pin2,
                         onValueChange = { raw ->
                             pin2 = raw.filter { it in '0'..'9' }.take(6)
@@ -539,7 +539,7 @@ fun SettingAppLockPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     when {
                         !AppLockStore.isValidPin(pin1) -> pinError = "密码需要是 4 到 6 位纯数字"
                         pin1 != pin2 -> pinError = "两次输入不一致，请重新确认"
@@ -562,7 +562,7 @@ fun SettingAppLockPage() {
                 }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("取消") }
+                MoonlightTextButtonCompat(onClick = { showPinDialog = false }) { Text("取消") }
             },
         )
     }
@@ -571,7 +571,7 @@ fun SettingAppLockPage() {
     if (showDefaultMessageDialog) {
         var text by remember { mutableStateOf(defaultOverride.orEmpty()) }
         var error by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showDefaultMessageDialog = false },
             title = { Text("默认留言") },
             text = {
@@ -582,7 +582,7 @@ fun SettingAppLockPage() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = text,
                         onValueChange = { raw ->
                             text = raw.take(AppLockStore.MAX_MESSAGE_LENGTH)
@@ -601,7 +601,7 @@ fun SettingAppLockPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     val trimmed = text.trim()
                     when {
                         trimmed.length > AppLockStore.MAX_MESSAGE_LENGTH ->
@@ -625,7 +625,7 @@ fun SettingAppLockPage() {
                 }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { showDefaultMessageDialog = false }) { Text("取消") }
+                MoonlightTextButtonCompat(onClick = { showDefaultMessageDialog = false }) { Text("取消") }
             },
         )
     }
@@ -642,7 +642,7 @@ fun SettingAppLockPage() {
         val hadCustom = remember(target.pkg) {
             AppLockStore.message(context, target.pkg) != null
         }
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { messageTarget = null },
             title = { Text("「${target.label}」的专属留言") },
             text = {
@@ -666,7 +666,7 @@ fun SettingAppLockPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = text,
                         onValueChange = { raw ->
                             text = raw.take(AppLockStore.MAX_MESSAGE_LENGTH)
@@ -685,7 +685,7 @@ fun SettingAppLockPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     val trimmed = text.trim()
                     when {
                         trimmed.length > AppLockStore.MAX_MESSAGE_LENGTH ->
@@ -711,7 +711,7 @@ fun SettingAppLockPage() {
                 }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { messageTarget = null }) { Text("取消") }
+                MoonlightTextButtonCompat(onClick = { messageTarget = null }) { Text("取消") }
             },
         )
     }
@@ -721,7 +721,7 @@ fun SettingAppLockPage() {
         LaunchedEffect(showLog) {
             logText = AppLockLog.read(context, 80)
         }
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showLog = false },
             title = { Text("应用锁日志") },
             text = {
@@ -742,10 +742,10 @@ fun SettingAppLockPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLog = false }) { Text("关闭") }
+                MoonlightTextButtonCompat(onClick = { showLog = false }) { Text("关闭") }
             },
             dismissButton = {
-                TextButton(onClick = { logText = AppLockLog.read(context, 80) }) { Text("刷新") }
+                MoonlightTextButtonCompat(onClick = { logText = AppLockLog.read(context, 80) }) { Text("刷新") }
             },
         )
     }

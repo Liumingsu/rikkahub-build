@@ -35,23 +35,17 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -136,6 +130,13 @@ import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
 import me.rerere.rikkahub.ui.theme.MoonlightTokens
 import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSecondaryButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightModalBottomSheet
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 /** 哨兵页专用月光紫皮肤：复用 HomeSkin 的玻璃结构，色值全部来自共享 MoonlightTokens。 */
@@ -1021,13 +1022,13 @@ private fun SentinelHero(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = enabled, onCheckedChange = onToggle)
+                MoonlightSwitch(checked = enabled, onCheckedChange = onToggle)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(onClick = onTest) {
+                MoonlightTextButtonCompat(onClick = onTest) {
                     Icon(HugeIcons.Pulse01, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(6.dp))
                     Text("叫先生一次")
@@ -1217,7 +1218,7 @@ private fun SentinelRuleEditorSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
 
-    ModalBottomSheet(
+    MoonlightModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
@@ -1252,7 +1253,7 @@ private fun SentinelRuleEditorSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = form.name,
                     onValueChange = {
                         form = form.copy(name = it.take(30))
@@ -1311,7 +1312,7 @@ private fun SentinelRuleEditorSheet(
                         SentinelType.CHAT_IDLE to "她安静时",
                         SentinelType.DAILY to "每天",
                     ).forEach { (t, label) ->
-                        FilterChip(
+                        MoonlightFilterChip(
                             selected = form.type == t,
                             onClick = {
                                 form = form.copy(type = t)
@@ -1325,7 +1326,7 @@ private fun SentinelRuleEditorSheet(
                     SentinelType.ONCE -> {
                         val existingDue = rule?.takeIf { it.type == SentinelType.ONCE }?.dueAtMs
                         val alreadyFired = rule != null && rule.type == SentinelType.ONCE && rule.lastFiredAtMs != null
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = form.minutesText,
                             onValueChange = {
                                 form = form.copy(minutesText = it.filter { c -> c.isDigit() }.take(5))
@@ -1349,7 +1350,7 @@ private fun SentinelRuleEditorSheet(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                     }
-                    SentinelType.INTERVAL -> OutlinedTextField(
+                    SentinelType.INTERVAL -> MoonlightOutlinedTextField(
                         value = form.intervalText,
                         onValueChange = {
                             form = form.copy(intervalText = it.filter { c -> c.isDigit() }.take(5))
@@ -1362,7 +1363,7 @@ private fun SentinelRuleEditorSheet(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
-                    SentinelType.CHAT_IDLE -> OutlinedTextField(
+                    SentinelType.CHAT_IDLE -> MoonlightOutlinedTextField(
                         value = form.idleText,
                         onValueChange = {
                             form = form.copy(idleText = it.filter { c -> c.isDigit() }.take(5))
@@ -1375,7 +1376,7 @@ private fun SentinelRuleEditorSheet(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
-                    SentinelType.DAILY -> OutlinedTextField(
+                    SentinelType.DAILY -> MoonlightOutlinedTextField(
                         value = form.dailyAt,
                         onValueChange = {
                             form = form.copy(dailyAt = it.filter { c -> c.isDigit() || c == ':' }.take(5))
@@ -1389,7 +1390,7 @@ private fun SentinelRuleEditorSheet(
                     )
                 }
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = form.prompt,
                     onValueChange = {
                         form = form.copy(prompt = it.take(500))
@@ -1405,7 +1406,7 @@ private fun SentinelRuleEditorSheet(
 
                 Text("免打扰时段", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = form.quietStart,
                         onValueChange = {
                             form = form.copy(quietStart = it.filter { c -> c.isDigit() || c == ':' }.take(5))
@@ -1416,7 +1417,7 @@ private fun SentinelRuleEditorSheet(
                         placeholder = { Text("23:30") },
                         singleLine = true,
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = form.quietEnd,
                         onValueChange = {
                             form = form.copy(quietEnd = it.filter { c -> c.isDigit() || c == ':' }.take(5))
@@ -1436,7 +1437,7 @@ private fun SentinelRuleEditorSheet(
 
                 Text("次数与概率", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = form.maxPerDayText,
                         onValueChange = {
                             form = form.copy(maxPerDayText = it.filter { c -> c.isDigit() }.take(2))
@@ -1447,7 +1448,7 @@ private fun SentinelRuleEditorSheet(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = form.cooldownText,
                         onValueChange = {
                             form = form.copy(cooldownText = it.filter { c -> c.isDigit() }.take(4))
@@ -1464,7 +1465,7 @@ private fun SentinelRuleEditorSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = form.probabilityText,
                     onValueChange = {
                         form = form.copy(probabilityText = it.filter { c -> c.isDigit() }.take(3))
@@ -1495,7 +1496,7 @@ private fun SentinelRuleEditorSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        MoonlightSwitch(
                             checked = form.enabled,
                             onCheckedChange = {
                                 form = form.copy(enabled = it)
@@ -1534,16 +1535,12 @@ private fun SentinelRuleEditorSheet(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { confirmingDelete = false }) { Text("再想想") }
-                    Button(
+                    MoonlightTextButtonCompat(onClick = { confirmingDelete = false }) { Text("再想想") }
+                    MoonlightSecondaryButton(
+                        text = "确定删掉",
                         onClick = deleteAction,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                    ) {
-                        Text("确定删掉")
-                    }
+                        danger = true,
+                    )
                 }
             } else {
                 Row(
@@ -1552,7 +1549,7 @@ private fun SentinelRuleEditorSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (onDelete != null) {
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 confirmingDelete = true
                                 formError = null
@@ -1562,8 +1559,8 @@ private fun SentinelRuleEditorSheet(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    Button(
+                    MoonlightTextButtonCompat(onClick = onDismiss) { Text("取消") }
+                    MoonlightButton(
                         onClick = save@{
                             val now = System.currentTimeMillis()
                             val message = form.validate(rule, existingRules)
@@ -1793,7 +1790,7 @@ private fun SentinelPatrolEditorDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = onDismiss) { Text("关闭") }
+                    MoonlightTextButtonCompat(onClick = onDismiss) { Text("关闭") }
                 }
 
                 Column(
@@ -2132,9 +2129,9 @@ private fun SentinelPatrolEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TextButton(onClick = onDismiss) { Text("取消") }
+                        MoonlightTextButtonCompat(onClick = onDismiss) { Text("取消") }
                         Spacer(Modifier.weight(1f))
-                        Button(
+                        MoonlightButton(
                             onClick = save@{
                                 val message = form.validate()
                                 if (message != null) {
@@ -2226,7 +2223,7 @@ private fun PatrolSignalSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = enabled, onCheckedChange = onEnabledChange)
+                MoonlightSwitch(checked = enabled, onCheckedChange = onEnabledChange)
             }
             if (enabled) {
                 content()
@@ -2265,7 +2262,7 @@ private fun PatrolSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MoonlightSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -2278,7 +2275,7 @@ private fun PatrolNumberField(
     modifier: Modifier = Modifier,
     maxDigits: Int = 4,
 ) {
-    OutlinedTextField(
+    MoonlightOutlinedTextField(
         value = value,
         onValueChange = { raw ->
             onValueChange(raw.filter { c -> c.isDigit() }.take(maxDigits))

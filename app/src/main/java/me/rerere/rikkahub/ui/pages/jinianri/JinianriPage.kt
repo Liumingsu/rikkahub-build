@@ -17,22 +17,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -69,6 +63,12 @@ import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButton
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPrimaryButton
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButton
 import me.rerere.rikkahub.ui.theme.MoonlightTokens
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 纪念日页：列出记下的重要日子，今天命中的用主色卡片高亮。
@@ -118,7 +118,7 @@ fun JinianriPage() {
         },
         containerColor = Color.Transparent,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            MoonlightExtendedFAB(
                 onClick = {
                     draftName = ""
                     draftDate = today.toString()
@@ -128,8 +128,6 @@ fun JinianriPage() {
                     adding = true
                 },
                 shape = RoundedCornerShape(16.dp),
-                containerColor = MoonlightTokens.AccentDeep,
-                contentColor = Color.White,
             ) {
                 Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text("添加", modifier = Modifier.padding(start = 6.dp))
@@ -177,19 +175,15 @@ fun JinianriPage() {
     }
 
     if (adding) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = {
                 adding = false
                 pickingDate = false
             },
-            containerColor = Color(0xFFFCFAFE),
-            shape = RoundedCornerShape(MoonlightTokens.CornerCard),
-            titleContentColor = MoonlightTokens.HeadInk,
-            textContentColor = MoonlightTokens.Ink,
             title = { Text("添加纪念日") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draftName,
                         onValueChange = { text ->
                             if (text.length <= JinianriStore.MAX_NAME_LENGTH) {
@@ -203,7 +197,7 @@ fun JinianriPage() {
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draftDate,
                         onValueChange = { text ->
                             draftDate = text.filter { it.isDigit() || it == '-' }.take(10)
@@ -241,7 +235,7 @@ fun JinianriPage() {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        MoonlightSwitch(
                             checked = draftRepeat,
                             onCheckedChange = { draftRepeat = it },
                         )
@@ -283,7 +277,7 @@ fun JinianriPage() {
         DatePickerDialog(
             onDismissRequest = { pickingDate = false },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         val picked = pickerState.selectedDateMillis
                         if (picked != null) {
@@ -299,7 +293,7 @@ fun JinianriPage() {
                 ) { Text("就这天") }
             },
             dismissButton = {
-                TextButton(onClick = { pickingDate = false }) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { pickingDate = false }) { Text("算了") }
             },
         ) {
             DatePicker(state = pickerState)
@@ -379,7 +373,7 @@ private fun JinianriCard(
                     color = if (today) onContainer else MaterialTheme.colorScheme.onSurface,
                 )
             }
-            IconButton(onClick = onDelete) {
+            MoonlightIconButtonCompat(onClick = onDelete) {
                 Icon(
                     imageVector = HugeIcons.Delete01,
                     contentDescription = "删掉",

@@ -29,20 +29,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -91,6 +85,12 @@ import me.rerere.rikkahub.data.story.defaultStorySeats
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightLinearProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @Serializable
 private data class StoryBookSummary(
@@ -250,7 +250,7 @@ private fun StoryBooksContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        TextButton(onClick = onRefresh) {
+                        MoonlightTextButtonCompat(onClick = onRefresh) {
                             Icon(
                                 imageVector = HugeIcons.Refresh01,
                                 contentDescription = null,
@@ -276,7 +276,7 @@ private fun StoryBooksContent(
                         ) {
                             Text("书单没拿到", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = onRefresh) { Text("再试一次") }
+                            MoonlightTextButtonCompat(onClick = onRefresh) { Text("再试一次") }
                         }
                     }
                 }
@@ -512,7 +512,7 @@ private fun StorySetupContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (controller.loading) {
-                    CircularProgressIndicator()
+                    MoonlightCircularProgressIndicator()
                     Spacer(Modifier.height(12.dp))
                     Text("正在从云端取这本本子…", style = MaterialTheme.typography.bodyMedium)
                 } else {
@@ -525,7 +525,7 @@ private fun StorySetupContent(
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = { scope.launch { controller.openBook(activeBookId, force = true) } }) { Text("再试一次") }
+                    MoonlightOutlinedButton(onClick = { scope.launch { controller.openBook(activeBookId, force = true) } }) { Text("再试一次") }
                 }
             }
             return@MoonlightPageScaffold
@@ -606,11 +606,11 @@ private fun StorySetupContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
+                                    MoonlightButton(onClick = {
                                         controller.resume()
                                         if (controller.engine != null) onPlay()
                                     }) { Text("继续上一局") }
-                                    OutlinedButton(onClick = { controller.forgetSaved() }) { Text("删掉存档") }
+                                    MoonlightOutlinedButton(onClick = { controller.forgetSaved() }) { Text("删掉存档") }
                                 }
                             }
                         }
@@ -654,7 +654,7 @@ private fun StorySetupContent(
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
+                                MoonlightOutlinedButton(
                                     onClick = {
                                         humanRoleId = role.id
                                         if (xsRoleId == role.id) {
@@ -663,7 +663,7 @@ private fun StorySetupContent(
                                     },
                                     enabled = !starting,
                                 ) { Text(if (isHuman) "已选：你演" else "我来演") }
-                                OutlinedButton(
+                                MoonlightOutlinedButton(
                                     onClick = {
                                         xsRoleId = role.id
                                         if (humanRoleId == role.id) {
@@ -724,16 +724,16 @@ private fun StorySetupContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (starting) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        MoonlightLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Text(
                             text = controller.busyLabel.ifBlank { "正在开局…" },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Button(
+                    MoonlightButton(
                         onClick = {
-                            if (starting) return@Button
+                            if (starting) return@MoonlightButton
                             starting = true
                             scope.launch {
                                 val mapped = picks.mapValues { (seatId, modelUuid) ->
@@ -874,9 +874,9 @@ private fun ModelPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    OutlinedButton(onClick = { onPick(null) }) { Text("跟随当前聊天模型") }
+                    MoonlightOutlinedButton(onClick = { onPick(null) }) { Text("跟随当前聊天模型") }
                     Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onDismiss) { Text("关闭") }
+                    MoonlightTextButtonCompat(onClick = onDismiss) { Text("关闭") }
                 }
             }
         }
@@ -937,7 +937,7 @@ private fun StoryPlayContent(
                 },
                 navigationIcon = { BackButton() },
                 actions = {
-                    TextButton(onClick = { showHandbook = true }) { Text("手册") }
+                    MoonlightTextButtonCompat(onClick = { showHandbook = true }) { Text("手册") }
                 },
                 colors = MoonlightTopBarColors,
             )
@@ -946,7 +946,7 @@ private fun StoryPlayContent(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
             if (busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                MoonlightLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text(
                     text = controller.busyLabel.ifBlank { "正在等大家说话…" },
                     style = MaterialTheme.typography.labelSmall,
@@ -977,7 +977,7 @@ private fun StoryPlayContent(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = input,
                             onValueChange = { input = it },
                             modifier = Modifier.weight(1f),
@@ -985,10 +985,10 @@ private fun StoryPlayContent(
                             enabled = !busy,
                             placeholder = { Text("在群里说点什么…", style = MaterialTheme.typography.bodyMedium) },
                         )
-                        Button(
+                        MoonlightButton(
                             onClick = {
                                 val text = input.trim()
-                                if (text.isEmpty() || busy) return@Button
+                                if (text.isEmpty() || busy) return@MoonlightButton
                                 input = ""
                                 scope.launch { controller.sendPlayer(text, settings) }
                             },
@@ -1009,7 +1009,7 @@ private fun StoryPlayContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedButton(onClick = onBack, enabled = !busy) { Text("回书单") }
+                        MoonlightOutlinedButton(onClick = onBack, enabled = !busy) { Text("回书单") }
                     }
                 }
             }
@@ -1149,7 +1149,7 @@ private fun StoryReviewCard(
             )
             when {
                 status == "writing" -> {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    MoonlightLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text("先生正在想这一局…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 status == "ok" -> {
@@ -1167,12 +1167,12 @@ private fun StoryReviewCard(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    Button(
+                    MoonlightButton(
                         onClick = { scope.launch { controller.writePlayMemory(settings) } },
                         enabled = status != "writing",
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (status.startsWith("err:")) "再试一次" else "让先生写一条【游玩】记忆") }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = { scope.launch { controller.writePlayMemory(settings, useDraftOnly = true) } },
                         enabled = status != "writing",
                     ) { Text("先生那边没接上？用引擎草稿直接写入") }
@@ -1216,7 +1216,7 @@ private fun StoryHandbookDialog(controller: StoryGameController, onDismiss: () -
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onDismiss) { Text("关闭") }
+                    MoonlightTextButtonCompat(onClick = onDismiss) { Text("关闭") }
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false),

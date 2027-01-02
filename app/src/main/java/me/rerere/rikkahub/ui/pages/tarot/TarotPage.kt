@@ -33,14 +33,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +79,9 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 // 牌台的夜空与古金配色：参照 tarot-ritual（ISC）的 style.css :root 色板改写。
 private val TarotGold = Color(0xFFD4B073)
@@ -213,7 +213,7 @@ fun TarotPage() {
                     exit = fadeOut(animationSpec = tween(durationMillis = 120)),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
+                        MoonlightButton(
                             onClick = { TarotStore.reveal(context) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -275,7 +275,7 @@ fun TarotPage() {
                             }
                         }
 
-                        Button(
+                        MoonlightButton(
                             onClick = { showInviteDialog = true },
                             enabled = day.invitedAt == null,
                             modifier = Modifier
@@ -336,14 +336,14 @@ fun TarotPage() {
     }
 
     if (showInviteDialog) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showInviteDialog = false },
             title = { Text("请先生来解这张牌？") },
             text = {
                 Text("会把今天的牌面（牌名、正逆位、关键词和释义）作为一条「资料」发到聊天里，先生可以看到并陪你聊聊。每天只能邀请一次。")
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         showInviteDialog = false
                         invite()
@@ -353,7 +353,7 @@ fun TarotPage() {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showInviteDialog = false }) {
+                MoonlightTextButtonCompat(onClick = { showInviteDialog = false }) {
                     Text("再想想")
                 }
             },

@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.homestead.Garden
 import me.rerere.rikkahub.data.homestead.HomesteadState
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 花圃。
@@ -386,7 +386,7 @@ fun GardenView(
     }
 
     if (showSeeds) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showSeeds = false },
             title = { Text("选一种种子") },
             text = {
@@ -429,22 +429,22 @@ fun GardenView(
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
+                    MoonlightTextButtonCompat(onClick = {
                         onRefill()
                         showSeeds = false
                     }) { Text("补种子") }
-                    TextButton(onClick = {
+                    MoonlightTextButtonCompat(onClick = {
                         showSeeds = false
                         onOpenShop()
                     }) { Text("去商店") }
-                    TextButton(onClick = { showSeeds = false }) { Text("取消") }
+                    MoonlightTextButtonCompat(onClick = { showSeeds = false }) { Text("取消") }
                 }
             },
         )
     }
 
     if (showSpeed) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showSpeed = false },
             title = { Text("推快多久") },
             text = {
@@ -477,7 +477,7 @@ fun GardenView(
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { showSpeed = false }) { Text("取消") } },
+            confirmButton = { MoonlightTextButtonCompat(onClick = { showSpeed = false }) { Text("取消") } },
         )
     }
 }

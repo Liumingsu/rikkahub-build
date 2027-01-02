@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.data.library.Book
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 藏书阁「人类编辑」的一整套弹窗。
@@ -43,7 +43,7 @@ internal fun BookEditMenuDialog(
     onAppendChapter: () -> Unit,
     onDeleteChapter: () -> Unit,
 ) {
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("编辑这本书") },
         text = {
@@ -98,7 +98,7 @@ internal fun BookEditMenuDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关上") }
+            MoonlightTextButtonCompat(onClick = onDismiss) { Text("关上") }
         },
     )
 }
@@ -167,7 +167,7 @@ internal fun BookTextEditDialog(
     val needsText = textLabel != null
     val canSave = !busy && name.isNotBlank() && (!needsText || text.isNotBlank())
 
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
         text = {
@@ -182,7 +182,7 @@ internal fun BookTextEditDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(80) },
                     label = { Text(nameLabel) },
@@ -192,7 +192,7 @@ internal fun BookTextEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (needsText) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
                         label = { Text(textLabel.orEmpty()) },
@@ -215,13 +215,13 @@ internal fun BookTextEditDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            MoonlightTextButtonCompat(
                 onClick = { onConfirm(name.trim(), text) },
                 enabled = canSave,
             ) { Text(if (busy) "正在保存…" else confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("算了") }
+            MoonlightTextButtonCompat(onClick = onDismiss, enabled = !busy) { Text("算了") }
         },
     )
 }
@@ -238,7 +238,7 @@ internal fun BookDeleteChapterDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("删掉第 ${chapterIndex + 1} 章？") },
         text = {
@@ -263,12 +263,12 @@ internal fun BookDeleteChapterDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !busy) {
+            MoonlightTextButtonCompat(onClick = onConfirm, enabled = !busy) {
                 Text(if (busy) "正在删…" else "确认删掉")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("先不删") }
+            MoonlightTextButtonCompat(onClick = onDismiss, enabled = !busy) { Text("先不删") }
         },
     )
 }

@@ -27,19 +27,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +77,13 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.toast.ToastType
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
 
 /**
  * 表情包页面：导入、搜索、打标签、删改，以及「发给他」（发到最近一段对话里）。
@@ -287,7 +287,7 @@ fun StickerPage() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalButton(
+                MoonlightTonalButton(
                     onClick = { imagePicker.launch("image/*") },
                     enabled = !importing,
                 ) {
@@ -295,7 +295,7 @@ fun StickerPage() {
                     Spacer(Modifier.width(6.dp))
                     Text("导入图片")
                 }
-                FilledTonalButton(
+                MoonlightTonalButton(
                     onClick = { folderPicker.launch(null) },
                     enabled = !importing,
                 ) {
@@ -304,14 +304,14 @@ fun StickerPage() {
                     Text("导入文件夹")
                 }
                 if (importing) {
-                    CircularProgressIndicator(
+                    MoonlightCircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
                     )
                 }
             }
 
-            OutlinedTextField(
+            MoonlightOutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier
@@ -322,7 +322,7 @@ fun StickerPage() {
                 leadingIcon = { Icon(HugeIcons.Search01, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        MoonlightIconButtonCompat(onClick = { query = "" }) {
                             Icon(HugeIcons.Cancel01, contentDescription = "清空")
                         }
                     }
@@ -339,13 +339,13 @@ fun StickerPage() {
                         .padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
+                    MoonlightFilterChip(
                         selected = selectedTag == null,
                         onClick = { selectedTag = null },
                         label = { Text("全部") },
                     )
                     allTags.forEach { tag ->
-                        FilterChip(
+                        MoonlightFilterChip(
                             selected = selectedTag == tag,
                             onClick = { selectedTag = if (selectedTag == tag) null else tag },
                             label = { Text(tag) },
@@ -455,23 +455,23 @@ fun StickerPage() {
                         modifier = Modifier.padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        TextButton(onClick = { sendToChat(sticker) }) { Text("发给他") }
-                        TextButton(onClick = { startEdit(sticker) }) { Text("编辑") }
-                        TextButton(onClick = { deleteSticker(sticker) }) { Text("删除") }
+                        MoonlightTextButtonCompat(onClick = { sendToChat(sticker) }) { Text("发给他") }
+                        MoonlightTextButtonCompat(onClick = { startEdit(sticker) }) { Text("编辑") }
+                        MoonlightTextButtonCompat(onClick = { deleteSticker(sticker) }) { Text("删除") }
                     }
-                    TextButton(onClick = { viewing = null }) { Text("关闭") }
+                    MoonlightTextButtonCompat(onClick = { viewing = null }) { Text("关闭") }
                 }
             }
         }
     }
 
     editing?.let { sticker ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("编辑表情") },
             text = {
                 Column {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = editName,
                         onValueChange = { editName = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -479,14 +479,14 @@ fun StickerPage() {
                         singleLine = true,
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = editTags,
                         onValueChange = { editTags = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("标签（用、或逗号分隔）") },
                     )
                     if (StickerTaggers.current() != null) {
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = { suggestTags(sticker) },
                             enabled = !suggesting,
                         ) {
@@ -496,10 +496,10 @@ fun StickerPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { saveEdit(sticker) }) { Text("保存") }
+                MoonlightTextButtonCompat(onClick = { saveEdit(sticker) }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { editing = null }) { Text("取消") }
+                MoonlightTextButtonCompat(onClick = { editing = null }) { Text("取消") }
             },
         )
     }

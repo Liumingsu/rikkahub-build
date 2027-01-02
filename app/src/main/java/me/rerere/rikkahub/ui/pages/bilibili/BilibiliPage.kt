@@ -13,16 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +38,11 @@ import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.rikkahub.data.game.GamePrefs
 import me.rerere.ui.webview.WebView
 import me.rerere.ui.webview.rememberWebViewState
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightLinearProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSmallFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private const val KEY_BILI_URL = "bilitube_url"
 private const val DEFAULT_BILI_URL = "https://m.liumingsu.com/bili/?token=xiangshen"
@@ -103,7 +103,7 @@ fun BilibiliPage() {
             WebView(state = state, modifier = Modifier.fillMaxSize())
 
             if (state.isLoading) {
-                LinearProgressIndicator(
+                MoonlightLinearProgressIndicator(
                     progress = { state.loadingProgress },
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
                 )
@@ -131,8 +131,8 @@ fun BilibiliPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { state.reload(); stuck = false }) { Text("重试") }
-                            TextButton(onClick = {
+                            MoonlightTextButtonCompat(onClick = { state.reload(); stuck = false }) { Text("重试") }
+                            MoonlightTextButtonCompat(onClick = {
                                 runCatching { uriHandler.openUri(url) }
                             }) { Text("用浏览器打开") }
                         }
@@ -147,33 +147,29 @@ fun BilibiliPage() {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (expanded) {
-                    SmallFloatingActionButton(
+                    MoonlightSmallFAB(
                         onClick = { state.reload() },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                     ) {
                         Icon(HugeIcons.Refresh01, contentDescription = "重新加载", modifier = Modifier.size(18.dp))
                     }
-                    SmallFloatingActionButton(
+                    MoonlightSmallFAB(
                         onClick = {
                             draft = url
                             editing = true
                         },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                     ) {
                         Icon(HugeIcons.Settings03, contentDescription = "换个地址", modifier = Modifier.size(18.dp))
                     }
                     if (state.canGoBack) {
-                        SmallFloatingActionButton(
+                        MoonlightSmallFAB(
                             onClick = { state.goBack() },
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                         ) {
                             Icon(HugeIcons.ArrowLeft01, contentDescription = "退一步", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
-                SmallFloatingActionButton(
+                MoonlightSmallFAB(
                     onClick = { expanded = !expanded },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                 ) {
                     Icon(HugeIcons.MoreVertical, contentDescription = "更多", modifier = Modifier.size(18.dp))
                 }
@@ -182,7 +178,7 @@ fun BilibiliPage() {
     }
 
     if (editing) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("biliTube 的地址") },
             text = {
@@ -192,7 +188,7 @@ fun BilibiliPage() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
                         label = { Text("地址") },
@@ -202,7 +198,7 @@ fun BilibiliPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     val clean = draft.trim().ifBlank { DEFAULT_BILI_URL }
                     GamePrefs.put(context, KEY_BILI_URL, clean)
                     url = clean
@@ -211,7 +207,7 @@ fun BilibiliPage() {
                 }) { Text("用这个") }
             },
             dismissButton = {
-                TextButton(onClick = { editing = false }) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { editing = false }) { Text("算了") }
             },
         )
     }

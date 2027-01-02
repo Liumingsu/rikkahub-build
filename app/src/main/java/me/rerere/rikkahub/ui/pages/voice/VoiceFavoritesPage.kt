@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +38,7 @@ import me.rerere.rikkahub.data.voice.VoiceTonePresets
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,7 +130,7 @@ fun VoiceFavoritesPage() {
                                 )
                             },
                             trailingContent = {
-                                IconButton(onClick = {
+                                MoonlightIconButtonCompat(onClick = {
                                     VoiceFavoriteStore.remove(context, favorite.id)
                                     items = VoiceFavoriteStore.list(context)
                                 }) {

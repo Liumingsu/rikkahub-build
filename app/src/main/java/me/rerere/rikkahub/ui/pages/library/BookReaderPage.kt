@@ -23,16 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -78,6 +73,11 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.writeClipboardText
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightLinearProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -391,17 +391,17 @@ internal fun BookReaderPage(
                         }
                     }
                 },
-                navigationIcon = { TextButton(onClick = onClose) { Text("返回") } },
+                navigationIcon = { MoonlightTextButtonCompat(onClick = onClose) { Text("返回") } },
                 actions = {
-                    TextButton(onClick = { showEditMenu = true }) { Text("编辑") }
-                    TextButton(onClick = { showSkill = true }) { Text("技能卡") }
-                    TextButton(onClick = {
+                    MoonlightTextButtonCompat(onClick = { showEditMenu = true }) { Text("编辑") }
+                    MoonlightTextButtonCompat(onClick = { showSkill = true }) { Text("技能卡") }
+                    MoonlightTextButtonCompat(onClick = {
                         if (fontSize > 13f) {
                             fontSize -= 1f
                             prefs.edit().putFloat("font_size", fontSize).apply()
                         }
                     }) { Text("A-") }
-                    TextButton(onClick = {
+                    MoonlightTextButtonCompat(onClick = {
                         if (fontSize < 28f) {
                             fontSize += 1f
                             prefs.edit().putFloat("font_size", fontSize).apply()
@@ -623,7 +623,7 @@ internal fun BookReaderPage(
                         .padding(horizontal = 20.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LinearProgressIndicator(
+                    MoonlightLinearProgressIndicator(
                         progress = { readFraction.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .weight(1f)
@@ -654,18 +654,18 @@ internal fun BookReaderPage(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                MoonlightTextButtonCompat(
                     enabled = index > 0,
                     onClick = { index -= 1 },
                     contentPadding = PaddingValues(horizontal = 6.dp),
                 ) { Text("上一章") }
 
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = { showToc = true },
                     contentPadding = PaddingValues(horizontal = 6.dp),
                 ) { Text("目录") }
 
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         if (annotations.isEmpty()) {
                             replyTo = null
@@ -684,7 +684,7 @@ internal fun BookReaderPage(
                     Text(if (pending > 0) "批注($pending)" else "批注")
                 }
 
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         returnTab = 0
                         showReturn = true
@@ -692,7 +692,7 @@ internal fun BookReaderPage(
                     contentPadding = PaddingValues(horizontal = 6.dp),
                 ) { Text("回看") }
 
-                TextButton(
+                MoonlightTextButtonCompat(
                     enabled = index < chapters.lastIndex,
                     onClick = { index += 1 },
                     contentPadding = PaddingValues(horizontal = 6.dp),
@@ -703,7 +703,7 @@ internal fun BookReaderPage(
 
     // 长按选中了一句：给「复制 / 写批注 / 收进袋子」三个入口
     selectedSentence?.let { selected ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { selectedSentence = null },
             title = { Text("选中了一句") },
             text = {
@@ -714,14 +714,14 @@ internal fun BookReaderPage(
             },
             confirmButton = {
                 Row {
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             context.writeClipboardText(selected.quote)
                             toast = "复制了"
                             selectedSentence = null
                         },
                     ) { Text("复制") }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             replyTo = null
                             noteText = ""
@@ -731,7 +731,7 @@ internal fun BookReaderPage(
                             showNote = true
                         },
                     ) { Text("写批注") }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             bagQuote = selected.quote
                             bagNote = ""
@@ -745,7 +745,7 @@ internal fun BookReaderPage(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selectedSentence = null }) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { selectedSentence = null }) { Text("算了") }
             },
         )
     }
@@ -758,7 +758,7 @@ internal fun BookReaderPage(
             "teacher" -> annotations.filter { it.who != "user" }
             else -> annotations
         }
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showAnnotations = false },
             title = {
                 Text(if (pending > 0) "批注 · 待回复 $pending" else "批注")
@@ -777,11 +777,10 @@ internal fun BookReaderPage(
                             "mine" to "我的 ${annotations.count { it.who == "user" }}",
                             "teacher" to "$companion ${annotations.count { it.who != "user" }}",
                         ).forEach { (key, label) ->
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = annotationFilter == key,
                                 onClick = { annotationFilter = key },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                shape = RoundedCornerShape(50),
                             )
                         }
                     }
@@ -905,7 +904,7 @@ internal fun BookReaderPage(
                                                 color = contentColor.copy(alpha = 0.7f),
                                                 modifier = Modifier.weight(1f),
                                             )
-                                            TextButton(
+                                            MoonlightTextButtonCompat(
                                                 onClick = {
                                                     jumpTo(annotation.chapter, annotation.offset)
                                                 },
@@ -928,7 +927,7 @@ internal fun BookReaderPage(
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         showAnnotations = false
                         annotationFilter = "all"
@@ -941,14 +940,14 @@ internal fun BookReaderPage(
                 ) { Text("写批注") }
             },
             dismissButton = {
-                TextButton(onClick = { showAnnotations = false }) { Text("关上") }
+                MoonlightTextButtonCompat(onClick = { showAnnotations = false }) { Text("关上") }
             },
         )
     }
 
     if (showNote) {
         val replying = replyTo
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = {
                 showNote = false
                 replyTo = null
@@ -964,7 +963,7 @@ internal fun BookReaderPage(
                         )
                         Spacer(Modifier.height(8.dp))
                     } else {
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = quoteText,
                             onValueChange = { quoteText = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -972,7 +971,7 @@ internal fun BookReaderPage(
                         )
                         Spacer(Modifier.height(8.dp))
                     }
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = noteText,
                         onValueChange = { noteText = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -981,7 +980,7 @@ internal fun BookReaderPage(
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     enabled = noteText.isNotBlank(),
                     onClick = {
                         if (replying != null) {
@@ -1035,7 +1034,7 @@ internal fun BookReaderPage(
                 ) { Text("记下") }
             },
             dismissButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     showNote = false
                     replyTo = null
                 }) { Text("算了") }
@@ -1045,7 +1044,7 @@ internal fun BookReaderPage(
 
     // 目录：章列表，当前章高亮，点一下跳过去（借鉴 reading-nook 的 ☰ 目录与 read-along 的目录抽屉）
     if (showToc) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showToc = false },
             title = { Text("目录") },
             text = {
@@ -1100,20 +1099,20 @@ internal fun BookReaderPage(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showToc = false }) { Text("关上") }
+                MoonlightTextButtonCompat(onClick = { showToc = false }) { Text("关上") }
             },
         )
     }
 
     // 回看：书签 + 收纳袋（借鉴 screening-room 的「回看」抽屉与 read-along 的收藏袋）
     if (showReturn) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showReturn = false },
             title = { Text(if (returnTab == 0) "回看 · 书签" else "回看 · 收纳袋") },
             text = {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
+                        MoonlightFilterChip(
                             selected = returnTab == 0,
                             onClick = { returnTab = 0 },
                             label = {
@@ -1122,9 +1121,8 @@ internal fun BookReaderPage(
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             },
-                            shape = RoundedCornerShape(50),
                         )
-                        FilterChip(
+                        MoonlightFilterChip(
                             selected = returnTab == 1,
                             onClick = { returnTab = 1 },
                             label = {
@@ -1133,12 +1131,11 @@ internal fun BookReaderPage(
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             },
-                            shape = RoundedCornerShape(50),
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     if (returnTab == 0) {
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = { addBookmarkNow() },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         ) { Text("给这一页加书签") }
@@ -1240,7 +1237,7 @@ internal fun BookReaderPage(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = scheme.onTertiaryContainer.copy(alpha = 0.7f),
                                                 )
-                                                TextButton(
+                                                MoonlightTextButtonCompat(
                                                     onClick = {
                                                         scope.launch {
                                                             val outcome = withContext(Dispatchers.IO) {
@@ -1271,26 +1268,26 @@ internal fun BookReaderPage(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showReturn = false }) { Text("关上") }
+                MoonlightTextButtonCompat(onClick = { showReturn = false }) { Text("关上") }
             },
         )
     }
 
     // 收进袋子：摘录可改，可写一句备注；存到 filesDir/readui/state.json（非 Room）
     if (showBagAdd) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showBagAdd = false },
             title = { Text("收进袋子") },
             text = {
                 Column {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = bagQuote,
                         onValueChange = { bagQuote = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("摘录（可改）") },
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = bagNote,
                         onValueChange = { bagNote = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -1307,13 +1304,13 @@ internal fun BookReaderPage(
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     enabled = bagQuote.isNotBlank(),
                     onClick = { saveBag() },
                 ) { Text("收进去") }
             },
             dismissButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     showBagAdd = false
                     bagMessage = ""
                 }) { Text("算了") }

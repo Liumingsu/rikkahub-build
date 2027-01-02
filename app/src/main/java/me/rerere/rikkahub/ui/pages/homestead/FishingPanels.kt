@@ -16,10 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +44,9 @@ import me.rerere.rikkahub.data.homestead.FishingState
 import me.rerere.rikkahub.data.homestead.FishingStore
 import me.rerere.rikkahub.data.homestead.formatCm
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
 
 private val PaperColor = MoonlightTokens.BgTop
 private val InkColor = MoonlightTokens.Ink
@@ -244,7 +245,7 @@ internal fun DriftBottlePanel(state: FishingState, assistantId: Uuid, onChanged:
                 color = MutedColor,
             )
         }
-        OutlinedTextField(
+        MoonlightOutlinedTextField(
             value = input,
             onValueChange = { value ->
                 if (value.length <= FishingStore.MAX_BOTTLE_CHARS) input = value
@@ -262,7 +263,7 @@ internal fun DriftBottlePanel(state: FishingState, assistantId: Uuid, onChanged:
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
+            MoonlightButton(
                 onClick = {
                     val bottle = FishingStore.releaseBottle(
                         context = context,
@@ -280,14 +281,10 @@ internal fun DriftBottlePanel(state: FishingState, assistantId: Uuid, onChanged:
                     }
                 },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF7FA268),
-                    contentColor = Color.White,
-                ),
             ) {
                 Text("放出去")
             }
-            Button(
+            MoonlightTonalButton(
                 onClick = {
                     val bottle = FishingStore.catchBottle(
                         context = context,
@@ -306,10 +303,6 @@ internal fun DriftBottlePanel(state: FishingState, assistantId: Uuid, onChanged:
                     }
                 },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF6E93A8),
-                    contentColor = Color.White,
-                ),
             ) {
                 Text("捞一个")
             }
@@ -416,13 +409,9 @@ internal fun AssistantBasketPanel(book: AnglerBook, message: String, onCast: () 
             color = MutedColor,
         )
         CodexProgress(got = book.records.size, total = FishCatalog.ALL.size)
-        Button(
+        MoonlightButton(
             onClick = onCast,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF9B82D6),
-                contentColor = Color.White,
-            ),
         ) {
             Text("先生也下一竿")
         }

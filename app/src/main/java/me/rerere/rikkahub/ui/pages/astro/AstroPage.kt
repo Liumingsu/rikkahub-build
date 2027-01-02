@@ -20,20 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -73,6 +67,12 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 今日星盘：按日期 + 生日/星座展示一份好运卡。
@@ -227,7 +227,7 @@ fun AstroPage() {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { editingProfile = true }) { Text("我的信息") }
+                        MoonlightTextButtonCompat(onClick = { editingProfile = true }) { Text("我的信息") }
                     }
                     Text(
                         text = when {
@@ -352,7 +352,7 @@ fun AstroPage() {
             }
 
             // 让模型写一份（覆盖本地模板）；首次打开已自动试过一次，可在这里手动重试
-            Button(
+            MoonlightButton(
                 onClick = { startGeneration() },
                 enabled = !generating,
                 modifier = Modifier
@@ -422,7 +422,7 @@ private fun AstroProfileDialog(
     var pickingDate by remember { mutableStateOf(false) }
     val previewName = AstroProfile(birthday = draftBirthday, zodiacId = draftZodiac).zodiacDisplayName
 
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = { if (!pickingDate) onDismiss() },
         title = { Text("我的信息") },
         text = {
@@ -435,7 +435,7 @@ private fun AstroProfileDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = draftBirthday,
                     onValueChange = {
                         draftBirthday = it
@@ -446,7 +446,7 @@ private fun AstroProfileDialog(
                     singleLine = true,
                     isError = error.isNotBlank(),
                     trailingIcon = {
-                        IconButton(onClick = { pickingDate = true }) {
+                        MoonlightIconButtonCompat(onClick = { pickingDate = true }) {
                             Icon(imageVector = HugeIcons.Calendar03, contentDescription = "选日期")
                         }
                     },
@@ -461,7 +461,7 @@ private fun AstroProfileDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
+                    MoonlightFilterChip(
                         selected = draftZodiac.isBlank(),
                         onClick = {
                             draftZodiac = ""
@@ -470,7 +470,7 @@ private fun AstroProfileDialog(
                         label = { Text("按生日自动") },
                     )
                     AstroZodiacs.ALL.forEach { zodiac ->
-                        FilterChip(
+                        MoonlightFilterChip(
                             selected = draftZodiac == zodiac.id,
                             onClick = {
                                 draftZodiac = zodiac.id
@@ -495,7 +495,7 @@ private fun AstroProfileDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            MoonlightTextButtonCompat(
                 onClick = {
                     val message = onSave(draftBirthday, draftZodiac)
                     if (message == null) onDismiss() else error = message
@@ -503,7 +503,7 @@ private fun AstroProfileDialog(
             ) { Text("保存") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            MoonlightTextButtonCompat(onClick = onDismiss) { Text("取消") }
         },
     )
 
@@ -517,7 +517,7 @@ private fun AstroProfileDialog(
         DatePickerDialog(
             onDismissRequest = { pickingDate = false },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         val picked = pickerState.selectedDateMillis
                         if (picked != null) {
@@ -533,7 +533,7 @@ private fun AstroProfileDialog(
                 ) { Text("就这天") }
             },
             dismissButton = {
-                TextButton(onClick = { pickingDate = false }) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { pickingDate = false }) { Text("算了") }
             },
         ) {
             DatePicker(state = pickerState)

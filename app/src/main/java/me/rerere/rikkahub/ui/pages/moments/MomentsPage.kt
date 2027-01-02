@@ -25,18 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +67,11 @@ import org.koin.androidx.compose.koinViewModel
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private fun formatMomentTime(createdAt: Long): String {
     val zone = ZoneId.systemDefault()
@@ -185,12 +185,12 @@ fun MomentsPage() {
                 title = { Text("朋友圈") },
                 navigationIcon = { BackButton() },
                 actions = {
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = { vm.generateHimPost() },
                         enabled = !ui.generating,
                     ) {
                         if (ui.generating) {
-                            CircularProgressIndicator(
+                            MoonlightCircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                             )
@@ -206,7 +206,7 @@ fun MomentsPage() {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            MoonlightExtendedFAB(
                 onClick = { vm.openComposer() },
                 icon = { Icon(HugeIcons.Add01, contentDescription = null) },
                 text = { Text("发一条") },
@@ -262,13 +262,12 @@ fun MomentsPage() {
     }
 
     if (ui.composerVisible) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { vm.dismissComposer() },
-            shape = RoundedCornerShape(28.dp),
             title = { Text("发一条朋友圈") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = ui.draftText,
                         onValueChange = { vm.updateDraftText(it) },
                         modifier = Modifier.fillMaxWidth(),
@@ -307,7 +306,7 @@ fun MomentsPage() {
                             }
                         }
                     }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             imagePicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -332,7 +331,7 @@ fun MomentsPage() {
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = { vm.submitPost() },
                     enabled = !ui.posting,
                 ) {
@@ -340,7 +339,7 @@ fun MomentsPage() {
                 }
             },
             dismissButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = { vm.dismissComposer() },
                     enabled = !ui.posting,
                 ) {
@@ -351,9 +350,8 @@ fun MomentsPage() {
     }
 
     ui.pendingDelete?.let { target ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { vm.dismissDelete() },
-            shape = RoundedCornerShape(28.dp),
             title = { Text("删掉这条朋友圈？") },
             text = {
                 Text(
@@ -365,7 +363,7 @@ fun MomentsPage() {
                 )
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = { vm.confirmDelete() },
                     enabled = !ui.deleting,
                 ) {
@@ -373,7 +371,7 @@ fun MomentsPage() {
                 }
             },
             dismissButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = { vm.dismissDelete() },
                     enabled = !ui.deleting,
                 ) {
@@ -517,7 +515,7 @@ private fun MomentCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TextButton(onClick = onLike) {
+                MoonlightTextButtonCompat(onClick = onLike) {
                     Text(
                         text = if (likedByMe) "已赞 · ${post.likeCount}" else "赞 · ${post.likeCount}",
                         color = if (likedByMe) {
@@ -528,7 +526,7 @@ private fun MomentCard(
                         fontWeight = if (likedByMe) FontWeight.SemiBold else null,
                     )
                 }
-                TextButton(onClick = onToggleComment) {
+                MoonlightTextButtonCompat(onClick = onToggleComment) {
                     Text(
                         text = if (commentOpen) {
                             if (replyTargetComment != null) "取消回复" else "取消评论"
@@ -539,7 +537,7 @@ private fun MomentCard(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDelete) {
+                MoonlightTextButtonCompat(onClick = onDelete) {
                     Text("删除", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -600,7 +598,7 @@ private fun MomentCard(
                                             .fillMaxWidth()
                                             .padding(start = 34.dp),
                                     ) {
-                                        TextButton(onClick = { onToggleThread(rootId) }) {
+                                        MoonlightTextButtonCompat(onClick = { onToggleThread(rootId) }) {
                                             Text(
                                                 text = if (expanded) "收起回复" else "展开 ${thread.replies.size} 条回复",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -657,7 +655,7 @@ private fun MomentCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = onClearReply) {
+                            MoonlightTextButtonCompat(onClick = onClearReply) {
                                 Text("换一条", style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -667,7 +665,7 @@ private fun MomentCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = commentDraft,
                             onValueChange = onCommentDraftChange,
                             modifier = Modifier.weight(1f),
@@ -684,7 +682,7 @@ private fun MomentCard(
                             maxLines = 4,
                             enabled = !sendingComment,
                         )
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = onSendComment,
                             enabled = !sendingComment && commentDraft.isNotBlank(),
                         ) {
@@ -740,7 +738,7 @@ private fun CommentRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            TextButton(onClick = onReply) {
+            MoonlightTextButtonCompat(onClick = onReply) {
                 Text(
                     "回复",
                     style = MaterialTheme.typography.labelSmall,

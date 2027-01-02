@@ -28,10 +28,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +93,9 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightDropdownMenu
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalIconButton
 
 /** 正在全屏查看的文件。 */
 private data class MediaPreview(val file: File, val isVideo: Boolean)
@@ -497,7 +497,7 @@ private fun OutputMenu(
                 modifier = Modifier.size(16.dp),
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        MoonlightDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (output.isVideo) {
                 MenuItem(stringResource(R.string.media_creation_page_continue_video_long), HugeIcons.Video01) {
                     vm.continueVideo(output)
@@ -728,15 +728,9 @@ private fun VersionSwitcher(
 @Composable
 private fun ActionChip(text: String, icon: ImageVector, onClick: () -> Unit) {
     val height = ButtonDefaults.ExtraSmallContainerHeight
-    FilledTonalButton(
+    MoonlightTonalButton(
         onClick = onClick,
-        // 按下时圆角收紧
-        shapes = ButtonDefaults.shapesFor(height),
         modifier = Modifier.heightIn(min = height),
-        colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
         contentPadding = ButtonDefaults.contentPaddingFor(height, hasStartIcon = true),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)))
@@ -756,20 +750,10 @@ private fun ActionIcon(
     // 尺寸写死后最小点击区撑不开，按钮只占 32dp 高；外面补到和 ActionChip 一样的 48dp，居中才对得齐
     Box(modifier = Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         Tooltip(tooltip = { Text(text) }) {
-            FilledTonalIconButton(
+            MoonlightTonalIconButton(
                 onClick = onClick,
-                // 按下时圆角收紧
-                shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.size(
                     IconButtonDefaults.extraSmallContainerSize(IconButtonDefaults.IconButtonWidthOption.Wide)
-                ),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = if (destructive) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
                 ),
             ) {
                 Icon(

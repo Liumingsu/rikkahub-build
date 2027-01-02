@@ -22,10 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +63,8 @@ import kotlin.uuid.Uuid
 import dev.chrisbanes.haze.rememberHazeState
 import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
 import me.rerere.rikkahub.ui.components.moonlight.moonlightHazeBackground
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private const val GARDEN_TAB_GARDEN = "garden"
 private const val GARDEN_TAB_CORNER = "corner"
@@ -395,9 +395,8 @@ fun GardenPage() {
 
     val notice = lockedNotice
     if (notice != null) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { lockedNotice = null },
-            containerColor = Color.White,
             title = { Text("这封${notice.kind.label}还没到时间", color = GardenInk) },
             text = {
                 Text(
@@ -409,7 +408,7 @@ fun GardenPage() {
                 )
             },
             confirmButton = {
-                TextButton(onClick = { lockedNotice = null }) { Text("好", color = MoonPurpleDeep) }
+                MoonlightTextButtonCompat(onClick = { lockedNotice = null }) { Text("好", color = MoonPurpleDeep) }
             },
         )
     }

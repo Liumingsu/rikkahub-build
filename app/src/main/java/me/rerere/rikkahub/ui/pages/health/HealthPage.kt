@@ -30,11 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
@@ -78,6 +74,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
 
 @Composable
 fun HealthPage(vm: HealthVM = koinViewModel()) {
@@ -116,7 +116,7 @@ fun HealthPage(vm: HealthVM = koinViewModel()) {
                 Box(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentAlignment = Alignment.Center
-                ) { CircularProgressIndicator() }
+                ) { MoonlightCircularProgressIndicator() }
             }
             else -> {
                 HealthContent(
@@ -158,7 +158,7 @@ private fun PermissionRequiredContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = onRequestPermission) { Text("授予权限") }
+            MoonlightButton(onClick = onRequestPermission) { Text("授予权限") }
         }
     }
 }
@@ -210,7 +210,7 @@ private fun DbNotFoundContent(
                     )
                 }
             }
-            Button(onClick = onRetry) { Text("重试") }
+            MoonlightButton(onClick = onRetry) { Text("重试") }
         }
     }
 }
@@ -232,7 +232,7 @@ private fun ErrorContent(
                 color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onRetry) { Text("重试") }
+            MoonlightButton(onClick = onRetry) { Text("重试") }
         }
     }
 }
@@ -353,14 +353,14 @@ private fun HealthSourceCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                FilledTonalButton(onClick = onRefresh) { Text("刷新") }
+                MoonlightTonalButton(onClick = onRefresh) { Text("刷新") }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HealthSource.entries.forEach { source ->
-                    FilterChip(
+                    MoonlightFilterChip(
                         selected = state.selectedSource == source,
                         onClick = { onSourceChange(source) },
                         label = { Text(healthSourceLabel(source)) },
@@ -372,7 +372,7 @@ private fun HealthSourceCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilledTonalButton(onClick = onRequestHealthConnect) {
+                    MoonlightTonalButton(onClick = onRequestHealthConnect) {
                         Text(
                             if (state.healthConnectGrantedCount > 0) "管理 Health Connect 授权"
                             else "授权 Health Connect"
@@ -394,7 +394,7 @@ private fun HealthSourceCard(
             if ((state.selectedSource == HealthSource.GADGETBRIDGE || !state.healthConnectAvailable) &&
                 !state.storagePermissionGranted
             ) {
-                FilledTonalButton(onClick = onRequestStorage) {
+                MoonlightTonalButton(onClick = onRequestStorage) {
                     Text("给旧手环库授予存储权限")
                 }
             }
@@ -448,18 +448,18 @@ private fun HealthUnavailableCard(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.error != null) {
-                    Button(onClick = onRetry) { Text("重试") }
+                    MoonlightButton(onClick = onRetry) { Text("重试") }
                 }
                 if (state.selectedSource != HealthSource.GADGETBRIDGE &&
                     state.healthConnectAvailable &&
                     state.healthConnectGrantedCount == 0
                 ) {
-                    Button(onClick = onRequestHealthConnect) { Text("授权 Health Connect") }
+                    MoonlightButton(onClick = onRequestHealthConnect) { Text("授权 Health Connect") }
                 }
                 if (state.selectedSource != HealthSource.HEALTH_CONNECT &&
                     !state.storagePermissionGranted
                 ) {
-                    Button(onClick = onRequestStorage) { Text("给旧手环库授权") }
+                    MoonlightButton(onClick = onRequestStorage) { Text("给旧手环库授权") }
                 }
             }
         }
@@ -562,8 +562,8 @@ private fun StepsBarChartCard(
                     Text("步数统计", style = MaterialTheme.typography.titleMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(selected = range == StepsRange.SEVEN_DAYS, onClick = { onRangeChange(StepsRange.SEVEN_DAYS) }, label = { Text("7天") })
-                    FilterChip(selected = range == StepsRange.THIRTY_DAYS, onClick = { onRangeChange(StepsRange.THIRTY_DAYS) }, label = { Text("30天") })
+                    MoonlightFilterChip(selected = range == StepsRange.SEVEN_DAYS, onClick = { onRangeChange(StepsRange.SEVEN_DAYS) }, label = { Text("7天") })
+                    MoonlightFilterChip(selected = range == StepsRange.THIRTY_DAYS, onClick = { onRangeChange(StepsRange.THIRTY_DAYS) }, label = { Text("30天") })
                 }
             }
             if (summaries.isEmpty()) {

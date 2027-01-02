@@ -47,25 +47,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonSize
 import androidx.compose.material3.rememberBottomSheetState
@@ -133,6 +123,16 @@ import me.rerere.rikkahub.ui.pages.setting.components.label
 import me.rerere.rikkahub.ui.pages.setting.components.typeName
 import java.io.File
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightDropdownMenu
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilledIconButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightModalBottomSheet
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightStateTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightToggleButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
 
 private const val MAX_PICKED_IMAGES = 8
 
@@ -243,22 +243,14 @@ internal fun MediaCreationComposer(
                 }
             }
 
-            TextField(
+            MoonlightStateTextField(
                 state = vm.promptState,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.media_creation_page_prompt_placeholder)) },
                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 5),
-                shape = MaterialTheme.shapes.largeIncreased,
-                textStyle = MaterialTheme.typography.bodyMedium,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
                 leadingIcon = if (showAddButton) {
                     {
-                        IconButton(onClick = { pickingRole = ImageRole.REFERENCE }) {
+                        MoonlightIconButtonCompat(onClick = { pickingRole = ImageRole.REFERENCE }) {
                             Icon(
                                 imageVector = HugeIcons.Add01,
                                 contentDescription = stringResource(
@@ -294,7 +286,7 @@ internal fun MediaCreationComposer(
                     }
                 }
                 if (hasContent) {
-                    IconButton(onClick = vm::clearDraft) {
+                    MoonlightIconButtonCompat(onClick = vm::clearDraft) {
                         Icon(
                             imageVector = HugeIcons.Eraser,
                             contentDescription = stringResource(R.string.media_creation_page_clear_input),
@@ -441,7 +433,7 @@ private val MediaGenerationModel.name: String
 private fun ModelButton(model: MediaGenerationModel?, onClick: () -> Unit) {
     val selectModel = stringResource(R.string.media_creation_page_select_model)
     Tooltip(tooltip = { Text(model?.name ?: selectModel) }) {
-        IconButton(onClick = onClick) {
+        MoonlightIconButtonCompat(onClick = onClick) {
             if (model != null) {
                 AutoAIIcon(
                     name = model.modelId,
@@ -466,10 +458,8 @@ private fun ComposerChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FilledTonalButton(
+    MoonlightTonalButton(
         onClick = onClick,
-        // 按下时圆角收紧
-        shapes = ButtonDefaults.shapes(),
         modifier = modifier,
         contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight, hasStartIcon = true),
     ) {
@@ -488,9 +478,8 @@ private fun ComposerChip(
 @Composable
 private fun GenerateButton(enabled: Boolean, onClick: () -> Unit) {
     // 页面上最主要的操作：比旁边的按钮宽一截，按下时圆角收紧
-    FilledIconButton(
+    MoonlightFilledIconButton(
         onClick = onClick,
-        shapes = IconButtonDefaults.shapes(),
         modifier = Modifier.size(
             IconButtonDefaults.smallContainerSize(IconButtonDefaults.IconButtonWidthOption.Wide)
         ),
@@ -612,7 +601,7 @@ private fun AssetTile(
                 modifier = Modifier.size(12.dp),
             )
         }
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+        MoonlightDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             roleOptions.forEach { role ->
                 DropdownMenuItem(
                     text = {
@@ -698,19 +687,19 @@ private fun AssetPickerSheet(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             maxItemsInEachRow = 2,
         ) {
-            OutlinedButton(onClick = onPickImages, modifier = Modifier.weight(1f)) {
+            MoonlightOutlinedButton(onClick = onPickImages, modifier = Modifier.weight(1f)) {
                 Icon(HugeIcons.Image02, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.media_creation_page_gallery_image))
             }
             if (acceptsVideo) {
-                OutlinedButton(onClick = onPickVideo, modifier = Modifier.weight(1f)) {
+                MoonlightOutlinedButton(onClick = onPickVideo, modifier = Modifier.weight(1f)) {
                     Icon(HugeIcons.Video01, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text(stringResource(R.string.media_creation_page_gallery_video))
                 }
             }
-            OutlinedButton(onClick = onSketch, modifier = Modifier.weight(1f)) {
+            MoonlightOutlinedButton(onClick = onSketch, modifier = Modifier.weight(1f)) {
                 Icon(HugeIcons.PaintBoard, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.sketch))
@@ -812,7 +801,7 @@ private fun ModelSheet(
             }
         }
 
-        TextButton(onClick = onManage, modifier = Modifier.align(Alignment.End)) {
+        MoonlightTextButtonCompat(onClick = onManage, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.media_creation_page_manage_providers))
         }
     }
@@ -892,7 +881,7 @@ private fun ParamsSheet(
             modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
         ) {
             // 这里不放形状，参数多的时候要把高度留给下面的列表
-            TextButton(
+            MoonlightTextButtonCompat(
                 onClick = { update(MediaCreationParams()) },
                 enabled = changed.isNotEmpty(),
             ) {
@@ -1030,16 +1019,13 @@ private fun PresetButton(
     text: String,
     icon: (@Composable () -> Unit)? = null,
 ) {
-    ToggleButton(
+    MoonlightToggleButton(
         checked = selected,
         // 再点一次已经选中的不会取消
         onCheckedChange = { onClick() },
         modifier = Modifier.semantics { role = Role.RadioButton },
         buttonSize = ToggleButtonSize.ExtraSmall,
         icon = icon,
-        colors = ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        ),
     ) {
         Text(text)
     }
@@ -1102,7 +1088,7 @@ private fun TextParam(
             onValueChange = onValueChange,
             icon = presetIcon,
         )
-        OutlinedTextField(
+        MoonlightOutlinedTextField(
             value = value.orEmpty(),
             onValueChange = { text -> onValueChange(text.trim().ifEmpty { null }) },
             modifier = Modifier.fillMaxWidth(),
@@ -1137,7 +1123,7 @@ private fun NumberParam(
                 label = { preset -> special?.takeIf { it.first == preset }?.second ?: preset.toString() },
             )
         }
-        OutlinedTextField(
+        MoonlightOutlinedTextField(
             value = value?.toString().orEmpty(),
             onValueChange = { text ->
                 val input = text.trim()
@@ -1179,20 +1165,12 @@ private fun ToggleParam(
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
             options.forEachIndexed { index, (option, text) ->
-                ToggleButton(
+                MoonlightToggleButton(
                     checked = value == option,
                     onCheckedChange = { onValueChange(option) },
                     modifier = Modifier
                         .weight(1f)
                         .semantics { role = Role.RadioButton },
-                    shapes = when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    colors = ToggleButtonDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ),
                 ) {
                     Text(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1210,7 +1188,7 @@ private fun ComposerSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    ModalBottomSheet(
+    MoonlightModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },

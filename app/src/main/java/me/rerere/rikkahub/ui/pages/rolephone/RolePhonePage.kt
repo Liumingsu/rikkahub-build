@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +73,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalIconButton
 
 private val ROLE_PHONE_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm")
@@ -599,12 +599,8 @@ internal fun RolePhoneTopBar(
                     .clickable(role = Role.Button, onClick = onBack),
             )
         } else {
-            FilledTonalIconButton(
+            MoonlightTonalIconButton(
                 onClick = onBack,
-                shapes = IconButtonDefaults.shapes(),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = CustomColors.listItemColors.containerColor,
-                ),
             ) {
                 Icon(
                     imageVector = HugeIcons.ArrowLeft01,

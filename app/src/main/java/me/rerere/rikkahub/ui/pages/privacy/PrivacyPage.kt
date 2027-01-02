@@ -10,14 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +37,10 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private fun formatTime(millis: Long): String =
     SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
@@ -197,32 +197,32 @@ fun PrivacyPage() {
     }
 
     if (noteDialog) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { noteDialog = false },
             title = { Text("边界说明") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("这段话会原样放进助手每次对话的开头。用平常的话写就行。")
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = noteDraft,
                         onValueChange = { noteDraft = it },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 4,
                         shape = RoundedCornerShape(16.dp),
                     )
-                    TextButton(onClick = { noteDraft = vm.defaultBoundaryNote }) {
+                    MoonlightTextButtonCompat(onClick = { noteDraft = vm.defaultBoundaryNote }) {
                         Text("恢复默认句子")
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     vm.saveBoundaryNote(noteDraft)
                     noteDialog = false
                 }) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { noteDialog = false }) { Text("取消") }
+                MoonlightTextButtonCompat(onClick = { noteDialog = false }) { Text("取消") }
             },
         )
     }
@@ -287,7 +287,7 @@ fun SettingChangesPage() {
                         headlineContent = { Text("看看哪里可能让助手不干活") },
                         supportingContent = { Text("只检查，不会改任何东西。") },
                         trailingContent = {
-                            OutlinedButton(onClick = { vm.refreshProbes() }) { Text("重新自检") }
+                            MoonlightOutlinedButton(onClick = { vm.refreshProbes() }) { Text("重新自检") }
                         },
                     )
                     vm.probes.forEach { probe ->
@@ -332,7 +332,7 @@ fun SettingChangesPage() {
                                 },
                                 trailingContent = if (entry.undone) null else {
                                     {
-                                        OutlinedButton(
+                                        MoonlightOutlinedButton(
                                             onClick = { vm.undo(entry.id) },
                                             enabled = vm.undoingId == null,
                                         ) {

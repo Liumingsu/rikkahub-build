@@ -26,16 +26,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -79,6 +74,11 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private enum class GalleryFilter(val label: String, val folder: String?) {
     All("全部", null),
@@ -226,12 +226,12 @@ fun GalleryPage() {
                 navigationIcon = { BackButton() },
                 actions = {
                     if (importing) {
-                        CircularProgressIndicator(
+                        MoonlightCircularProgressIndicator(
                             modifier = Modifier.padding(end = 12.dp).size(22.dp),
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        IconButton(onClick = {
+                        MoonlightIconButtonCompat(onClick = {
                             imagePicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
@@ -255,7 +255,7 @@ fun GalleryPage() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GalleryFilter.entries.forEach { f ->
-                    FilterChip(
+                    MoonlightFilterChip(
                         selected = filter == f,
                         onClick = { filter = f },
                         label = { Text(f.label) },
@@ -272,12 +272,12 @@ fun GalleryPage() {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FilterChip(
+                MoonlightFilterChip(
                     selected = !groupByFolder,
                     onClick = { groupByFolder = false },
                     label = { Text("按月") },
                 )
-                FilterChip(
+                MoonlightFilterChip(
                     selected = groupByFolder,
                     onClick = { groupByFolder = true },
                     label = { Text("按来源") },
@@ -377,7 +377,7 @@ fun GalleryPage() {
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = {
                             val target = File(context.filesDir, entity.relativePath)
                             scope.launch {
                                 val r = withContext(Dispatchers.IO) {
@@ -387,8 +387,8 @@ fun GalleryPage() {
                                 exportNote = r.getOrElse { it.message ?: "存不进去" }
                             }
                         }) { Text("存到相册") }
-                        TextButton(onClick = { viewing = null }) { Text("关掉") }
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = { viewing = null }) { Text("关掉") }
+                        MoonlightTextButtonCompat(onClick = {
                             draft = ""
                             composing = entity
                         }) { Text("跟他说说这张") }
@@ -417,7 +417,7 @@ fun GalleryPage() {
                             .aspectRatio(1.4f)
                             .clip(RoundedCornerShape(16.dp)),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -429,8 +429,8 @@ fun GalleryPage() {
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = { composing = null }) { Text("算了") }
-                        TextButton(
+                        MoonlightTextButtonCompat(onClick = { composing = null }) { Text("算了") }
+                        MoonlightTextButtonCompat(
                             onClick = { sendToHim(entity, draft) },
                         ) { Text("发给他") }
                     }

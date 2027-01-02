@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +44,8 @@ import me.rerere.rikkahub.data.library.BookStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @Composable
 fun BookShelfPage() {
@@ -127,7 +127,7 @@ fun BookShelfPage() {
                         .clickable(role = Role.Button, onClick = launchPicker),
                 )
             } else {
-                ExtendedFloatingActionButton(onClick = launchPicker) { Text("导入书") }
+                MoonlightExtendedFAB(onClick = launchPicker) { Text("导入书") }
             }
         },
         containerColor = Color.Transparent,
@@ -146,7 +146,7 @@ fun BookShelfPage() {
                     color = Color(0xFF5B4A34),
                 )
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     createError = ""
                     createBusy = false
                     showCreate = true

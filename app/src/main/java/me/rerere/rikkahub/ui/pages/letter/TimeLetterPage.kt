@@ -17,18 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +52,11 @@ import me.rerere.ui.toast.ToastType
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private fun formatCountdown(remainMillis: Long): String {
     if (remainMillis <= 0) return "到日子了"
@@ -121,7 +121,7 @@ fun TimeLetterPage() {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = {
+            MoonlightExtendedFAB(onClick = {
                 recipient = "先生"
                 title = ""
                 content = ""
@@ -202,9 +202,8 @@ fun TimeLetterPage() {
     }
 
     if (composing) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { composing = false },
-            shape = RoundedCornerShape(28.dp),
             title = { Text("写给未来的一封信") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -218,14 +217,14 @@ fun TimeLetterPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         LetterStore.ALLOWED_PEOPLE.forEach { person ->
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = recipient == person,
                                 onClick = { recipient = person },
                                 label = { Text(person) },
                             )
                         }
                     }
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
                         label = { Text("标题（可不填）") },
@@ -233,7 +232,7 @@ fun TimeLetterPage() {
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = content,
                         onValueChange = { content = it },
                         label = { Text("信的内容") },
@@ -242,7 +241,7 @@ fun TimeLetterPage() {
                         maxLines = 8,
                         shape = RoundedCornerShape(16.dp),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = dateText,
                         onValueChange = { dateText = it },
                         label = { Text("哪天能拆（yyyy-MM-dd）") },
@@ -252,7 +251,7 @@ fun TimeLetterPage() {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(1L to "+1 天", 7L to "+7 天", 30L to "+30 天").forEach { (days, label) ->
-                            TextButton(onClick = {
+                            MoonlightTextButtonCompat(onClick = {
                                 dateText = LocalDate.now(ZoneId.systemDefault()).plusDays(days).toString()
                                 composingError = null
                             }) { Text(label) }
@@ -268,21 +267,21 @@ fun TimeLetterPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     val cleanContent = content.trim()
                     if (cleanContent.isEmpty()) {
                         composingError = "先写点内容吧"
-                        return@TextButton
+                        return@MoonlightTextButtonCompat
                     }
                     val unlockAt = LetterStore.parseUnlockAt(dateText)
                     if (unlockAt == null) {
                         composingError = "日期格式不对，请用 yyyy-MM-dd，比如 2026-12-22"
-                        return@TextButton
+                        return@MoonlightTextButtonCompat
                     }
                     val current = System.currentTimeMillis()
                     if (unlockAt <= current) {
                         composingError = "要选一个还没到的日子（今天 0 点已过，请至少选明天）"
-                        return@TextButton
+                        return@MoonlightTextButtonCompat
                     }
                     val letter = LetterStore.addLetter(
                         context = context,
@@ -296,7 +295,7 @@ fun TimeLetterPage() {
                     )
                     if (letter == null) {
                         composingError = "没保存成功，请检查内容或日期"
-                        return@TextButton
+                        return@MoonlightTextButtonCompat
                     }
                     state = LetterStore.load(context, assistantId)
                     composing = false
@@ -304,15 +303,14 @@ fun TimeLetterPage() {
                 }) { Text("封好") }
             },
             dismissButton = {
-                TextButton(onClick = { composing = false }) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { composing = false }) { Text("算了") }
             },
         )
     }
 
     opened?.let { letter ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { opened = null },
-            shape = RoundedCornerShape(28.dp),
             title = { Text(letter.title.ifBlank { "一封时间锁的信" }) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -330,7 +328,7 @@ fun TimeLetterPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { opened = null }) { Text("收好了") }
+                MoonlightTextButtonCompat(onClick = { opened = null }) { Text("收好了") }
             },
         )
     }

@@ -15,14 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,6 +49,10 @@ import me.rerere.tts.model.AudioFormat
 import me.rerere.tts.model.TTSRequest
 import me.rerere.tts.provider.TTSManager
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightComposeTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSlider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,7 +198,7 @@ fun VoiceStudioPage() {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(VoiceTonePresets.all.size) { index ->
                                     val option = VoiceTonePresets.all[index]
-                                    FilterChip(
+                                    MoonlightFilterChip(
                                         selected = option.id == toneId,
                                         onClick = {
                                             toneId = option.id
@@ -220,7 +220,7 @@ fun VoiceStudioPage() {
                 CardGroup(title = { Text("试一句") }) {
                     item(
                         headlineContent = {
-                            TextField(
+                            MoonlightComposeTextField(
                                 value = sample,
                                 onValueChange = { sample = it },
                                 modifier = Modifier.fillMaxWidth(),
@@ -230,7 +230,7 @@ fun VoiceStudioPage() {
                     )
                     item(
                         headlineContent = {
-                            Button(onClick = { playSample() }, modifier = Modifier.fillMaxWidth()) {
+                            MoonlightButton(onClick = { playSample() }, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (status.isBlank()) "试听" else status)
                             }
                         },
@@ -245,7 +245,7 @@ fun VoiceStudioPage() {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(VoiceMixStore.presets.size) { index ->
                                     val (preset, desc) = VoiceMixStore.presets[index]
-                                    FilterChip(
+                                    MoonlightFilterChip(
                                         selected = mix.presetName == preset.presetName,
                                         onClick = {
                                             // 预设管语速/音调/空间感/距离感，用户填的音色不丢
@@ -266,7 +266,7 @@ fun VoiceStudioPage() {
                 CardGroup(title = { Text("细调") }) {
                     item(
                         headlineContent = {
-                            TextField(
+                            MoonlightComposeTextField(
                                 value = mix.voice,
                                 onValueChange = {
                                     mix = mix.copy(voice = it)
@@ -285,7 +285,7 @@ fun VoiceStudioPage() {
                     item(
                         headlineContent = { Text("语速 ${"%.2f".format(mix.speed)}") },
                         supportingContent = {
-                            Slider(
+                            MoonlightSlider(
                                 value = mix.speed,
                                 onValueChange = { mix = mix.copy(speed = it, presetName = "自定义") },
                                 onValueChangeFinished = { VoiceMixStore.save(context, mix) },
@@ -296,7 +296,7 @@ fun VoiceStudioPage() {
                     item(
                         headlineContent = { Text("音调 ${"%.2f".format(mix.pitch)}") },
                         supportingContent = {
-                            Slider(
+                            MoonlightSlider(
                                 value = mix.pitch,
                                 onValueChange = { mix = mix.copy(pitch = it, presetName = "自定义") },
                                 onValueChangeFinished = { VoiceMixStore.save(context, mix) },
@@ -307,7 +307,7 @@ fun VoiceStudioPage() {
                     item(
                         headlineContent = { Text("空间感 ${(mix.reverb * 100).toInt()}%") },
                         supportingContent = {
-                            Slider(
+                            MoonlightSlider(
                                 value = mix.reverb,
                                 onValueChange = { mix = mix.copy(reverb = it, presetName = "自定义") },
                                 onValueChangeFinished = { VoiceMixStore.save(context, mix) },
@@ -318,7 +318,7 @@ fun VoiceStudioPage() {
                     item(
                         headlineContent = { Text("距离感 ${(mix.distance * 100).toInt()}%") },
                         supportingContent = {
-                            Slider(
+                            MoonlightSlider(
                                 value = mix.distance,
                                 onValueChange = { mix = mix.copy(distance = it, presetName = "自定义") },
                                 onValueChangeFinished = { VoiceMixStore.save(context, mix) },

@@ -21,22 +21,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,6 +70,11 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSegmentedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private fun formatDreamTime(at: Long): String {
     val dt = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
@@ -240,7 +240,7 @@ fun DreamPage() {
                             .clickable(role = Role.Button, onClick = onAdd),
                     )
                 } else {
-                    ExtendedFloatingActionButton(onClick = onAdd) {
+                    MoonlightExtendedFAB(onClick = onAdd) {
                         Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
                             if (tab == 0) " 记一条念头" else " 记一个梦",
@@ -257,10 +257,10 @@ fun DreamPage() {
                 ) {
                     listOf("念头 ${thoughts.size}", "梦 ${dreams.size + state.runs.count { it.status == "ok" }}")
                         .forEachIndexed { index, label ->
-                            SegmentedButton(
+                            MoonlightSegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(index, 2),
                                 selected = tab == index,
                                 onClick = { tab = index },
-                                shape = SegmentedButtonDefaults.itemShape(index, 2),
                             ) { Text(label) }
                         }
                 }
@@ -382,11 +382,11 @@ fun DreamPage() {
     }
 
     if (adding) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { adding = false },
             title = { Text(if (tab == 0) "记一条念头" else "记一个梦") },
             text = {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     label = { Text(if (tab == 0) "一句念头" else "一个梦") },
@@ -396,7 +396,7 @@ fun DreamPage() {
                 )
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         val t = draft.trim()
                         if (t.isNotEmpty()) {
@@ -412,7 +412,7 @@ fun DreamPage() {
                     enabled = draft.isNotBlank(),
                 ) { Text(if (tab == 0) "记下" else "写进去") }
             },
-            dismissButton = { TextButton(onClick = { adding = false }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { adding = false }) { Text("算了") } },
         )
     }
 }
@@ -460,15 +460,15 @@ private fun DreamSettingsSection(
                 },
             ) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
+                    MoonlightSegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(0, 2),
                         selected = auto.schedule != "quiet",
                         onClick = { onSave(auto.copy(schedule = "daily")) },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
                     ) { Text("按时间") }
-                    SegmentedButton(
+                    MoonlightSegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(1, 2),
                         selected = auto.schedule == "quiet",
                         onClick = { onSave(auto.copy(schedule = "quiet")) },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
                     ) { Text("安静后") }
                 }
             }
@@ -524,11 +524,11 @@ private fun DreamSettingsSection(
     if (showTime) {
         var text by remember { mutableStateOf(auto.dailyAt) }
         val valid = text.matches(Regex("^([01]\\d|2[0-3]):[0-5]\\d$"))
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showTime = false },
             title = { Text("每天几点做梦") },
             text = {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = text,
                     onValueChange = { text = it.trim() },
                     label = { Text("HH:mm，例如 23:30") },
@@ -539,7 +539,7 @@ private fun DreamSettingsSection(
                 )
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         onSave(auto.copy(dailyAt = text))
                         showTime = false
@@ -547,7 +547,7 @@ private fun DreamSettingsSection(
                     enabled = valid,
                 ) { Text("定下") }
             },
-            dismissButton = { TextButton(onClick = { showTime = false }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { showTime = false }) { Text("算了") } },
         )
     }
 
@@ -555,11 +555,11 @@ private fun DreamSettingsSection(
         var text by remember { mutableStateOf(auto.quietMinutes.toString()) }
         val minutes = text.toIntOrNull()
         val valid = minutes != null && minutes in 10..720
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showQuiet = false },
             title = { Text("安静多久后做梦") },
             text = {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = text,
                     onValueChange = { text = it.filter { c -> c.isDigit() }.take(3) },
                     label = { Text("分钟，10–720") },
@@ -570,7 +570,7 @@ private fun DreamSettingsSection(
                 )
             },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         onSave(auto.copy(quietMinutes = minutes ?: auto.quietMinutes))
                         showQuiet = false
@@ -578,7 +578,7 @@ private fun DreamSettingsSection(
                     enabled = valid,
                 ) { Text("定下") }
             },
-            dismissButton = { TextButton(onClick = { showQuiet = false }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { showQuiet = false }) { Text("算了") } },
         )
     }
 }
@@ -667,7 +667,7 @@ private fun DreamRunCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
-                                TextButton(onClick = { onDelete(index) }) { Text("删掉") }
+                                MoonlightTextButtonCompat(onClick = { onDelete(index) }) { Text("删掉") }
                             }
                             item.error.startsWith("已从记忆库删除") -> Text(
                                 "已从记忆库删除",
@@ -682,8 +682,8 @@ private fun DreamRunCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                TextButton(onClick = { onAccept(index) }) { Text("收下") }
-                                TextButton(onClick = { onSkip(index) }) { Text("跳过") }
+                                MoonlightTextButtonCompat(onClick = { onAccept(index) }) { Text("收下") }
+                                MoonlightTextButtonCompat(onClick = { onSkip(index) }) { Text("跳过") }
                             }
                         }
                     }

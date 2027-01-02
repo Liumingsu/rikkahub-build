@@ -22,10 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -45,6 +43,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 // ---------- 配色：月光紫 + 白 ----------
 internal val MoonPurple = MoonlightTokens.Accent
@@ -223,9 +223,8 @@ private fun MonthPickerDialog(
     var month by remember { mutableStateOf(YearMonth.from(initial)) }
     val today = remember { LocalDate.now() }
 
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
         title = null,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,7 +327,7 @@ private fun MonthPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭", color = MoonPurpleDeep) }
+            MoonlightTextButtonCompat(onClick = onDismiss) { Text("关闭", color = MoonPurpleDeep) }
         },
     )
 }

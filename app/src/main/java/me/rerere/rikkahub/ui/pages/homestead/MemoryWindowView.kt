@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +54,7 @@ import me.rerere.rikkahub.data.homestead.MemoryTown
 import me.rerere.rikkahub.data.homestead.MemoryWindow
 import me.rerere.rikkahub.data.homestead.MemoryWindowStore
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
 
 private val Ink = MoonlightTokens.Ink
 private val Paper = MoonlightTokens.BgTop
@@ -193,7 +193,7 @@ private fun MemoryWindowHeader(onBack: () -> Unit, total: Int, houses: Int) {
 private fun LoadingWindows() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = LampWarm)
+            MoonlightCircularProgressIndicator()
             Spacer(Modifier.height(12.dp))
             Text("正在把往昔摆进窗里", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
         }

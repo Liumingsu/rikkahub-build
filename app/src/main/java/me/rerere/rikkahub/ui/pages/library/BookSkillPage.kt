@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 书 → 章节技能卡（读书笔记）→ 收入记忆。
@@ -65,7 +65,7 @@ internal fun BookSkillPage(
                             )
                         }
                     },
-                    navigationIcon = { TextButton(onClick = onClose) { Text("返回") } },
+                    navigationIcon = { MoonlightTextButtonCompat(onClick = onClose) { Text("返回") } },
                     colors = MoonlightTopBarColors,
                 )
             },
@@ -100,7 +100,7 @@ internal fun BookSkillPage(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         item {
-                            TextButton(
+                            MoonlightTextButtonCompat(
                                 onClick = { vm.open(-1) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -112,7 +112,7 @@ internal fun BookSkillPage(
                             }
                         }
                         items(vm.chapterTitles.size) { i ->
-                            TextButton(
+                            MoonlightTextButtonCompat(
                                 onClick = { vm.open(i) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -145,9 +145,9 @@ internal fun BookSkillPage(
                     }
                 },
                 navigationIcon = {
-                    TextButton(onClick = { vm.backToChapters() }) { Text("章节") }
+                    MoonlightTextButtonCompat(onClick = { vm.backToChapters() }) { Text("章节") }
                 },
-                actions = { TextButton(onClick = onClose) { Text("关闭") } },
+                actions = { MoonlightTextButtonCompat(onClick = onClose) { Text("关闭") } },
                 colors = MoonlightTopBarColors,
             )
         },
@@ -191,14 +191,14 @@ internal fun BookSkillPage(
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(enabled = !vm.busy, onClick = { vm.generateDraft(sel) }) {
+                MoonlightTextButtonCompat(enabled = !vm.busy, onClick = { vm.generateDraft(sel) }) {
                     Text(if (vm.card == null) "生成草稿" else "重新生成草稿")
                 }
-                TextButton(enabled = !vm.busy, onClick = { vm.summarizeWithModel(sel) }) {
+                MoonlightTextButtonCompat(enabled = !vm.busy, onClick = { vm.summarizeWithModel(sel) }) {
                     Text("让模型总结")
                 }
             }
-            TextButton(
+            MoonlightTextButtonCompat(
                 enabled = !vm.busy && vm.card != null,
                 onClick = { vm.saveToMemory() },
                 modifier = Modifier.fillMaxWidth(),

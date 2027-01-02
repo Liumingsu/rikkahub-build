@@ -35,16 +35,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
@@ -92,6 +88,11 @@ import me.rerere.ui.components.Tooltip
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSecondaryButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
 
 /**
  * 一个媒体创作会话：一条时间线，最新的记录在最下面，紧挨着输入区，上一轮的产出可以直接放回输入区继续用。
@@ -176,7 +177,7 @@ fun MediaCreationPage(id: String) {
                     if (selectedNodes == null && nodes.itemCount > 0) {
                         val label = stringResource(R.string.media_creation_page_select)
                         Tooltip(tooltip = { Text(label) }) {
-                            IconButton(onClick = { vm.startSelection() }) {
+                            MoonlightIconButtonCompat(onClick = { vm.startSelection() }) {
                                 Icon(HugeIcons.CheckList, contentDescription = label)
                             }
                         }
@@ -396,9 +397,8 @@ private fun TimelineEmpty(
                 style = MaterialTheme.typography.titleMediumEmphasized,
                 textAlign = TextAlign.Center,
             )
-            Button(
+            MoonlightButton(
                 onClick = onOpenMediaSettings,
-                shapes = ButtonDefaults.shapes(),
             ) {
                 Text(stringResource(R.string.media_creation_page_go_configure))
             }
@@ -437,13 +437,12 @@ private fun MediaCreationSelectionBar(
         ) {
             val exitLabel = stringResource(R.string.media_creation_page_exit_selection)
             Tooltip(tooltip = { Text(exitLabel) }) {
-                IconButton(onClick = { vm.endSelection() }) {
+                MoonlightIconButtonCompat(onClick = { vm.endSelection() }) {
                     Icon(HugeIcons.Cancel01, contentDescription = exitLabel)
                 }
             }
-            TextButton(
+            MoonlightTextButtonCompat(
                 onClick = { if (allSelected) vm.clearSelection() else vm.selectAll() },
-                shapes = ButtonDefaults.shapes(),
             ) {
                 Text(
                     stringResource(
@@ -452,7 +451,7 @@ private fun MediaCreationSelectionBar(
                 )
             }
             Spacer(Modifier.weight(1f))
-            FilledTonalButton(
+            MoonlightTonalButton(
                 onClick = {
                     scope.launch {
                         saving = true
@@ -464,7 +463,6 @@ private fun MediaCreationSelectionBar(
                     }
                 },
                 enabled = selectedCount > 0 && !saving,
-                shapes = ButtonDefaults.shapes(),
                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
             ) {
                 Icon(HugeIcons.Download01, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
@@ -473,20 +471,13 @@ private fun MediaCreationSelectionBar(
                     stringResource(if (saving) R.string.media_creation_page_saving else R.string.media_creation_page_save)
                 )
             }
-            Button(
+            MoonlightSecondaryButton(
+                text = stringResource(R.string.delete),
                 onClick = onDelete,
                 enabled = selectedCount > 0 && !saving,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-            ) {
-                Icon(HugeIcons.Delete01, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.delete))
-            }
+                icon = HugeIcons.Delete01,
+                danger = true,
+            )
         }
     }
 }

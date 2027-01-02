@@ -46,17 +46,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -127,6 +124,9 @@ import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.LocalMaterialPhotoBackdrop
 import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
 import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSlider
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /** 游戏网格里的一项。 */
 private data class GameEntry(
@@ -451,20 +451,17 @@ fun GamesHubPage() {
     }
 
     if (dialogMessage.isNotBlank()) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { dialogMessage = "" },
             confirmButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = { dialogMessage = "" },
-                    colors = ButtonDefaults.textButtonColors(contentColor = skin.gold),
                 ) {
                     Text("知道了")
                 }
             },
             title = { Text("先歇一会儿", color = skin.textPrimary) },
             text = { Text(dialogMessage, color = skin.textSecondary) },
-            containerColor = skin.dialogFill,
-            shape = RoundedCornerShape(26.dp),
         )
     }
 }
@@ -976,7 +973,7 @@ private fun GamesEditContent(
                 )
             }
             Text(
-                text = "只切换游戏页的深浅皮肤，不影响其它页面；默认跟随系统。选中后预览和整页立即换成对应皮肤，点「完成」保存，点「取消」还原。",
+                text = "只切换游戏页的月白皮肤档位，不影响其它页面；两档均为白 + 月光紫浅色底，深色档仅收低光晕与星尘，不会变成黑夜底色。默认跟随系统，点「完成」保存，点「取消」还原。",
                 color = skin.textSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1057,18 +1054,11 @@ private fun GamesEditContent(
                     maxLines = 1,
                 )
             }
-            Slider(
+            MoonlightSlider(
                 value = draft.tileSize.toFloat(),
                 onValueChange = { onTileSizeChange(it.roundToInt()) },
                 valueRange = GAMES_TILE_SIZE_MIN.toFloat()..GAMES_TILE_SIZE_MAX.toFloat(),
                 steps = GAMES_TILE_SIZE_MAX - GAMES_TILE_SIZE_MIN - 1,
-                colors = SliderDefaults.colors(
-                    thumbColor = skin.gold,
-                    activeTrackColor = skin.gold.copy(alpha = 0.85f),
-                    inactiveTrackColor = skin.hairline,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -1119,18 +1109,11 @@ private fun GamesEditContent(
                     maxLines = 1,
                 )
             }
-            Slider(
+            MoonlightSlider(
                 value = draft.iconSize.toFloat(),
                 onValueChange = { onIconSizeChange(it.roundToInt()) },
                 valueRange = GAMES_ICON_SIZE_MIN.toFloat()..GAMES_ICON_SIZE_MAX.toFloat(),
                 steps = GAMES_ICON_SIZE_MAX - GAMES_ICON_SIZE_MIN - 1,
-                colors = SliderDefaults.colors(
-                    thumbColor = skin.gold,
-                    activeTrackColor = skin.gold.copy(alpha = 0.85f),
-                    inactiveTrackColor = skin.hairline,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -1198,10 +1181,10 @@ private fun GamesEditContent(
     }
 }
 
-/** 深浅外观面板右上角的当前选择文案，与三个胶囊一一对应。 */
+/** 深浅外观面板右上角的当前选择文案，与三个胶囊一一对应（两档均为月白皮肤，仅光晕强弱不同）。 */
 private fun gamesThemeModeLabel(mode: String): String = when (mode) {
     GAMES_THEME_LIGHT -> "浅色 · 雾光"
-    GAMES_THEME_DARK -> "深色 · 夜色"
+    GAMES_THEME_DARK -> "深色 · 柔光"
     else -> "跟随系统"
 }
 

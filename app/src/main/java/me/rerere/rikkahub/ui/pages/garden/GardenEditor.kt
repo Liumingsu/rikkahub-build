@@ -20,11 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +46,10 @@ import me.rerere.rikkahub.data.garden.GardenEntry
 import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @Composable
 internal fun GardenEditor(
@@ -201,7 +201,7 @@ internal fun GardenEditor(
 
             if (kind == GardenKind.LETTER || kind == GardenKind.DIARY) {
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = unlockDays,
                     onValueChange = { input -> unlockDays = input.filter { it.isDigit() }.take(4) },
                     modifier = Modifier.fillMaxWidth(),
@@ -289,7 +289,7 @@ internal fun GardenEditor(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = commentText,
                     onValueChange = { commentText = it.take(2000) },
                     modifier = Modifier.fillMaxWidth(),
@@ -300,7 +300,7 @@ internal fun GardenEditor(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = { submitComment() },
                         enabled = commentText.isNotBlank(),
                     ) {
@@ -330,9 +330,8 @@ internal fun GardenEditor(
     }
 
     if (askDelete && entry != null) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { askDelete = false },
-            containerColor = Color.White,
             title = {
                 Text(
                     if (kind == GardenKind.DIARY) "删掉这篇日记？" else "删掉这条${kind.label}？",
@@ -351,7 +350,7 @@ internal fun GardenEditor(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     // 日记走「当天可恢复」的软删；其它类型仍由 GardenStore 硬删。
                     GardenStore.remove(context, assistantId, entry.id)
                     askDelete = false
@@ -359,7 +358,7 @@ internal fun GardenEditor(
                 }) { Text("删掉", color = Color(0xFFC96A6A)) }
             },
             dismissButton = {
-                TextButton(onClick = { askDelete = false }) { Text("算了", color = GardenMuted) }
+                MoonlightTextButtonCompat(onClick = { askDelete = false }) { Text("算了", color = GardenMuted) }
             },
         )
     }
@@ -396,7 +395,7 @@ private fun DiarySettingsPanel(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Switch(
+            MoonlightSwitch(
                 checked = recallExcluded,
                 onCheckedChange = onRecallExcludedChange,
             )

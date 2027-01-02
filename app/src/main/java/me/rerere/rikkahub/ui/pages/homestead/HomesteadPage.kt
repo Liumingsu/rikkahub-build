@@ -29,13 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +67,9 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
 import me.rerere.rikkahub.ui.theme.MoonlightTokens
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 家园 · 海边的小院。
@@ -464,7 +464,7 @@ private fun TopBar(hazeState: HazeState, hour: Int, minute: Int, onBack: () -> U
             color = Color.Transparent,
             modifier = Modifier.moonlightGlass(hazeState = hazeState, shape = RoundedCornerShape(50), radius = 10.dp),
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            MoonlightIconButtonCompat(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(HugeIcons.ArrowLeft01, contentDescription = "返回", tint = MoonlightTokens.AccentInk)
             }
         }
@@ -542,7 +542,7 @@ private fun GardenDialog(
     }
     val maybe = Garden.pollinate(blooming)
 
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("花圃") },
         text = {
@@ -592,10 +592,10 @@ private fun GardenDialog(
                                 )
                             }
                             when (stage) {
-                                is Garden.Stage.Blooming -> TextButton(onClick = { onPick(index) }) {
+                                is Garden.Stage.Blooming -> MoonlightTextButtonCompat(onClick = { onPick(index) }) {
                                     Text("摘")
                                 }
-                                is Garden.Stage.Seeded -> TextButton(onClick = { onHarvest(index) }) {
+                                is Garden.Stage.Seeded -> MoonlightTextButtonCompat(onClick = { onHarvest(index) }) {
                                     Text("收籽")
                                 }
                                 else -> Unit
@@ -622,7 +622,7 @@ private fun GardenDialog(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    TextButton(onClick = onOpenCodex) { Text("图鉴 ${state.unlocked.size}/${Garden.all(LocalContext.current).size}") }
+                    MoonlightTextButtonCompat(onClick = onOpenCodex) { Text("图鉴 ${state.unlocked.size}/${Garden.all(LocalContext.current).size}") }
                 }
                 Text(
                     text = state.seeds.joinToString("  ") {
@@ -638,14 +638,14 @@ private fun GardenDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.seeds.take(4).forEach { bag ->
-                        TextButton(onClick = { onPlant(bag.kind) }) {
+                        MoonlightTextButtonCompat(onClick = { onPlant(bag.kind) }) {
                             Text(Garden.species(bag.kind)?.name ?: bag.kind)
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.seeds.drop(4).take(4).forEach { bag ->
-                        TextButton(onClick = { onPlant(bag.kind) }) {
+                        MoonlightTextButtonCompat(onClick = { onPlant(bag.kind) }) {
                             Text(Garden.species(bag.kind)?.name ?: bag.kind)
                         }
                     }
@@ -667,9 +667,9 @@ private fun GardenDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = { onFastForward(6f) }) { Text("+6 小时") }
-                    TextButton(onClick = { onFastForward(24f) }) { Text("+24 小时") }
-                    TextButton(onClick = { onFastForward(72f) }) { Text("+3 天") }
+                    MoonlightTextButtonCompat(onClick = { onFastForward(6f) }) { Text("+6 小时") }
+                    MoonlightTextButtonCompat(onClick = { onFastForward(24f) }) { Text("+24 小时") }
+                    MoonlightTextButtonCompat(onClick = { onFastForward(72f) }) { Text("+3 天") }
                 }
 
                 Text(
@@ -679,8 +679,8 @@ private fun GardenDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onWater) { Text("浇点水") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("先看着") } },
+        confirmButton = { MoonlightTextButtonCompat(onClick = onWater) { Text("浇点水") } },
+        dismissButton = { MoonlightTextButtonCompat(onClick = onDismiss) { Text("先看着") } },
     )
 
 }
@@ -696,7 +696,7 @@ private fun FireDialog(state: HomesteadState, onAddFuel: () -> Unit, onDismiss: 
         "out" -> "灭了，留一摊灰"
         else -> "还没点"
     }
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("篝火") },
         text = {
@@ -710,18 +710,18 @@ private fun FireDialog(state: HomesteadState, onAddFuel: () -> Unit, onDismiss: 
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onAddFuel) { Text("添一把柴") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("让它烧着") } },
+        confirmButton = { MoonlightTextButtonCompat(onClick = onAddFuel) { Text("添一把柴") } },
+        dismissButton = { MoonlightTextButtonCompat(onClick = onDismiss) { Text("让它烧着") } },
     )
 }
 
 @Composable
 private fun SimpleDialog(title: String, body: String, onDismiss: () -> Unit) {
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("好") } },
+        confirmButton = { MoonlightTextButtonCompat(onClick = onDismiss) { Text("好") } },
     )
 }
 

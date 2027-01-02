@@ -11,10 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -37,6 +34,9 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.rikkahub.data.sticker.StickerStore
 import me.rerere.rikkahub.data.sticker.matchesQuery
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightModalBottomSheet
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
 
 /**
  * 聊天输入栏「表情」弹层：从本地表情库点一张，把原图作为聊天附件发出去。
@@ -57,7 +57,7 @@ fun StickerPickerSheet(
         StickerStore.ensureLoaded(context)
     }
 
-    ModalBottomSheet(
+    MoonlightModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
@@ -71,7 +71,7 @@ fun StickerPickerSheet(
                 .padding(bottom = 16.dp),
         ) {
             Text("表情包", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
+            MoonlightOutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier
@@ -81,7 +81,7 @@ fun StickerPickerSheet(
                 leadingIcon = { Icon(HugeIcons.Search01, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        MoonlightIconButtonCompat(onClick = { query = "" }) {
                             Icon(HugeIcons.Cancel01, contentDescription = "清空")
                         }
                     }

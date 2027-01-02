@@ -26,18 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +66,14 @@ import me.rerere.hugeicons.stroke.Time02
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.heartbeat.HeartbeatTimeline
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightLinearProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private val heartbeatTimeFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
 
@@ -179,14 +179,14 @@ fun HeartbeatLoopPage() {
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 vm.changeInterval(-5)
                             },
                             enabled = state.intervalMinutes > state.minIntervalMinutes,
                         ) { Text("− 5") }
                         Text("${state.intervalMinutes} 分", style = MaterialTheme.typography.titleMedium)
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 vm.changeInterval(5)
                             },
@@ -195,7 +195,7 @@ fun HeartbeatLoopPage() {
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = intervalInput,
                             onValueChange = { value -> intervalInput = value.filter { it.isDigit() } },
                             label = { Text("默认间隔（分钟）") },
@@ -204,7 +204,7 @@ fun HeartbeatLoopPage() {
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(8.dp))
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = maxWakesInput,
                             onValueChange = { value -> maxWakesInput = value.filter { it.isDigit() } },
                             label = { Text("连续上限（次）") },
@@ -220,7 +220,7 @@ fun HeartbeatLoopPage() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
+                    MoonlightOutlinedButton(
                         onClick = {
                             vm.setSchedule(
                                 intervalMinutes = intervalInput.toIntOrNull() ?: state.intervalMinutes,
@@ -232,7 +232,7 @@ fun HeartbeatLoopPage() {
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("保存时间与次数") }
                     Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
+                    MoonlightOutlinedButton(
                         onClick = {
                             vm.tickNow()
                         },
@@ -240,7 +240,7 @@ fun HeartbeatLoopPage() {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (manualBusy) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            MoonlightCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(HugeIcons.Pulse01, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
@@ -330,7 +330,7 @@ fun HeartbeatLoopPage() {
                 }
             }
             item {
-                OutlinedButton(
+                MoonlightOutlinedButton(
                     onClick = { nav.navigate(Screen.HeartbeatLog) },
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 ) {
@@ -346,14 +346,14 @@ fun HeartbeatLoopPage() {
     }
     if (showRestartConfirm) {
         MaterialTheme(colorScheme = HeartbeatPageColors) {
-            AlertDialog(
+            MoonlightAlertDialog(
                 onDismissRequest = { showRestartConfirm = false },
                 title = { Text("重新从头读？") },
                 text = {
                     Text("现在留下的分段摘要会先备份到本机，再从第一条开始，按新的方式重读并合成一篇压缩总摘要。往昔与旧心跳的原文不会删除。")
                 },
                 confirmButton = {
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             showRestartConfirm = false
                             vm.restartSelfRead()
@@ -361,7 +361,7 @@ fun HeartbeatLoopPage() {
                     ) { Text("重新读") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showRestartConfirm = false }) { Text("先不") }
+                    MoonlightTextButtonCompat(onClick = { showRestartConfirm = false }) { Text("先不") }
                 },
             )
         }
@@ -584,7 +584,7 @@ private fun HeartbeatStatusCard(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(checked = enabled, onCheckedChange = null)
+            MoonlightSwitch(checked = enabled, onCheckedChange = null)
         }
     }
 }
@@ -638,7 +638,7 @@ private fun HeartbeatReadCard(
             )
             if (legacy) {
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
+                MoonlightButton(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
                     Text("重新从头读")
                 }
             }
@@ -667,7 +667,7 @@ private fun HeartbeatReadCard(
         }
         Spacer(Modifier.height(8.dp))
         if (read.running) {
-            LinearProgressIndicator(
+            MoonlightLinearProgressIndicator(
                 progress = {
                     if (read.totalItems == 0) 0f
                     else (read.coveredCount.toFloat() / read.totalItems.toFloat()).coerceIn(0f, 1f)
@@ -702,18 +702,18 @@ private fun HeartbeatReadCard(
         }
         Spacer(Modifier.height(12.dp))
         if (read.running) {
-            OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
+            MoonlightOutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
                 Text("先停下")
             }
         } else if (legacy) {
-            Button(
+            MoonlightButton(
                 onClick = onRestart,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("重新从头读")
             }
         } else {
-            Button(
+            MoonlightButton(
                 onClick = onStart,
                 enabled = read.remainingBatches > 0 || read.needsFinalSummary,
                 modifier = Modifier.fillMaxWidth(),
@@ -728,7 +728,7 @@ private fun HeartbeatReadCard(
                 )
             }
             if (read.coveredCount > 0 || read.rounds.isNotEmpty()) {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = onRestart,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("重新从头读") }

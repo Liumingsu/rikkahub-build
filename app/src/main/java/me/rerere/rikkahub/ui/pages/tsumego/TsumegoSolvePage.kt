@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,6 +60,7 @@ import me.rerere.rikkahub.ui.pages.gogame.loadBoardAlpha
 import me.rerere.rikkahub.ui.pages.gogame.loadGoSkin
 import me.rerere.rikkahub.ui.pages.gogame.paletteOf
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 做题的整页界面，跟对局共用同一套星轨背景和棋盘。
@@ -419,7 +419,7 @@ fun TsumegoSolvePage(
                     modifier = Modifier.weight(1f),
                 )
                 if (wrongCount >= 2 && !solved && !revealed) {
-                    TextButton(onClick = { revealed = true }) {
+                    MoonlightTextButtonCompat(onClick = { revealed = true }) {
                         Text("看一眼答案", color = pal.accent, fontSize = 12.sp)
                     }
                 }
@@ -483,13 +483,13 @@ fun TsumegoSolvePage(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { restart() }) {
+                MoonlightTextButtonCompat(onClick = { restart() }) {
                     Text("重来", color = pal.chipSub, fontSize = 13.sp)
                 }
-                TextButton(onClick = onClose) {
+                MoonlightTextButtonCompat(onClick = onClose) {
                     Text("关掉", color = pal.chipSub, fontSize = 13.sp)
                 }
-                TextButton(onClick = { askHim() }) {
+                MoonlightTextButtonCompat(onClick = { askHim() }) {
                     Text("问先生", color = pal.accent, fontSize = 13.sp)
                 }
             }

@@ -24,17 +24,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -78,6 +75,9 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 private val BoardColor = Color(0xFFE3C08A)
 private val LineColor = Color(0xFF6B4F2A)
@@ -147,7 +147,7 @@ fun TsumegoPage() {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { picker.launch(arrayOf("*/*")) }) {
+            MoonlightExtendedFAB(onClick = { picker.launch(arrayOf("*/*")) }) {
                 Text("导入 SGF")
             }
         },
@@ -268,7 +268,7 @@ private fun NumberPickerDialog(
     onPick: (TsumegoProblem) -> Unit,
     onClose: () -> Unit,
 ) {
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onClose,
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -308,6 +308,6 @@ private fun NumberPickerDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("关掉") } },
+        confirmButton = { MoonlightTextButtonCompat(onClick = onClose) { Text("关掉") } },
     )
 }

@@ -14,15 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +48,9 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -240,7 +240,7 @@ fun ChengyuPage() {
             }
 
             if (state.over) {
-                Button(onClick = { resetGame() }, modifier = Modifier.fillMaxWidth()) {
+                MoonlightButton(onClick = { resetGame() }, modifier = Modifier.fillMaxWidth()) {
                     Text("再来一局")
                 }
             } else if (state.isHerTurn()) {
@@ -250,7 +250,7 @@ fun ChengyuPage() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = input,
                     onValueChange = {
                         input = it
@@ -269,14 +269,14 @@ fun ChengyuPage() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(onClick = { submitHer() }) { Text("接上") }
+                    MoonlightButton(onClick = { submitHer() }) { Text("接上") }
                     if (state.moves.isNotEmpty()) {
-                        TextButton(onClick = { skipHer() }) { Text("这轮跳过") }
+                        MoonlightTextButtonCompat(onClick = { skipHer() }) { Text("这轮跳过") }
                     }
                 }
             } else {
                 Text("等先生通过聊天接一个（它会用工具接龙），接完这里会自动刷新。")
-                Button(onClick = { fallbackForHim() }, modifier = Modifier.fillMaxWidth()) {
+                MoonlightButton(onClick = { fallbackForHim() }, modifier = Modifier.fillMaxWidth()) {
                     Text("替先生随便接一个")
                 }
             }
@@ -314,7 +314,7 @@ fun ChengyuPage() {
             }
 
             if (!state.over && state.moves.isNotEmpty()) {
-                TextButton(onClick = { resetGame() }) { Text("重开一局") }
+                MoonlightTextButtonCompat(onClick = { resetGame() }) { Text("重开一局") }
             }
 
             Text(

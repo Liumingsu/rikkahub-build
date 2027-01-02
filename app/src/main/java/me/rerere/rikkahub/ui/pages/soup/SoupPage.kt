@@ -21,18 +21,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +67,10 @@ import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 海龟汤：云端题库（/rest/soup 的 397 道）优先，拉不到时回落到内置的 8 道小题。
@@ -161,7 +161,7 @@ fun SoupPage() {
             }
 
             item(key = "search") {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -185,14 +185,14 @@ fun SoupPage() {
                         contentPadding = PaddingValues(horizontal = 2.dp),
                     ) {
                         item(key = "diff-all") {
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = difficulty.isEmpty(),
                                 onClick = { difficulty = "" },
                                 label = { Text("全部") },
                             )
                         }
                         items(difficulties, key = { "diff-$it" }) { item ->
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = difficulty == item,
                                 onClick = { difficulty = item },
                                 label = { Text(item) },
@@ -236,13 +236,13 @@ fun SoupPage() {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
                             ) {
-                                TextButton(
+                                MoonlightTextButtonCompat(
                                     onClick = {
                                         SoupStore.clearCurrent(context, assistantId)
                                         reload()
                                     },
                                 ) { Text("换一碗") }
-                                TextButton(onClick = { playing = currentPuzzle }) {
+                                MoonlightTextButtonCompat(onClick = { playing = currentPuzzle }) {
                                     Text("接着猜")
                                 }
                             }
@@ -295,7 +295,7 @@ fun SoupPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         enabled = !refreshing,
                         onClick = {
                             refreshing = true
@@ -342,7 +342,7 @@ fun SoupPage() {
 
     playing?.let { puzzle ->
         val mine = state.current?.takeIf { it.puzzleId == puzzle.id }
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { playing = null },
             title = { Text(puzzle.title) },
             text = {
@@ -370,7 +370,7 @@ fun SoupPage() {
                 }
             },
             dismissButton = {
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = {
                         playing = null
                         reveal(puzzle)
@@ -378,7 +378,7 @@ fun SoupPage() {
                 ) { Text("看汤底") }
             },
             confirmButton = {
-                TextButton(onClick = { playing = null }) { Text("知道了") }
+                MoonlightTextButtonCompat(onClick = { playing = null }) { Text("知道了") }
             },
         )
     }
@@ -510,7 +510,7 @@ private fun SoupCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                MoonlightTextButtonCompat(
                     onClick = onStart,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 ) { Text("开局") }
@@ -527,7 +527,7 @@ private fun SoupDetailDialog(
     onStart: () -> Unit,
 ) {
     var showSolution by remember(puzzle.id) { mutableStateOf(false) }
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(puzzle.title) },
         text = {
@@ -552,15 +552,15 @@ private fun SoupDetailDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    TextButton(onClick = { showSolution = true }) { Text("我还没猜，先看汤底") }
+                    MoonlightTextButtonCompat(onClick = { showSolution = true }) { Text("我还没猜，先看汤底") }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onStart) { Text("开局") }
+            MoonlightTextButtonCompat(onClick = onStart) { Text("开局") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("收起") }
+            MoonlightTextButtonCompat(onClick = onDismiss) { Text("收起") }
         },
     )
 }

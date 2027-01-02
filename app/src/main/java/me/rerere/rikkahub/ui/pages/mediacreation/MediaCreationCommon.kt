@@ -17,12 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +52,9 @@ import me.rerere.rikkahub.data.model.MediaCreationParams
 import me.rerere.rikkahub.data.model.MediaCreationStatus
 import me.rerere.rikkahub.utils.getActivity
 import java.io.File
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 internal val ImageRole.label: String
     @Composable get() = when (this) {
@@ -232,11 +232,11 @@ internal fun RenameSessionDialog(
     onDismiss: () -> Unit,
 ) {
     var title by remember { mutableStateOf(initialTitle) }
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.media_creation_page_rename_session)) },
         text = {
-            OutlinedTextField(
+            MoonlightOutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
                 singleLine = true,
@@ -244,12 +244,12 @@ internal fun RenameSessionDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(title) }) {
+            MoonlightTextButtonCompat(onClick = { onConfirm(title) }) {
                 Text(stringResource(R.string.confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            MoonlightTextButtonCompat(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },

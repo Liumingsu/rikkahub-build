@@ -18,15 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -55,6 +51,10 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -210,7 +210,7 @@ fun ErshidianPage() {
 
             PuzzleCard(state)
 
-            OutlinedTextField(
+            MoonlightOutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -226,7 +226,7 @@ fun ErshidianPage() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                MoonlightButton(
                     onClick = { submit() },
                     enabled = !state.herSolved && input.isNotBlank(),
                     modifier = Modifier
@@ -241,7 +241,7 @@ fun ErshidianPage() {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                FilledTonalButton(
+                MoonlightTonalButton(
                     onClick = { askHint() },
                     modifier = Modifier
                         .weight(1f)
@@ -311,7 +311,7 @@ fun ErshidianPage() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FilledTonalButton(
+                MoonlightTonalButton(
                     onClick = { startNewRound() },
                     modifier = Modifier
                         .weight(1f)
@@ -324,7 +324,7 @@ fun ErshidianPage() {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                OutlinedButton(
+                MoonlightOutlinedButton(
                     onClick = {
                         input = ""
                         message = ""

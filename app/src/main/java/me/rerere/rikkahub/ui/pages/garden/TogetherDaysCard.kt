@@ -15,7 +15,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +33,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import me.rerere.rikkahub.data.game.TogetherDays
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 「在一起的第 N 天」小卡片，首页和后花园都能直接放。
@@ -127,7 +127,7 @@ fun TogetherDaysCard(modifier: Modifier = Modifier) {
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     // DatePicker 选中的是「所选日期在 UTC 的零点」的毫秒；
                     // 先按 UTC 取年月日再存成本地日历日，避免东八区错一天。
                     pickerState.selectedDateMillis?.let { utcMillis ->
@@ -141,7 +141,7 @@ fun TogetherDaysCard(modifier: Modifier = Modifier) {
                 }) { Text("就是这天") }
             },
             dismissButton = {
-                TextButton(onClick = { showPicker = false }) { Text("先不改") }
+                MoonlightTextButtonCompat(onClick = { showPicker = false }) { Text("先不改") }
             },
         ) {
             DatePicker(

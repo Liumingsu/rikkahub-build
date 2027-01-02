@@ -42,7 +42,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,6 +72,7 @@ import me.rerere.rikkahub.data.homestead.KitchenHit
 import me.rerere.rikkahub.data.homestead.KitchenRecipe
 import me.rerere.rikkahub.data.homestead.KitchenStore
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
 
 // 颜色借鉴 munch-kitchenette 的暖纸 + 墨棕 + 番茄红配色（只借配色思路，数值按可读性微调）。
 private val KitchenInk = MoonlightTokens.Ink
@@ -489,7 +489,7 @@ private fun RecipeBookScreen(
         }
 
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
+        MoonlightOutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,

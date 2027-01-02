@@ -22,17 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +61,10 @@ import me.rerere.rikkahub.data.ears.EarsSegment
 import me.rerere.rikkahub.data.ears.EarsStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 「语音分析」页：选一段本地声音，离线看时长、响度曲线、音高和语速。
@@ -163,7 +163,7 @@ fun EarsPage(initialSource: String? = null) {
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    MoonlightButton(
                         onClick = {
                             if (!analyzing) picker.launch(arrayOf("audio/*"))
                         },
@@ -194,7 +194,7 @@ fun EarsPage(initialSource: String? = null) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            MoonlightCircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                             Text("正在听这段声音……", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -413,7 +413,7 @@ fun EarsPage(initialSource: String? = null) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = transcript,
                         onValueChange = { transcript = it.take(4000) },
                         modifier = Modifier.fillMaxWidth(),
@@ -451,7 +451,7 @@ fun EarsPage(initialSource: String? = null) {
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 EarsStore.clear(context)
                                 history = emptyList()

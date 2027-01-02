@@ -17,19 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,6 +57,12 @@ import org.koin.compose.koinInject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 「任意门」：写一句话，用当前聊天模型做一个能离线打开的 HTML 小应用。
@@ -178,7 +178,7 @@ fun AnyDoorPage() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = prompt,
                             onValueChange = { value -> prompt = value.take(AnyDoorGenerator.MAX_PROMPT_CHARS) },
                             modifier = Modifier.fillMaxWidth(),
@@ -188,17 +188,16 @@ fun AnyDoorPage() {
                             shape = RoundedCornerShape(20.dp),
                             enabled = !busy,
                         )
-                        Button(
+                        MoonlightButton(
                             onClick = { generate() },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                         ) {
                             if (busy) {
-                                CircularProgressIndicator(
+                                MoonlightCircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
                                 )
                                 Text("正在生成…", modifier = Modifier.padding(start = 8.dp))
                             } else {
@@ -262,20 +261,20 @@ fun AnyDoorPage() {
     }
 
     pendingDelete?.let { app ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除这个小应用？") },
             text = {
                 Text("「${app.title.ifBlank { "我的小页面" }}」和它的网页文件会一起删掉，删了找不回来。")
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     pendingDelete = null
                     delete(app)
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { pendingDelete = null }) { Text("算了") }
             },
         )
     }
@@ -319,7 +318,7 @@ private fun AnyDoorAppCard(app: AnyDoorApp, onOpen: () -> Unit, onDelete: () -> 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = onDelete) {
+            MoonlightIconButtonCompat(onClick = onDelete) {
                 Icon(
                     HugeIcons.Delete02,
                     contentDescription = "删除",
@@ -361,7 +360,7 @@ private fun AnyDoorViewerPage(app: AnyDoorApp, onBack: () -> Unit) {
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    MoonlightIconButtonCompat(onClick = onBack) {
                         Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
                     }
                 },

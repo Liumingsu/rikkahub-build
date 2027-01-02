@@ -25,27 +25,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
@@ -83,6 +74,15 @@ import me.rerere.rikkahub.data.schedule.FutureInstructionStatus
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSegmentedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 日程页：两件事合在一页，互不影响。
@@ -146,7 +146,7 @@ fun FutureInstructionPage() {
         },
         containerColor = Color.Transparent,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            MoonlightExtendedFAB(
                 onClick = { onAddClicked() },
             ) {
                 Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -173,10 +173,10 @@ fun FutureInstructionPage() {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 ScheduleTab.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
+                    MoonlightSegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index, ScheduleTab.entries.size),
                         selected = tab == item,
                         onClick = { selectTab(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index, ScheduleTab.entries.size),
                     ) {
                         Text(item.label)
                     }
@@ -214,7 +214,7 @@ fun FutureInstructionPage() {
     // ---------- 定一条给未来的指令 / 约定：弹窗（新建或编辑） ----------
     if (addingInstruction) {
         val draftModes = listOf("once" to "一次", "daily" to "每天", "interval" to "间隔")
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { dismissInstructionDialog() },
             title = {
                 Text(
@@ -232,18 +232,18 @@ fun FutureInstructionPage() {
                 ) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         draftModes.forEachIndexed { index, pair ->
-                            SegmentedButton(
+                            MoonlightSegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index, draftModes.size),
                                 selected = draftMode == pair.first,
                                 onClick = {
                                     if (editingId == null || pair.first != "once") draftMode = pair.first
                                     draftError = ""
                                 },
                                 enabled = editingId == null || pair.first != "once",
-                                shape = SegmentedButtonDefaults.itemShape(index, draftModes.size),
                             ) { Text(pair.second) }
                         }
                     }
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draftInstruction,
                         onValueChange = { draftInstruction = it.take(FutureInstructionVM.MAX_INSTRUCTION_LENGTH) },
                         label = { Text("到时要对自己说的话") },
@@ -252,7 +252,7 @@ fun FutureInstructionPage() {
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = draftTitle,
                         onValueChange = { draftTitle = it.take(FutureInstructionVM.MAX_TITLE_LENGTH) },
                         label = { Text("标题（可选）") },
@@ -284,7 +284,7 @@ fun FutureInstructionPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (draftMode == "interval") {
-                            OutlinedTextField(
+                            MoonlightOutlinedTextField(
                                 value = draftIntervalHours,
                                 onValueChange = { input ->
                                     draftIntervalHours = input.filter { it.isDigit() || it == '.' }.take(6)
@@ -299,7 +299,7 @@ fun FutureInstructionPage() {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = draftEndDate,
                             onValueChange = { draftEndDate = it.take(10) },
                             label = { Text("结束日期（可选，含当天，yyyy-MM-dd）") },
@@ -307,7 +307,7 @@ fun FutureInstructionPage() {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedTextField(
+                        MoonlightOutlinedTextField(
                             value = draftMaxExecutions,
                             onValueChange = { input -> draftMaxExecutions = input.filter { it.isDigit() }.take(5) },
                             label = { Text("最多执行次数（可选）") },
@@ -319,7 +319,7 @@ fun FutureInstructionPage() {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            OutlinedTextField(
+                            MoonlightOutlinedTextField(
                                 value = draftQuietStart,
                                 onValueChange = { input -> draftQuietStart = input.filter { it.isDigit() || it == ':' }.take(5) },
                                 label = { Text("静默开始 HH:mm") },
@@ -327,7 +327,7 @@ fun FutureInstructionPage() {
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            OutlinedTextField(
+                            MoonlightOutlinedTextField(
                                 value = draftQuietEnd,
                                 onValueChange = { input -> draftQuietEnd = input.filter { it.isDigit() || it == ':' }.take(5) },
                                 label = { Text("静默结束 HH:mm") },
@@ -346,12 +346,12 @@ fun FutureInstructionPage() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = draftExpiry == AgreementExpiry.PAUSE,
                                 onClick = { draftExpiry = AgreementExpiry.PAUSE },
                                 label = { Text("停用（保留，可恢复）") },
                             )
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = draftExpiry == AgreementExpiry.CANCEL,
                                 onClick = { draftExpiry = AgreementExpiry.CANCEL },
                                 label = { Text("直接取消") },
@@ -363,7 +363,7 @@ fun FutureInstructionPage() {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             DraftToolMode.entries.forEach { mode ->
-                                FilterChip(
+                                MoonlightFilterChip(
                                     selected = draftToolMode == mode,
                                     onClick = { draftToolMode = mode },
                                     label = { Text(mode.label) },
@@ -371,7 +371,7 @@ fun FutureInstructionPage() {
                             }
                         }
                         if (draftToolMode == DraftToolMode.LIST) {
-                            OutlinedTextField(
+                            MoonlightOutlinedTextField(
                                 value = draftAllowedTools,
                                 onValueChange = { draftAllowedTools = it.take(500) },
                                 label = { Text("工具名（逗号或空格分隔）") },
@@ -397,12 +397,12 @@ fun FutureInstructionPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { submitDraft() }, enabled = !submittingDraft) {
+                MoonlightTextButtonCompat(onClick = { submitDraft() }, enabled = !submittingDraft) {
                     Text(if (editingId != null) "保存" else "定下")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { dismissInstructionDialog() }, enabled = !submittingDraft) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { dismissInstructionDialog() }, enabled = !submittingDraft) { Text("算了") }
             },
         )
     }
@@ -414,14 +414,14 @@ fun FutureInstructionPage() {
         DatePickerDialog(
             onDismissRequest = { pickingInstructionDate = false },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     dateState.selectedDateMillis?.let { millis ->
                         draftDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
                     }
                     pickingInstructionDate = false
                 }) { Text("选好了") }
             },
-            dismissButton = { TextButton(onClick = { pickingInstructionDate = false }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { pickingInstructionDate = false }) { Text("算了") } },
         ) {
             DatePicker(state = dateState)
         }
@@ -433,7 +433,7 @@ fun FutureInstructionPage() {
             initialMinute = draftTime.minute,
             is24Hour = true,
         )
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { pickingInstructionTime = false },
             title = { Text("几点触发") },
             text = {
@@ -442,18 +442,18 @@ fun FutureInstructionPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     draftTime = LocalTime.of(timeState.hour, timeState.minute)
                     pickingInstructionTime = false
                 }) { Text("选好了") }
             },
-            dismissButton = { TextButton(onClick = { pickingInstructionTime = false }) { Text("算了") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { pickingInstructionTime = false }) { Text("算了") } },
         )
     }
 
     // ---------- 写一条日程进系统日历：弹窗 ----------
     if (addingEvent) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { dismissEventDialog() },
             title = { Text("写进系统日历") },
             text = {
@@ -461,7 +461,7 @@ fun FutureInstructionPage() {
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = eventTitle,
                         onValueChange = { eventTitle = it.take(80) },
                         label = { Text("标题") },
@@ -474,7 +474,7 @@ fun FutureInstructionPage() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("全天", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Switch(
+                        MoonlightSwitch(
                             checked = eventAllDay,
                             onCheckedChange = { checked ->
                                 eventAllDay = checked
@@ -533,21 +533,21 @@ fun FutureInstructionPage() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         eventRepeatOptions.forEach { repeat ->
-                            FilterChip(
+                            MoonlightFilterChip(
                                 selected = eventRepeat == repeat,
                                 onClick = { eventRepeat = repeat },
                                 label = { Text(repeat.label) },
                             )
                         }
                     }
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = eventLocation,
                         onValueChange = { eventLocation = it.take(120) },
                         label = { Text("地点（可选）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = eventDescription,
                         onValueChange = { eventDescription = it.take(500) },
                         label = { Text("备注（可选）") },
@@ -565,12 +565,12 @@ fun FutureInstructionPage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { submitEvent() }, enabled = !submittingEvent) {
+                MoonlightTextButtonCompat(onClick = { submitEvent() }, enabled = !submittingEvent) {
                     Text("写进系统日历")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { dismissEventDialog() }, enabled = !submittingEvent) { Text("算了") }
+                MoonlightTextButtonCompat(onClick = { dismissEventDialog() }, enabled = !submittingEvent) { Text("算了") }
             },
         )
     }
@@ -585,14 +585,14 @@ fun FutureInstructionPage() {
                 DatePickerDialog(
                     onDismissRequest = { pickingEvent = null },
                     confirmButton = {
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = {
                             dateState.selectedDateMillis?.let { millis ->
                                 eventStartDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
                             }
                             pickingEvent = null
                         }) { Text("选好了") }
                     },
-                    dismissButton = { TextButton(onClick = { pickingEvent = null }) { Text("算了") } },
+                    dismissButton = { MoonlightTextButtonCompat(onClick = { pickingEvent = null }) { Text("算了") } },
                 ) {
                     DatePicker(state = dateState)
                 }
@@ -605,14 +605,14 @@ fun FutureInstructionPage() {
                 DatePickerDialog(
                     onDismissRequest = { pickingEvent = null },
                     confirmButton = {
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = {
                             dateState.selectedDateMillis?.let { millis ->
                                 eventEndDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
                             }
                             pickingEvent = null
                         }) { Text("选好了") }
                     },
-                    dismissButton = { TextButton(onClick = { pickingEvent = null }) { Text("算了") } },
+                    dismissButton = { MoonlightTextButtonCompat(onClick = { pickingEvent = null }) { Text("算了") } },
                 ) {
                     DatePicker(state = dateState)
                 }
@@ -624,7 +624,7 @@ fun FutureInstructionPage() {
                     initialMinute = eventStartTime.minute,
                     is24Hour = true,
                 )
-                AlertDialog(
+                MoonlightAlertDialog(
                     onDismissRequest = { pickingEvent = null },
                     title = { Text("开始时间") },
                     text = {
@@ -633,12 +633,12 @@ fun FutureInstructionPage() {
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = {
                             eventStartTime = LocalTime.of(timeState.hour, timeState.minute)
                             pickingEvent = null
                         }) { Text("选好了") }
                     },
-                    dismissButton = { TextButton(onClick = { pickingEvent = null }) { Text("算了") } },
+                    dismissButton = { MoonlightTextButtonCompat(onClick = { pickingEvent = null }) { Text("算了") } },
                 )
             }
 
@@ -648,7 +648,7 @@ fun FutureInstructionPage() {
                     initialMinute = eventEndTime.minute,
                     is24Hour = true,
                 )
-                AlertDialog(
+                MoonlightAlertDialog(
                     onDismissRequest = { pickingEvent = null },
                     title = { Text("结束时间") },
                     text = {
@@ -657,12 +657,12 @@ fun FutureInstructionPage() {
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = {
+                        MoonlightTextButtonCompat(onClick = {
                             eventEndTime = LocalTime.of(timeState.hour, timeState.minute)
                             pickingEvent = null
                         }) { Text("选好了") }
                     },
-                    dismissButton = { TextButton(onClick = { pickingEvent = null }) { Text("算了") } },
+                    dismissButton = { MoonlightTextButtonCompat(onClick = { pickingEvent = null }) { Text("算了") } },
                 )
             }
         }
@@ -859,19 +859,19 @@ private fun PendingInstructionCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (!paused) {
-                    TextButton(onClick = onTryNow, enabled = !busy) {
+                    MoonlightTextButtonCompat(onClick = onTryNow, enabled = !busy) {
                         Text(if (agreement != null) "立即执行" else "现在试一下")
                     }
                 }
                 if (agreement != null) {
                     if (paused) {
-                        TextButton(onClick = onResume, enabled = canResume && !busy) { Text("恢复") }
+                        MoonlightTextButtonCompat(onClick = onResume, enabled = canResume && !busy) { Text("恢复") }
                     } else {
-                        TextButton(onClick = onPause, enabled = !busy) { Text("暂停") }
+                        MoonlightTextButtonCompat(onClick = onPause, enabled = !busy) { Text("暂停") }
                     }
-                    TextButton(onClick = onEdit, enabled = !busy) { Text("编辑") }
+                    MoonlightTextButtonCompat(onClick = onEdit, enabled = !busy) { Text("编辑") }
                 }
-                TextButton(onClick = onCancel, enabled = !busy) {
+                MoonlightTextButtonCompat(onClick = onCancel, enabled = !busy) {
                     Icon(HugeIcons.Delete01, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(if (agreement != null) "取消约定" else "取消", modifier = Modifier.padding(start = 4.dp))
                 }
@@ -1009,9 +1009,9 @@ private fun CalendarTabContent(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onRequestPermission) { Text("允许访问日历") }
+            MoonlightButton(onClick = onRequestPermission) { Text("允许访问日历") }
             if (permissionAsked) {
-                TextButton(onClick = onOpenSettings) { Text("去系统设置") }
+                MoonlightTextButtonCompat(onClick = onOpenSettings) { Text("去系统设置") }
             }
         }
         return
@@ -1041,7 +1041,7 @@ private fun CalendarTabContent(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
-                        TextButton(onClick = onRequestPermission) { Text("允许写入日历") }
+                        MoonlightTextButtonCompat(onClick = onRequestPermission) { Text("允许写入日历") }
                     }
                 }
             }
@@ -1078,7 +1078,7 @@ private fun CalendarTabContent(
                         .weight(1f)
                         .padding(start = 4.dp),
                 )
-                IconButton(onClick = onRefresh, enabled = !loading) {
+                MoonlightIconButtonCompat(onClick = onRefresh, enabled = !loading) {
                     Icon(HugeIcons.Refresh, contentDescription = "刷新", modifier = Modifier.size(20.dp))
                 }
             }

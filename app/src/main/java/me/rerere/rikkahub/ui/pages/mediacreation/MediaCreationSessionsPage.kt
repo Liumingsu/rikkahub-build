@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
@@ -72,6 +71,7 @@ import org.koin.androidx.compose.koinViewModel
 import java.io.File
 import java.time.ZoneId
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
 
 /**
  * 媒体创作的入口：列出所有会话，点进去是这个会话的创作页（[MediaCreationPage]）。
@@ -117,7 +117,7 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            MoonlightExtendedFAB(
                 text = { Text(stringResource(R.string.media_creation_page_new_session)) },
                 icon = { Icon(HugeIcons.Add01, contentDescription = null) },
                 onClick = { vm.newSession(open) },

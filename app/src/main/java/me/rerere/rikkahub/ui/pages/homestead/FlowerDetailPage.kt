@@ -19,10 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +42,8 @@ import me.rerere.rikkahub.data.homestead.Garden
 import me.rerere.rikkahub.data.homestead.Species
 import kotlin.math.roundToInt
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
 
 private val Ink = MoonlightTokens.Ink
 private val Quiet = MoonlightTokens.MutedInk
@@ -86,7 +86,7 @@ fun FlowerDetailPage(
                 .padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+            MoonlightIconButtonCompat(onClick = onBack, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = HugeIcons.ArrowLeft01,
                     contentDescription = "返回",
@@ -230,19 +230,13 @@ fun FlowerDetailPage(
                 seedCount <= 0 -> "种子袋里没有它"
                 else -> "去花圃种一株"
             }
-            Button(
+            MoonlightButton(
                 onClick = onSow,
                 enabled = canSow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp),
                 shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Leaf,
-                    contentColor = Color.White,
-                    disabledContainerColor = Color(0xFFE4DED2),
-                    disabledContentColor = Quiet,
-                ),
             ) {
                 Text(
                     text = label,

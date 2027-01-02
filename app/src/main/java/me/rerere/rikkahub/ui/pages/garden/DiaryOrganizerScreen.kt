@@ -22,10 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -72,6 +69,9 @@ import me.rerere.rikkahub.data.garden.GeneratedDiary
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeLabel
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 internal fun gardenWeekdayCn(date: LocalDate): String =
     listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[date.dayOfWeek.value - 1]
@@ -354,9 +354,8 @@ internal fun DiaryOrganizerScreen(
 
     if (showDiscardConfirm) {
         val partial = draft?.result?.partial == true
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showDiscardConfirm = false },
-            containerColor = Color.White,
             title = { Text("放弃这篇草稿？", color = GardenInk) },
             text = {
                 Text(
@@ -370,21 +369,20 @@ internal fun DiaryOrganizerScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     showDiscardConfirm = false
                     onDismiss()
                 }) { Text("放弃", color = Color(0xFFC96A6A)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardConfirm = false }) { Text("继续写", color = GardenMuted) }
+                MoonlightTextButtonCompat(onClick = { showDiscardConfirm = false }) { Text("继续写", color = GardenMuted) }
             },
         )
     }
 
     if (showRegenerateConfirm) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showRegenerateConfirm = false },
-            containerColor = Color.White,
             title = { Text("重新整理？", color = GardenInk) },
             text = {
                 Text(
@@ -394,13 +392,13 @@ internal fun DiaryOrganizerScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     showRegenerateConfirm = false
                     begin()
                 }) { Text("重新整理", color = MoonPurpleDeep) }
             },
             dismissButton = {
-                TextButton(onClick = { showRegenerateConfirm = false }) { Text("算了", color = GardenMuted) }
+                MoonlightTextButtonCompat(onClick = { showRegenerateConfirm = false }) { Text("算了", color = GardenMuted) }
             },
         )
     }
@@ -441,9 +439,8 @@ private fun OrganizerTopBar(title: String, onBack: () -> Unit) {
 private fun OrganizerScanningCard() {
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(
+            MoonlightCircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
-                color = MoonPurpleDeep,
                 strokeWidth = 2.dp,
             )
             Spacer(Modifier.width(8.dp))
@@ -743,9 +740,8 @@ private fun OrganizerGeneratingContent(
 
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(
+            MoonlightCircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
-                color = MoonPurpleDeep,
                 strokeWidth = 2.dp,
             )
             Spacer(Modifier.width(8.dp))

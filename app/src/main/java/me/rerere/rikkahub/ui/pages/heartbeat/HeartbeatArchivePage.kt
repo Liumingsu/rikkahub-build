@@ -27,15 +27,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -82,6 +78,10 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalIconButton
 
 private val PARAGRAPH_BREAK = Regex("\\n\\s*\\n")
 
@@ -151,13 +151,13 @@ fun HeartbeatArchivePage() {
                     title = { Text("心跳") },
                     navigationIcon = { BackButton() },
                     actions = {
-                        IconButton(onClick = { nav.navigate(Screen.HeartbeatLoop) }) {
+                        MoonlightIconButtonCompat(onClick = { nav.navigate(Screen.HeartbeatLoop) }) {
                             Icon(HugeIcons.Pulse01, contentDescription = "先生自己的心跳")
                         }
-                        IconButton(onClick = { nav.navigate(Screen.HeartbeatTimeline) }) {
+                        MoonlightIconButtonCompat(onClick = { nav.navigate(Screen.HeartbeatTimeline) }) {
                             Icon(HugeIcons.Time02, contentDescription = "心跳时间线")
                         }
-                        IconButton(
+                        MoonlightIconButtonCompat(
                             onClick = openImport,
                             enabled = !vm.importing,
                         ) {
@@ -186,7 +186,7 @@ fun HeartbeatArchivePage() {
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator()
+                MoonlightCircularProgressIndicator()
             }
             else -> HeartbeatList(
                 records = vm.records,
@@ -232,12 +232,8 @@ private fun HeartbeatDetailTopBar(
             }
         },
         navigationIcon = {
-            FilledTonalIconButton(
+            MoonlightTonalIconButton(
                 onClick = onBack,
-                shapes = IconButtonDefaults.shapes(),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = CustomColors.listItemColors.containerColor,
-                ),
             ) {
                 Icon(HugeIcons.ArrowLeft01, contentDescription = "返回心跳列表")
             }
@@ -251,7 +247,7 @@ private fun HeartbeatDetailTopBar(
                     modifier = Modifier.padding(end = 4.dp),
                 )
             }
-            IconButton(
+            MoonlightIconButtonCompat(
                 onClick = {
                     clipboard.setText(AnnotatedString(record.text))
                     copied = true
@@ -385,7 +381,7 @@ private fun HeartbeatHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedButton(
+                    MoonlightOutlinedButton(
                         onClick = onImport,
                         enabled = !importing,
                         shape = RoundedCornerShape(16.dp),
@@ -435,7 +431,7 @@ private fun HeartbeatEmptyCard(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(2.dp))
-            OutlinedButton(
+            MoonlightOutlinedButton(
                 onClick = onImport,
                 enabled = !importing,
                 shape = RoundedCornerShape(18.dp),

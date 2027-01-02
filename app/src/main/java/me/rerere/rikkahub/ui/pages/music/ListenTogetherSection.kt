@@ -16,13 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +51,9 @@ import me.rerere.rikkahub.data.music.Track
 import me.rerere.rikkahub.data.netease.NeteasePlayer
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.switchItem
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 音乐页里的「一起听歌」设置区：开关 + 网易云账号（只存本机）+ 今日歌单。
@@ -163,7 +163,7 @@ fun ListenTogetherSection() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = { ListenTogetherSession.dismissNotice() }) {
+                        MoonlightTextButtonCompat(onClick = { ListenTogetherSession.dismissNotice() }) {
                             Text("知道了")
                         }
                     }
@@ -231,14 +231,14 @@ fun ListenTogetherSection() {
                 },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = apiBase,
                         onValueChange = { apiBase = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text("API 地址（如 http://192.168.1.10:3001）") },
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = cookie,
                         onValueChange = { cookie = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -251,14 +251,14 @@ fun ListenTogetherSection() {
                         },
                         visualTransformation = PasswordVisualTransformation(),
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = uid,
                         onValueChange = { uid = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text("我的网易云 UID") },
                     )
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = partnerUid,
                         onValueChange = { partnerUid = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -269,12 +269,12 @@ fun ListenTogetherSection() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 val base = NeteaseAccountStore.normalizeApiBase(apiBase)
                                 if (base == null) {
                                     accountMessage = "API 地址要以 http:// 或 https:// 开头"
-                                    return@TextButton
+                                    return@MoonlightTextButtonCompat
                                 }
                                 accountMessage = ""
                                 scope.launch {
@@ -301,7 +301,7 @@ fun ListenTogetherSection() {
                         ) {
                             Text("保存账号")
                         }
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 scope.launch {
                                     withContext(Dispatchers.IO) {
@@ -355,7 +355,7 @@ fun ListenTogetherSection() {
     }
 
     dialogText?.let { content ->
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = {
                 dialogText = null
                 dailyTracks = emptyList()
@@ -363,7 +363,7 @@ fun ListenTogetherSection() {
             confirmButton = {
                 Row {
                     if (dailyTracks.isNotEmpty()) {
-                        TextButton(
+                        MoonlightTextButtonCompat(
                             onClick = {
                                 val tracks = dailyTracks
                                 dialogText = null
@@ -376,7 +376,7 @@ fun ListenTogetherSection() {
                             Text("播放今日歌单")
                         }
                     }
-                    TextButton(
+                    MoonlightTextButtonCompat(
                         onClick = {
                             dialogText = null
                             dailyTracks = emptyList()

@@ -27,28 +27,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingToolbarDefaults.ScreenOffset
 import androidx.compose.material3.FloatingToolbarDefaults.floatingToolbarVerticalNestedScroll
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -119,6 +110,15 @@ import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableColumn
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightInputChip
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightModalBottomSheet
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSwitch
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTonalIconButton
 
 private enum class PromptTab(
     override val icon: ImageVector,
@@ -286,12 +286,12 @@ private fun ModeInjectionTab(
                 .align(Alignment.BottomCenter)
                 .offset(y = -ScreenOffset),
             leadingContent = {
-                IconButton(onClick = { importer.importFromFile() }) {
+                MoonlightIconButtonCompat(onClick = { importer.importFromFile() }) {
                     Icon(HugeIcons.FileImport, null)
                 }
             },
         ) {
-            Button(onClick = { editState.open(PromptInjection.ModeInjection()) }) {
+            MoonlightButton(onClick = { editState.open(PromptInjection.ModeInjection()) }) {
                 Row(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -436,12 +436,12 @@ private fun ModeInjectionEditSheet(
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
 
-    ModalBottomSheet(
+    MoonlightModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetGesturesEnabled = false,
         dragHandle = {
-            IconButton(onClick = {
+            MoonlightIconButtonCompat(onClick = {
                 scope.launch {
                     sheetState.hide()
                     onDismiss()
@@ -470,7 +470,7 @@ private fun ModeInjectionEditSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = injection.name,
                     onValueChange = { onEdit(injection.copy(name = it)) },
                     label = { Text(stringResource(R.string.prompt_page_name)) },
@@ -480,14 +480,14 @@ private fun ModeInjectionEditSheet(
                 FormItem(
                     label = { Text(stringResource(R.string.prompt_page_enabled)) },
                     tail = {
-                        Switch(
+                        MoonlightSwitch(
                             checked = injection.enabled,
                             onCheckedChange = { onEdit(injection.copy(enabled = it)) }
                         )
                     }
                 )
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = injection.priority.toString(),
                     onValueChange = {
                         it.toIntOrNull()?.let { p -> onEdit(injection.copy(priority = p)) }
@@ -507,7 +507,7 @@ private fun ModeInjectionEditSheet(
                 )
 
                 AnimatedVisibility(visible = injection.position == InjectionPosition.AT_DEPTH) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = injection.injectDepth.toString(),
                         onValueChange = {
                             it.toIntOrNull()?.let { d -> onEdit(injection.copy(injectDepth = d)) }
@@ -531,7 +531,7 @@ private fun ModeInjectionEditSheet(
                     }
                 }
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = injection.content,
                     onValueChange = { onEdit(injection.copy(content = it)) },
                     label = { Text(stringResource(R.string.prompt_page_injection_content)) },
@@ -546,10 +546,10 @@ private fun ModeInjectionEditSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                TextButton(onClick = onDismiss) {
+                MoonlightTextButtonCompat(onClick = onDismiss) {
                     Text(stringResource(R.string.prompt_page_cancel))
                 }
-                Button(onClick = onConfirm) {
+                MoonlightButton(onClick = onConfirm) {
                     Text(stringResource(R.string.prompt_page_confirm))
                 }
             }
@@ -691,12 +691,12 @@ private fun LorebookTab(
                 .align(Alignment.BottomCenter)
                 .offset(y = -ScreenOffset),
             leadingContent = {
-                IconButton(onClick = { importer.importFromFile() }) {
+                MoonlightIconButtonCompat(onClick = { importer.importFromFile() }) {
                     Icon(HugeIcons.FileImport, null)
                 }
             },
         ) {
-            Button(onClick = { editState.open(Lorebook()) }) {
+            MoonlightButton(onClick = { editState.open(Lorebook()) }) {
                 Row(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -860,12 +860,12 @@ private fun LorebookEditSheet(
         }
     }
 
-    ModalBottomSheet(
+    MoonlightModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetGesturesEnabled = false,
         dragHandle = {
-            IconButton(onClick = {
+            MoonlightIconButtonCompat(onClick = {
                 scope.launch {
                     sheetState.hide()
                     onDismiss()
@@ -894,14 +894,14 @@ private fun LorebookEditSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = book.name,
                     onValueChange = { onEdit(book.copy(name = it)) },
                     label = { Text(stringResource(R.string.prompt_page_name)) },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = book.description,
                     onValueChange = { onEdit(book.copy(description = it)) },
                     label = { Text(stringResource(R.string.prompt_page_description)) },
@@ -911,7 +911,7 @@ private fun LorebookEditSheet(
                 FormItem(
                     label = { Text(stringResource(R.string.prompt_page_enabled)) },
                     tail = {
-                        Switch(
+                        MoonlightSwitch(
                             checked = book.enabled,
                             onCheckedChange = { onEdit(book.copy(enabled = it)) }
                         )
@@ -928,7 +928,7 @@ private fun LorebookEditSheet(
                         stringResource(R.string.prompt_page_entries_format, book.entries.size),
                         style = MaterialTheme.typography.titleSmall
                     )
-                    FilledTonalIconButton(onClick = {
+                    MoonlightTonalIconButton(onClick = {
                         entryEditState.open(PromptInjection.RegexInjection())
                     }) {
                         Icon(HugeIcons.Add01, stringResource(R.string.prompt_page_add_entry))
@@ -968,10 +968,10 @@ private fun LorebookEditSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                TextButton(onClick = onDismiss) {
+                MoonlightTextButtonCompat(onClick = onDismiss) {
                     Text(stringResource(R.string.prompt_page_cancel))
                 }
-                Button(onClick = onConfirm) {
+                MoonlightButton(onClick = onConfirm) {
                     Text(stringResource(R.string.prompt_page_confirm))
                 }
             }
@@ -1060,7 +1060,7 @@ private fun RegexInjectionEditDialog(
 ) {
     var newKeyword by remember { mutableStateOf("") }
 
-    AlertDialog(
+    MoonlightAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.prompt_page_edit_entry)) },
         text = {
@@ -1071,7 +1071,7 @@ private fun RegexInjectionEditDialog(
                     .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = entry.name,
                     onValueChange = { onEdit(entry.copy(name = it)) },
                     label = { Text(stringResource(R.string.prompt_page_name)) },
@@ -1081,14 +1081,14 @@ private fun RegexInjectionEditDialog(
                 FormItem(
                     label = { Text(stringResource(R.string.prompt_page_enabled)) },
                     tail = {
-                        Switch(
+                        MoonlightSwitch(
                             checked = entry.enabled,
                             onCheckedChange = { onEdit(entry.copy(enabled = it)) }
                         )
                     }
                 )
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = entry.priority.toString(),
                     onValueChange = {
                         it.toIntOrNull()?.let { p -> onEdit(entry.copy(priority = p)) }
@@ -1108,7 +1108,7 @@ private fun RegexInjectionEditDialog(
                 )
 
                 AnimatedVisibility(visible = entry.position == InjectionPosition.AT_DEPTH) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = entry.injectDepth.toString(),
                         onValueChange = {
                             it.toIntOrNull()?.let { d -> onEdit(entry.copy(injectDepth = d)) }
@@ -1126,12 +1126,12 @@ private fun RegexInjectionEditDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     entry.keywords.forEach { keyword ->
-                        InputChip(
+                        MoonlightInputChip(
                             selected = false,
                             onClick = {},
                             label = { Text(keyword) },
                             trailingIcon = {
-                                IconButton(
+                                MoonlightIconButtonCompat(
                                     onClick = {
                                         onEdit(entry.copy(keywords = entry.keywords - keyword))
                                     },
@@ -1148,14 +1148,14 @@ private fun RegexInjectionEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
+                    MoonlightOutlinedTextField(
                         value = newKeyword,
                         onValueChange = { newKeyword = it },
                         label = { Text(stringResource(R.string.prompt_page_new_keyword)) },
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
-                    IconButton(
+                    MoonlightIconButtonCompat(
                         onClick = {
                             if (newKeyword.isNotBlank()) {
                                 onEdit(entry.copy(keywords = entry.keywords + newKeyword.trim()))
@@ -1170,7 +1170,7 @@ private fun RegexInjectionEditDialog(
                 FormItem(
                     label = { Text(stringResource(R.string.prompt_page_use_regex)) },
                     tail = {
-                        Switch(
+                        MoonlightSwitch(
                             checked = entry.useRegex,
                             onCheckedChange = { onEdit(entry.copy(useRegex = it)) }
                         )
@@ -1180,7 +1180,7 @@ private fun RegexInjectionEditDialog(
                 FormItem(
                     label = { Text(stringResource(R.string.prompt_page_case_sensitive)) },
                     tail = {
-                        Switch(
+                        MoonlightSwitch(
                             checked = entry.caseSensitive,
                             onCheckedChange = { onEdit(entry.copy(caseSensitive = it)) }
                         )
@@ -1191,14 +1191,14 @@ private fun RegexInjectionEditDialog(
                     label = { Text(stringResource(R.string.prompt_page_constant_active)) },
                     description = { Text(stringResource(R.string.prompt_page_constant_active_desc)) },
                     tail = {
-                        Switch(
+                        MoonlightSwitch(
                             checked = entry.constantActive,
                             onCheckedChange = { onEdit(entry.copy(constantActive = it)) }
                         )
                     }
                 )
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = entry.scanDepth.toString(),
                     onValueChange = {
                         it.toIntOrNull()?.let { d -> onEdit(entry.copy(scanDepth = d)) }
@@ -1223,7 +1223,7 @@ private fun RegexInjectionEditDialog(
                     }
                 }
 
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = entry.content,
                     onValueChange = { onEdit(entry.copy(content = it)) },
                     label = { Text(stringResource(R.string.prompt_page_injection_content)) },
@@ -1236,7 +1236,7 @@ private fun RegexInjectionEditDialog(
         },
         confirmButton = {
             val canSave = entry.keywords.isNotEmpty() || entry.constantActive
-            TextButton(
+            MoonlightTextButtonCompat(
                 onClick = onConfirm,
                 enabled = canSave
             ) {
@@ -1244,7 +1244,7 @@ private fun RegexInjectionEditDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            MoonlightTextButtonCompat(onClick = onDismiss) {
                 Text(stringResource(R.string.prompt_page_cancel))
             }
         }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.data.homestead.HomesteadState
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 /**
  * 篝火。
@@ -120,7 +120,7 @@ fun FireView(
                 color = Color(0xFF5B4A34),
             )
             Box(Modifier.weight(1f))
-            TextButton(onClick = onClose) { Text("回去") }
+            MoonlightTextButtonCompat(onClick = onClose) { Text("回去") }
         }
 
         // 火塘
@@ -175,8 +175,8 @@ fun FireView(
                 lit && addWoodArt != null -> ArtButton(addWoodArt, "添一把柴", onAddFuel)
                 !lit && matchArt != null -> ArtButton(matchArt, "划一根火柴", onLight)
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!lit) TextButton(onClick = onLight) { Text("划一根火柴") }
-                    else TextButton(onClick = onAddFuel) { Text("添一把柴") }
+                    if (!lit) MoonlightTextButtonCompat(onClick = onLight) { Text("划一根火柴") }
+                    else MoonlightTextButtonCompat(onClick = onAddFuel) { Text("添一把柴") }
                 }
             }
         }

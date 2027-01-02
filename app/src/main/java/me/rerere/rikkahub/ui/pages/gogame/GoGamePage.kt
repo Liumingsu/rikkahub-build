@@ -27,15 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -83,6 +78,11 @@ import me.rerere.rikkahub.data.go.GoGameStore
 import me.rerere.rikkahub.data.go.goLetter
 import me.rerere.rikkahub.service.ChatService
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightModalBottomSheet
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedTextField
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightSlider
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -485,7 +485,7 @@ fun GoGamePage() {
     }
 
     if (showSkinPicker) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showSkinPicker = false },
             title = { Text("换一套") },
             text = {
@@ -525,7 +525,7 @@ fun GoGamePage() {
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("棋盘透明度", fontSize = 12.sp)
-                    Slider(
+                    MoonlightSlider(
                         value = boardAlpha,
                         onValueChange = { boardAlpha = it },
                         onValueChangeFinished = { saveBoardAlpha(context, boardAlpha) },
@@ -533,12 +533,12 @@ fun GoGamePage() {
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { showSkinPicker = false }) { Text("关掉") } },
+            confirmButton = { MoonlightTextButtonCompat(onClick = { showSkinPicker = false }) { Text("关掉") } },
         )
     }
 
     if (showNewGame) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showNewGame = false },
             title = { Text("这盘还没下完") },
             text = {
@@ -546,7 +546,7 @@ fun GoGamePage() {
                     Text("重开一盘 ${chosenSize} 路的？现在这盘就没了。")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(9, 13, 19).forEach { size ->
-                            TextButton(onClick = { chosenSize = size }) {
+                            MoonlightTextButtonCompat(onClick = { chosenSize = size }) {
                                 Text(
                                     "$size 路",
                                     fontWeight = if (chosenSize == size) FontWeight.Bold else FontWeight.Normal,
@@ -557,22 +557,22 @@ fun GoGamePage() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     showNewGame = false
                     startGame(chosenSize)
                 }) { Text("重开") }
             },
-            dismissButton = { TextButton(onClick = { showNewGame = false }) { Text("接着下") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { showNewGame = false }) { Text("接着下") } },
         )
     }
 
     if (showResign) {
-        AlertDialog(
+        MoonlightAlertDialog(
             onDismissRequest = { showResign = false },
             title = { Text("认输？") },
             text = { Text("这一盘就到此为止了。") },
             confirmButton = {
-                TextButton(onClick = {
+                MoonlightTextButtonCompat(onClick = {
                     showResign = false
                     GoGameStore.resign(context)
                     pending = null
@@ -582,13 +582,13 @@ fun GoGamePage() {
                     )
                 }) { Text("认输") }
             },
-            dismissButton = { TextButton(onClick = { showResign = false }) { Text("接着下") } },
+            dismissButton = { MoonlightTextButtonCompat(onClick = { showResign = false }) { Text("接着下") } },
         )
     }
 
     if (showChat) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        MoonlightModalBottomSheet(
             onDismissRequest = { showChat = false },
             sheetState = sheetState,
         ) {
@@ -614,7 +614,7 @@ fun GoGamePage() {
                         Text(hisWords, fontSize = 14.sp)
                     }
                 }
-                OutlinedTextField(
+                MoonlightOutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -626,8 +626,8 @@ fun GoGamePage() {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = { showChat = false }) { Text("算了") }
-                    TextButton(onClick = { sendChat() }, enabled = draft.isNotBlank()) { Text("发给他") }
+                    MoonlightTextButtonCompat(onClick = { showChat = false }) { Text("算了") }
+                    MoonlightTextButtonCompat(onClick = { sendChat() }, enabled = draft.isNotBlank()) { Text("发给他") }
                 }
             }
         }
