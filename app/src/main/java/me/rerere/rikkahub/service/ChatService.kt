@@ -951,7 +951,9 @@ class ChatService(
                     ?.let { nodeId -> latest.messageNodes.indexOfFirst { it.id == nodeId } }
                     ?.takeIf { it != -1 }
                     ?: latest.messageNodes.size
-                latest.copy(chatSuggestions = emptyList()).withoutUnresumableToolCalls(untilNode)
+                latest.copy(chatSuggestions = emptyList())
+                    .cancelPendingToolsBeforeLastCheckpoint()
+                    .withoutUnresumableToolCalls(untilNode)
             }
 
             var target = replyTargetOf(conversation, regenerateNodeId)

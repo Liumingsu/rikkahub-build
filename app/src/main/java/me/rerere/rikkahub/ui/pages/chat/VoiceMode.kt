@@ -42,6 +42,7 @@ import me.rerere.rikkahub.data.voice.VoiceArchiveStore
 import me.rerere.rikkahub.data.voice.VoiceMixStore
 import me.rerere.rikkahub.data.voice.VoiceModeRuntime
 import me.rerere.rikkahub.data.voice.VoiceTone
+import me.rerere.rikkahub.data.model.isAwaitingToolApproval
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
@@ -226,9 +227,8 @@ fun rememberVoiceModeStarter(
                 context.getString(R.string.chat_page_voice_finish_dictation) to "voice_finish_dictation"
             vm.messageQueue.value.paused && vm.messageQueue.value.messages.isNotEmpty() ->
                 context.getString(R.string.chat_page_voice_resume_queue) to "voice_resume_queue"
-            vm.conversation.value.currentMessages.any { message ->
-                message.parts.any { it is UIMessagePart.Tool && it.isPending }
-            } -> context.getString(R.string.chat_page_voice_pending_tools) to "voice_pending_tools"
+            vm.conversation.value.isAwaitingToolApproval ->
+                context.getString(R.string.chat_page_voice_pending_tools) to "voice_pending_tools"
             incomingCallPending ->
                 "有一通来电正在等待接听，先接听或拒接后再开始语音。" to "incoming_call_pending"
             else -> null
