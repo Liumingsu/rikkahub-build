@@ -115,11 +115,11 @@ fun MoonlightPageScaffold(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .statusBarsPadding()
                                 .moonlightGlass(
                                     hazeState = hazeState,
                                     shape = RoundedCornerShape(0.dp, 0.dp, MoonlightTokens.CornerGlass, MoonlightTokens.CornerGlass),
-                                ),
+                                )
+                                .statusBarsPadding(),
                         ) {
                             bar()
                         }
