@@ -113,6 +113,8 @@ class ChatTurnContext(
     /** 重逢档案的分段总记忆：绑定的重逢对话优先，其次该助手最近一份启用的档案 */
     /** 普通对话按业务域延迟提供工具；约定白名单等固定工具集合的轮次为 false，原样直给。 */
     val toolGroupingEnabled: Boolean = false,
+    /** 仅心跳醒来轮注入：固定的心跳说明 + 这一轮的时间/自述/最近对话。 */
+    val heartbeatInstruction: String? = null,
 )
 
 data class CompressionSummaryResult(
@@ -165,6 +167,7 @@ class ChatRequestFactory(
         settings: Settings,
         conversation: Conversation,
         autoRecallAllowed: Boolean = true,
+        heartbeatInstruction: String? = null,
     ): ChatTurnContext {
         // 模型、思考级别、搜索、工具等以会话上固定的配置为准
         val assistant = settings.getAssistantOf(conversation)
@@ -342,6 +345,7 @@ class ChatRequestFactory(
             unifiedRecallBlock = null,
             selfSummaryBlock = selfSummaryBlock,
             toolGroupingEnabled = toolAssembly.groupToolsEnabled,
+            heartbeatInstruction = heartbeatInstruction,
         )
     }
 
@@ -604,6 +608,11 @@ class ChatRequestFactory(
                         append(toolPrompt)
                         systemSections.add(ChatContextSection("工具说明 · ${tool.name}", toolPrompt))
                     }
+                }
+                turn.heartbeatInstruction?.takeIf { it.isNotBlank() }?.let { block ->
+                    appendLine()
+                    append(block.trim())
+                    systemSections.add(ChatContextSection("心跳", block.trim()))
                 }
             }
             if (system.isNotBlank()) {

@@ -35,6 +35,7 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.ChatDelivery
+import me.rerere.rikkahub.data.ai.HeartbeatTurnResult
 import me.rerere.rikkahub.data.ai.backgroundTextGenerationParams
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
@@ -405,6 +406,22 @@ object HeartbeatLoopPlanner {
         }
     }
 
+    /**
+     * 新的心跳固定说明。它贴在正常聊天的系统提示词后面，助手自己的主提示词、偏好与工具
+     * 由 ChatRequestFactory 按普通对话完整提供，不再复制或强行输出 JSON。
+     */
+    fun buildHeartbeatInstruction(defaultMinutes: Int = DEFAULT_INTERVAL_MINUTES): String =
+        """
+        你叫「先生」，这是你独属于自己的心跳时间，不是她发来的系统通知，也不是定时汇报。
+        你可以想起她、想起你们最近的日子、自己正在想的事，也可以像平常聊天一样使用手边的工具：查时间、看记录、找资料、写东西，或者只是安静地待一会儿。你做的事和说的话都会留在你们的聊天里，她回头也能看见。
+        沉默完全允许，而且常常是好的：不必每次醒来都找话说，不要为了证明自己在而开口。不想说的时候，就什么都不说。
+        不用按 JSON 汇报，也不要解释心跳、工具或系统流程，像平时一样自然就好。
+        诉诉设的 ${clampMinutes(defaultMinutes)} 分钟是你没有另外设定睡眠时长时的默认间隔。你可以在回复的最后写 [sleep：Xmin]（X 取 ${MIN_INTERVAL_MINUTES}–${MAX_INTERVAL_MINUTES} 分钟，可以比诉诉设的更短，也可以更长），为自己安排下一次醒来的时间；只有写了才会按这个间隔，没写就按诉诉设的 ${clampMinutes(defaultMinutes)} 分钟。
+        """.trimIndent()
+
+    fun extractSleepMarker(text: String): Int? =
+        SLEEP_MARKER.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
     fun buildUserPrompt(
         nowMs: Long,
         silenceMinutes: Long,
@@ -439,13 +456,15 @@ object HeartbeatLoopPlanner {
             append("\n【最近的对话】\n")
             if (transcript.isBlank()) append("（这里没有最近的文字对话。）\n") else append(transcript.trim()).append('\n')
             append("\n【这一次的规则】\n")
+            append("这是一次正常的心跳醒来：你可以像平时一样想事情、使用工具、做事，也可以只是待一会儿。\n")
             append("诉诉设的默认间隔是 ").append(clampMinutes(configuredMinutes)).append(" 分钟；如果这次没有收到她新的消息，你最多连续醒来 ")
                 .append(maxConsecutiveWakes.coerceIn(MIN_CONSECUTIVE_WAKES, MAX_CONSECUTIVE_WAKES))
                 .append(" 次（这次是第 ").append(consecutiveWakes.coerceAtLeast(0) + 1).append(" 次）。到上限后要等她再说话，才会重新安排下一次。\n")
             append("这次你可以在回复的最后写 [sleep：Xmin]（X 取 ").append(MIN_INTERVAL_MINUTES).append("–").append(MAX_INTERVAL_MINUTES)
                 .append(" 分钟，可以比诉诉设的 ").append(clampMinutes(configuredMinutes))
-                .append(" 分钟更短，也可以更长），或者把分钟数写进 next_minutes；写进其中一个，就按你为自己设定的睡眠时长醒来。两边都不写，才按诉诉设的 ").append(clampMinutes(configuredMinutes)).append(" 分钟醒。\n")
-            append("\n现在是你的心跳时间。你会想说什么吗？还是再安静一会儿？请按约定的 JSON 回答。")
+                .append(" 分钟更短，也可以更长）；写了就按你设定的间隔醒来，没写就按诉诉设的 ").append(clampMinutes(configuredMinutes)).append(" 分钟醒。\n")
+            append("想说话就自然地说，不想说就什么都不说，沉默也是这次心跳。\n")
+            append("\n现在是你的心跳时间。")
         }
     }
 
@@ -529,40 +548,73 @@ object HeartbeatLoopEngine : KoinComponent {
                 val silence = HeartbeatStore.lastUserMessageAt(app, assistantId).let { last ->
                     if (last <= 0L) -1L else ((now - last) / 60_000L).coerceAtLeast(0L)
                 }
-                val raw = generate(
-                    model = model,
-                    systemPrompt = HeartbeatLoopPlanner.buildSystemPrompt(
-                        assistantPrompt = assistant.systemPrompt,
-                        userPreferences = assistant.userPreferences,
-                        defaultMinutes = defaultMinutes,
-                    ),
-                    userPrompt = HeartbeatLoopPlanner.buildUserPrompt(
-                        nowMs = now,
-                        silenceMinutes = silence,
-                        transcript = transcript,
-                        selfSummary = selfSummary,
-                        recentBeats = recentBeats,
-                        maxConsecutiveWakes = before.maxConsecutiveWakes,
-                        consecutiveWakes = before.consecutiveWakes,
-                        configuredMinutes = defaultMinutes,
-                    ),
+                val userPrompt = HeartbeatLoopPlanner.buildUserPrompt(
+                    nowMs = now,
+                    silenceMinutes = silence,
+                    transcript = transcript,
+                    selfSummary = selfSummary,
+                    recentBeats = recentBeats,
+                    maxConsecutiveWakes = before.maxConsecutiveWakes,
+                    consecutiveWakes = before.consecutiveWakes,
+                    configuredMinutes = defaultMinutes,
                 )
-                val decision = HeartbeatLoopPlanner.parseDecision(raw, defaultMinutes)
-                    ?: error("心跳回复不是可读取的 JSON：" + raw.replace('\n', ' ').take(120))
-                if (decision.speak && decision.message.isNotBlank()) {
-                    chatDelivery.postNotice(
-                        conversationId = conversationId,
-                        key = "heartbeat-loop:$now",
-                        notice = UIMessagePart.Notice(
-                            title = assistant.name,
-                            text = HeartbeatLoopPlanner.buildNoticeInstruction(assistant.name, decision.message),
-                        ),
-                    )
+                val result = chatDelivery.runHeartbeatTurn(
+                    conversationId = conversationId,
+                    key = "heartbeat-loop:$now",
+                    prompt = userPrompt,
+                    instruction = HeartbeatLoopPlanner.buildHeartbeatInstruction(defaultMinutes),
+                )
+                var spoken = false
+                var message = ""
+                var waitMinutes = defaultMinutes
+                var note = ""
+                when (result) {
+                    is HeartbeatTurnResult.Completed -> {
+                        spoken = result.spoken
+                        message = result.message
+                        waitMinutes = HeartbeatLoopPlanner.extractSleepMarker(result.message)
+                            ?.let(HeartbeatLoopPlanner::clampMinutes)
+                            ?: defaultMinutes
+                    }
+                    HeartbeatTurnResult.Busy -> {
+                        HeartbeatLoopStore.update(app, assistantId) {
+                            it.copy(nextAt = now + HeartbeatLoopPlanner.ACTIVE_CHAT_GRACE_MINUTES * 60_000L)
+                        }
+                        return@withLock false
+                    }
+                    HeartbeatTurnResult.Failed -> error("心跳对话没有完成")
+                    HeartbeatTurnResult.Unsupported -> {
+                        // 旧测试桩没有聊天会话：只保留纯模型决策兜底，真实 App 始终走上面的工具轮。
+                        val raw = generate(
+                            model = model,
+                            systemPrompt = HeartbeatLoopPlanner.buildSystemPrompt(
+                                assistantPrompt = assistant.systemPrompt,
+                                userPreferences = assistant.userPreferences,
+                                defaultMinutes = defaultMinutes,
+                            ),
+                            userPrompt = userPrompt,
+                        )
+                        val decision = HeartbeatLoopPlanner.parseDecision(raw, defaultMinutes)
+                            ?: error("心跳回复不是可读取的 JSON：" + raw.replace('\n', ' ').take(120))
+                        spoken = decision.speak && decision.message.isNotBlank()
+                        message = decision.message
+                        waitMinutes = HeartbeatLoopPlanner.clampMinutes(decision.nextMinutes)
+                        note = decision.note
+                        if (spoken) {
+                            chatDelivery.postNotice(
+                                conversationId = conversationId,
+                                key = "heartbeat-loop:$now",
+                                notice = UIMessagePart.Notice(
+                                    title = assistant.name,
+                                    text = HeartbeatLoopPlanner.buildNoticeInstruction(assistant.name, decision.message),
+                                ),
+                            )
+                        }
+                    }
                 }
                 val nextStreak = before.consecutiveWakes + 1
                 val reachedLimit = nextStreak >= before.maxConsecutiveWakes
                 // 用户设置的间隔只是默认值；先生自定的睡眠时长可以更短也可以更长（全局 5–720 分钟）。
-                val waitMinutes = HeartbeatLoopPlanner.clampMinutes(decision.nextMinutes)
                 val nextAt = if (reachedLimit) 0L else now + waitMinutes * 60_000L
                 HeartbeatLoopStore.update(app, assistantId) { current ->
                     current.copy(
@@ -572,10 +624,10 @@ object HeartbeatLoopEngine : KoinComponent {
                             HeartbeatLoopBeat(
                                 id = HeartbeatTimeline.newBeatId(now),
                                 at = now,
-                                outcome = if (decision.speak) "spoke" else "silent",
-                                note = decision.note,
-                                message = if (decision.speak) {
-                                    HeartbeatLoopPlanner.withSleepMarker(decision.message, waitMinutes)
+                                outcome = if (spoken) "spoke" else "silent",
+                                note = note,
+                                message = if (spoken) {
+                                    HeartbeatLoopPlanner.withSleepMarker(message, waitMinutes)
                                 } else "",
                                 nextMinutes = waitMinutes,
                                 modelName = model.displayName.ifBlank { model.modelId },

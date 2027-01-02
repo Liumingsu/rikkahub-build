@@ -56,6 +56,7 @@ import me.rerere.rikkahub.data.ai.ChatDelivery
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
+import me.rerere.rikkahub.data.ai.HeartbeatTurnResult
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
@@ -564,6 +565,94 @@ class ChatService(
     }
 
     /**
+     * 心跳专用入口：像一次真正的对话那样留下通知、跑完整的工具循环，并把结果交回心跳线程。
+     * 不用收件箱，避免和用户刚发的消息抢同一轮；忙时返回 Busy，让下一次定时唤醒再试。
+     */
+    override suspend fun runHeartbeatTurn(
+        conversationId: Uuid,
+        key: String,
+        prompt: String,
+        instruction: String,
+    ): HeartbeatTurnResult {
+        val session = sessionManager.getOrCreate(conversationId)
+        val done = CompletableDeferred<HeartbeatTurnResult>()
+        val job = synchronized(session) {
+            if (!session.canStartNextTurn || session.inbox.state.value.items.isNotEmpty()) {
+                return HeartbeatTurnResult.Busy
+            }
+            val job = launchGenerationJob(
+                conversationId = conversationId,
+                keepAliveInBackground = true,
+            ) {
+                var outcome: HeartbeatTurnResult = HeartbeatTurnResult.Failed
+                try {
+                    session.initialize(
+                        load = { loadConversation(conversationId) },
+                        create = { throw NotFoundException("Conversation not found") },
+                    )
+                    if (!session.canStartNextTurn || session.inbox.state.value.items.isNotEmpty()) {
+                        outcome = HeartbeatTurnResult.Busy
+                        return@launchGenerationJob
+                    }
+                    val previousAssistantIds = session.state.value.currentMessages
+                        .filter { it.role == MessageRole.ASSISTANT }
+                        .mapTo(HashSet()) { it.id }
+                    val notice = UIMessagePart.Notice(
+                        title = "心跳",
+                        text = "在安静的间隙里，先生在自己的时间里醒来了一会儿。",
+                    )
+                    val noticeNode = UIMessage(
+                        role = MessageRole.USER,
+                        parts = listOf(notice),
+                    ).toMessageNode()
+                    session.update { it.copy(messageNodes = it.messageNodes + noticeNode) }
+                    session.flush()
+                    val turn = runTurn(
+                        session = session,
+                        heartbeatInstruction = instruction.trim() + "\n\n" + prompt.trim(),
+                    )
+                    outcome = when (turn) {
+                        is TurnResult.Finished -> {
+                            if (turn.reason is AgentFinishReason.AwaitingApproval) {
+                                HeartbeatTurnResult.Busy
+                            } else {
+                                val message = session.state.value.currentMessages
+                                    .lastOrNull {
+                                        it.role == MessageRole.ASSISTANT && it.id !in previousAssistantIds
+                                    }
+                                    ?.parts
+                                    ?.filterIsInstance<UIMessagePart.Text>()
+                                    ?.joinToString("") { it.text }
+                                    .orEmpty()
+                                    .trim()
+                                if (message.isNotBlank()) notifyIfBackground(session)
+                                HeartbeatTurnResult.Completed(
+                                    spoken = message.isNotBlank(),
+                                    message = message,
+                                )
+                            }
+                        }
+                        TurnResult.Failed -> HeartbeatTurnResult.Failed
+                    }
+                    _generationDoneFlow.emit(conversationId)
+                } catch (e: CancellationException) {
+                    outcome = HeartbeatTurnResult.Failed
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "heartbeat turn failed", e)
+                    outcome = HeartbeatTurnResult.Failed
+                } finally {
+                    done.complete(outcome)
+                }
+            }
+            session.setJob(job)
+            job
+        }
+        job.join()
+        return if (done.isCompleted) done.getCompleted() else HeartbeatTurnResult.Failed
+    }
+
+    /**
      * 她在游戏里落了一步：先在对话里留下她自己的一行（看得见），
      * 再把这一步作为运行时通知交给先生接着回。
      * 消息先入队、通知后入队，对话里看到的是「她的话 → 通知条 → 他的回复」。
@@ -843,7 +932,11 @@ class ChatService(
      * 开了自动压缩时，工具执行完发现上下文占用达到阈值就在这里压缩，之后的步骤写进检查点后面新的一条回复。
      * 失败时报告错误、暂停消息队列并返回 [TurnResult.Failed]；取消时直接抛出。
      */
-    private suspend fun runTurn(session: ConversationSession, regenerateNodeId: Uuid? = null): TurnResult {
+    private suspend fun runTurn(
+        session: ConversationSession,
+        regenerateNodeId: Uuid? = null,
+        heartbeatInstruction: String? = null,
+    ): TurnResult {
         val conversationId = session.id
         // 先清理上一轮状态；确定历史后，仅为真正的续写恢复消息 ID。
         session.replyMessageId.value = null
@@ -875,6 +968,7 @@ class ChatService(
                 settings = settings,
                 conversation = conversation,
                 autoRecallAllowed = regenerateNodeId == null,
+                heartbeatInstruction = heartbeatInstruction,
             )
             senderName = if (turn.assistant.useAssistantAvatar) {
                 turn.assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }

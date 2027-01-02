@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +62,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowLeft01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Moon02
 import me.rerere.hugeicons.stroke.Settings02
@@ -221,7 +224,6 @@ fun HeartbeatTimelinePage() {
                         items(items = vm.entries, key = { it.stableId }) { entry ->
                             TimelineEntryCard(
                                 entry = entry,
-                                assistantName = assistantName,
                                 expanded = entry.stableId in expandedIds,
                                 expandedSectionKeys = expandedIds,
                                 onToggleCard = { toggleId(entry.stableId) },
@@ -351,7 +353,6 @@ private fun TimelineHeader(
 @Composable
 private fun TimelineEntryCard(
     entry: HeartbeatTimelineEntry,
-    assistantName: String,
     expanded: Boolean,
     expandedSectionKeys: Set<String>,
     onToggleCard: () -> Unit,
@@ -359,66 +360,35 @@ private fun TimelineEntryCard(
 ) {
     val tokens = HeartbeatTimelineTokens
     val isLegacy = entry.source == TimelineSource.LEGACY
-    val cardShape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(tokens.CardBg)
-            .border(1.dp, tokens.CardBorder, cardShape),
-    ) {
+    // Continuity 式行内流：没有整张卡片的边框和底色，只用细线把一次次心跳隔开。
+    Column(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClickLabel = if (expanded) "收起这条心跳" else "展开这条心跳", onClick = onToggleCard)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isLegacy) tokens.LegacyDotBg else tokens.LoopDotBg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (isLegacy) "旧" else "新",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isLegacy) tokens.LegacyDotInk else tokens.AccentInk,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
+                        .background(tokens.Accent),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = assistantName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    text = entry.dateLabel,
+                    style = MaterialTheme.typography.labelMedium,
                     color = tokens.HeadInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.AccentInk,
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
                 SourcePill(isLegacy = isLegacy)
-                entry.outcome?.let { OutcomePill(outcome = it) }
-                Text(
-                    text = entry.dateLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.AccentInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                entry.outcome?.let {
+                    Spacer(Modifier.width(6.dp))
+                    OutcomePill(outcome = it)
+                }
             }
             if (!expanded) {
                 Spacer(Modifier.height(8.dp))
@@ -426,9 +396,10 @@ private fun TimelineEntryCard(
                     Text(
                         text = "› $line",
                         style = MaterialTheme.typography.bodySmall,
-                        color = tokens.AccentInk,
+                        color = tokens.Ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 16.dp),
                     )
                     Spacer(Modifier.height(3.dp))
                 }
@@ -448,7 +419,7 @@ private fun TimelineEntryCard(
         }
         if (expanded) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (isLegacy) {
@@ -475,10 +446,17 @@ private fun TimelineEntryCard(
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .height(1.dp)
+                .background(tokens.Divider),
+        )
     }
 }
 
-/** 旧心跳复用旧心跳册的分段只读排版：思绪、正文、工具输入输出、睡眠间隔，原文不改写。 */
+/** 旧心跳分段按 Continuity 式行内流排版：主题色标签 + 默认色预览/正文，不再给每个 section 铺圆角底色。 */
 @Composable
 private fun LegacySections(
     entry: HeartbeatTimelineEntry,
@@ -492,12 +470,14 @@ private fun LegacySections(
                 val open = key in expandedSectionKeys
                 SectionToggleRow(
                     label = "Thinking",
-                    preview = section.text.lines().firstOrNull { it.isNotBlank() }.orEmpty(),
+                    preview = section.text.lines().firstOrNull { it.isNotBlank() }.orEmpty().trim(),
                     expanded = open,
                     onClick = { onToggleSection(key) },
                 )
                 if (open) {
-                    SelectionContainer { TimelineParagraph(section.text) }
+                    SectionBody {
+                        SelectionContainer { TimelineParagraph(section.text) }
+                    }
                 }
             }
             is HeartbeatSection.Plain -> TimelineParagraph(section.text)
@@ -505,16 +485,14 @@ private fun LegacySections(
                 val key = HeartbeatTimelinePresentation.sectionKey(entry, "tool", index)
                 val open = key in expandedSectionKeys
                 SectionToggleRow(
-                    label = "工具",
-                    preview = section.name,
+                    label = section.name.ifBlank { "工具" },
+                    preview = toolPreview(section.input, section.output),
                     expanded = open,
                     onClick = { onToggleSection(key) },
+                    monospaceLabel = true,
                 )
                 if (open) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    SectionBody {
                         if (section.input.isNotBlank()) {
                             Text("输入", style = MaterialTheme.typography.labelSmall, color = HeartbeatTimelineTokens.AccentInk)
                             SelectionContainer { TimelineMonospace(section.input) }
@@ -566,7 +544,7 @@ private fun LoopSections(entry: HeartbeatTimelineEntry) {
         Text(
             text = "这次没有留下文字",
             style = MaterialTheme.typography.bodyMedium,
-            color = tokens.AccentInk,
+            color = tokens.Ink,
             modifier = Modifier.padding(vertical = 8.dp),
         )
     } else {
@@ -594,20 +572,27 @@ private fun SectionToggleRow(
     preview: String,
     expanded: Boolean,
     onClick: () -> Unit,
+    monospaceLabel: Boolean = false,
 ) {
     val tokens = HeartbeatTimelineTokens
+    val labelStyle = if (monospaceLabel) {
+        MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+        )
+    } else {
+        MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(tokens.PillBg)
             .clickable(onClickLabel = if (expanded) "收起$label" else "展开$label", onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
+            imageVector = if (expanded) HugeIcons.ArrowDown01 else HugeIcons.ArrowRight01,
             contentDescription = null,
             tint = tokens.ArrowInk,
             modifier = Modifier.size(16.dp),
@@ -615,23 +600,57 @@ private fun SectionToggleRow(
         Spacer(Modifier.width(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            style = labelStyle,
             color = tokens.AccentInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (preview.isNotBlank()) {
-            Spacer(Modifier.width(6.dp))
+        if (!expanded && preview.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = preview,
                 style = MaterialTheme.typography.bodySmall,
-                color = tokens.AccentInk,
+                color = tokens.Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-        } else {
-            Spacer(Modifier.weight(1f))
         }
     }
+}
+
+/** Continuity 式展开正文：只留一根细导线 + 向右缩进，不铺底色；Thinking 正文与工具输入输出共用。 */
+@Composable
+private fun SectionBody(content: @Composable () -> Unit) {
+    val tokens = HeartbeatTimelineTokens
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 7.dp, bottom = 4.dp)
+            .drawBehind {
+                val x = 0.5.dp.toPx()
+                drawLine(
+                    color = tokens.Divider,
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .padding(start = 15.dp, end = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        content()
+    }
+}
+
+/** 工具折叠预览：输入优先、没有输入时退回输出；多行压成一行，交给单行省略处理。 */
+private fun toolPreview(input: String, output: String): String {
+    fun flatten(text: String): String = text.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
+        .take(160)
+    return flatten(input).ifBlank { flatten(output) }
 }
 
 @Composable
