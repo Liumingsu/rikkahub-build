@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
-import me.rerere.rikkahub.data.datastore.getCurrentAssistantimport androidx.compose.foundation.layout.navigationBarsPadding
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import androidx.compose.foundation.layout.navigationBarsPadding
 import me.rerere.rikkahub.data.homestead.Species
 
 

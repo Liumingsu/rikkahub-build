@@ -84,7 +84,7 @@ fun PresencePage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
     val appSettings = LocalSettings.current
-    val assistantId = settings.getCurrentAssistant().id
+    val assistantId = appSettings.getCurrentAssistant().id
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var settings by remember(assistantId) { mutableStateOf(PresenceStore.load(context, assistantId)) }
