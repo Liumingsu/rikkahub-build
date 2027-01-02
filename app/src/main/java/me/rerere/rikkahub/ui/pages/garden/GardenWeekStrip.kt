@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.garden
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,15 +47,15 @@ import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 
 // ---------- 配色：月光紫 + 白 ----------
-internal val MoonPurple = Color(0xFF9C86D6)
-internal val MoonPurpleDeep = Color(0xFF7B63C4)
-internal val MoonPurpleSoft = Color(0xFFEDE7FA)
-internal val GardenInk = Color(0xFF2E2A3A)
-internal val GardenMuted = Color(0xFF8B86A0)
-internal val GlassFill = Color(0xF2FFFFFF)
-internal val GlassStroke = Color(0x80FFFFFF)
-internal val GardenBgTop = Color(0xFFF4F0FC)
-internal val GardenBgBottom = Color(0xFFFFFFFF)
+internal val MoonPurple = MoonlightTokens.Accent
+internal val MoonPurpleDeep = MoonlightTokens.AccentDeep
+internal val MoonPurpleSoft = MoonlightTokens.TagBg
+internal val GardenInk = MoonlightTokens.Ink
+internal val GardenMuted = MoonlightTokens.MutedInk
+internal val GlassFill = MoonlightTokens.GlassFillTop
+internal val GlassStroke = MoonlightTokens.GlassBorder
+internal val GardenBgTop = MoonlightTokens.BgTop
+internal val GardenBgBottom = MoonlightTokens.BgBottom
 
 private val weekLabels = listOf("日", "一", "二", "三", "四", "五", "六")
 

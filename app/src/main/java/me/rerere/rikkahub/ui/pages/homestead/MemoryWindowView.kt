@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,10 +56,10 @@ import me.rerere.rikkahub.data.homestead.MemoryWindow
 import me.rerere.rikkahub.data.homestead.MemoryWindowStore
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
-private val Ink = Color(0xFF3B3350)
-private val Paper = Color(0xFFF6F0E6)
-private val Dusk = Color(0xFF2A2740)
-private val Lavender = Color(0xFF6C5A92)
+private val Ink = MoonlightTokens.Ink
+private val Paper = MoonlightTokens.BgTop
+private val Dusk = MoonlightTokens.HeadInk
+private val Lavender = MoonlightTokens.AccentInk
 private val LampWarm = Color(0xFFFFCE7A)
 
 /**

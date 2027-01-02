@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.privacy
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +16,6 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -68,7 +70,7 @@ fun PrivacyPage() {
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AssistantScopeBar(
@@ -81,10 +83,10 @@ fun PrivacyPage() {
                 title = { Text("隐私室") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { paddingValues ->
         LazyColumn(
             contentPadding = PaddingValues(
@@ -242,7 +244,7 @@ fun SettingChangesPage() {
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AssistantScopeBar(
@@ -255,10 +257,10 @@ fun SettingChangesPage() {
                 title = { Text("设置小助手") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { paddingValues ->
         LazyColumn(
             contentPadding = PaddingValues(

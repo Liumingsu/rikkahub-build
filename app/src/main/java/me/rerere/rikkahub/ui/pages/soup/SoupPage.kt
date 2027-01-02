@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.soup
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -133,7 +135,7 @@ fun SoupPage() {
                 puzzle.solution.contains(keyword, ignoreCase = true))
     }
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
@@ -141,10 +143,10 @@ fun SoupPage() {
                 title = { Text("海龟汤") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),

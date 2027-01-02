@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.ershidian
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +27,6 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -170,17 +172,17 @@ fun ErshidianPage() {
         }
     }
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("24点") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         Column(
             modifier = Modifier

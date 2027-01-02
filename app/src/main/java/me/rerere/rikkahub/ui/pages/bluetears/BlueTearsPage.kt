@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.bluetears
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
@@ -171,7 +173,7 @@ fun BlueTearsPage() {
     }
 }
 
-private val DayBackground = Color(0xFFF3F0F7)
+private val DayBackground = MoonlightTokens.BgTop
 private val NightBackground = Color(0xFF02060E)
 
 private const val PAGE_URL = "file:///android_asset/bluetears/index.html"

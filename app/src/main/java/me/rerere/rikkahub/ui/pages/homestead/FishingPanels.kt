@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,11 +47,11 @@ import me.rerere.rikkahub.data.homestead.FishingStore
 import me.rerere.rikkahub.data.homestead.formatCm
 import kotlin.uuid.Uuid
 
-private val PaperColor = Color(0xFFFDFAF2)
-private val InkColor = Color(0xFF3B3348)
-private val MutedColor = Color(0xFF7A6E90)
-private val HintColor = Color(0xFF9B93A8)
-private val SoftCardColor = Color(0xFFF1EFF4)
+private val PaperColor = MoonlightTokens.BgTop
+private val InkColor = MoonlightTokens.Ink
+private val MutedColor = MoonlightTokens.MutedInk
+private val HintColor = MoonlightTokens.MutedInk
+private val SoftCardColor = MoonlightTokens.CardBg
 
 private fun rarityColor(rarity: FishRarity): Color = when (rarity) {
     FishRarity.COMMON -> Color(0xFF7FA268)

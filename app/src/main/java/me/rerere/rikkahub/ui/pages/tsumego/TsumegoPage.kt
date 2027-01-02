@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.tsumego
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -30,7 +33,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -134,14 +136,14 @@ fun TsumegoPage() {
             }
     }
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("围棋题") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
         floatingActionButton = {
@@ -149,7 +151,7 @@ fun TsumegoPage() {
                 Text("导入 SGF")
             }
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),

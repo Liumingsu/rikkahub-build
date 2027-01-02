@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.todo
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.Image
@@ -30,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -75,6 +77,9 @@ import me.rerere.rikkahub.data.todo.TodoStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPrimaryButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButton
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -141,7 +146,7 @@ fun TodoPage() {
                     .background(Color(0xFFF6EFE0).copy(alpha = 0.42f)),
             )
         }
-        Scaffold(
+        MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
@@ -149,7 +154,7 @@ fun TodoPage() {
                 title = { Text("待办") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
         floatingActionButton = {
@@ -168,7 +173,12 @@ fun TodoPage() {
                         .clickable(role = Role.Button, onClick = onAdd),
                 )
             } else {
-                ExtendedFloatingActionButton(onClick = onAdd) {
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MoonlightTokens.AccentDeep,
+                    contentColor = Color.White,
+                ) {
                     Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(" 加一条", modifier = Modifier.padding(start = 6.dp))
                 }
@@ -228,6 +238,10 @@ fun TodoPage() {
     if (adding) {
         AlertDialog(
             onDismissRequest = { adding = false },
+            containerColor = Color(0xFFFCFAFE),
+            shape = RoundedCornerShape(MoonlightTokens.CornerCard),
+            titleContentColor = MoonlightTokens.HeadInk,
+            textContentColor = MoonlightTokens.Ink,
             title = { Text("加一条") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -275,7 +289,8 @@ fun TodoPage() {
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightPrimaryButton(
+                    text = "加上",
                     onClick = {
                         val t = draft.trim()
                         if (t.isNotEmpty()) {
@@ -284,9 +299,11 @@ fun TodoPage() {
                         adding = false
                     },
                     enabled = draft.isNotBlank(),
-                ) { Text("加上") }
+                )
             },
-            dismissButton = { TextButton(onClick = { adding = false }) { Text("算了") } },
+            dismissButton = {
+                MoonlightTextButton(text = "算了", onClick = { adding = false })
+            },
         )
     }
 

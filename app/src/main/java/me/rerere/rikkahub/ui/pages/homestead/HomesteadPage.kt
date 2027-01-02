@@ -65,6 +65,11 @@ import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import kotlin.uuid.Uuid
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
 
 /**
  * 家园 · 海边的小院。
@@ -80,6 +85,7 @@ fun HomesteadPage() {
     val settings = LocalSettings.current
     val scopeState = rememberAssistantScope()
     val assistantId = scopeState.value
+    val hazeState = rememberHazeState()
     var state by remember { mutableStateOf(HomesteadStore.load(context, assistantId)) }
     LaunchedEffect(assistantId) {
         state = HomesteadStore.load(context, assistantId)
@@ -258,7 +264,7 @@ fun HomesteadPage() {
             },
         )
 
-        else -> Box(modifier = Modifier.fillMaxSize()) {
+        else -> Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
             HomesteadScene(
                 state = state,
                 hour = hour,
@@ -275,6 +281,7 @@ fun HomesteadPage() {
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 TopBar(
+                    hazeState = hazeState,
                     hour = hour,
                     minute = minutes,
                     onBack = { nav.popBackStack() },
@@ -444,7 +451,7 @@ private fun LampGlow(hour: Int, xFraction: Float, yFraction: Float) {
 }
 
 @Composable
-private fun TopBar(hour: Int, minute: Int, onBack: () -> Unit) {
+private fun TopBar(hazeState: HazeState, hour: Int, minute: Int, onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -454,28 +461,30 @@ private fun TopBar(hour: Int, minute: Int, onBack: () -> Unit) {
     ) {
         Surface(
             shape = RoundedCornerShape(50),
-            color = Color.White.copy(alpha = 0.82f),
+            color = Color.Transparent,
+            modifier = Modifier.moonlightGlass(hazeState = hazeState, shape = RoundedCornerShape(50), radius = 10.dp),
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-                Icon(HugeIcons.ArrowLeft01, contentDescription = "返回", tint = Color(0xFF5B4A7A))
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(HugeIcons.ArrowLeft01, contentDescription = "返回", tint = MoonlightTokens.AccentInk)
             }
         }
         Spacer(Modifier.width(10.dp))
         Surface(
             shape = RoundedCornerShape(50),
-            color = Color.White.copy(alpha = 0.82f),
+            color = Color.Transparent,
+            modifier = Modifier.moonlightGlass(hazeState = hazeState, shape = RoundedCornerShape(50), radius = 10.dp),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
                 Text(
                     text = "%02d:%02d".format(hour, minute),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF4A3B66),
+                    color = MoonlightTokens.HeadInk,
                 )
                 Text(
                     text = "冬天 · 海在墙外",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF7A6E90),
+                    color = MoonlightTokens.MutedInk,
                 )
             }
         }

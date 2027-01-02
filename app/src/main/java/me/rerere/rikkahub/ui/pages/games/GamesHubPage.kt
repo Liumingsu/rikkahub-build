@@ -327,8 +327,9 @@ fun GamesHubPage() {
     // 系统主题变化时全局 Theme 会重设一次系统栏；这里也按当前皮肤再设一遍，避免本页切了浅/深后被全局主题盖掉
     LaunchedEffect(activity, view, dark, systemDark) {
         val controller = activity?.let { WindowCompat.getInsetsController(it.window, view) } ?: return@LaunchedEffect
-        controller.isAppearanceLightStatusBars = !dark
-        controller.isAppearanceLightNavigationBars = !dark
+        // ELO-003：深浅档均为白 + 月光紫浅色底，系统栏图标统一深色
+        controller.isAppearanceLightStatusBars = true
+        controller.isAppearanceLightNavigationBars = true
     }
 
     CompositionLocalProvider(

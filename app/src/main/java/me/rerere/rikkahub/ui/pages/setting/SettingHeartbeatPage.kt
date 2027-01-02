@@ -134,9 +134,54 @@ import me.rerere.rikkahub.ui.pages.home.rememberHomeArtwork
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.MaterialPolicyProvider
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
 import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 
 @OptIn(ExperimentalMaterial3Api::class)
+/** 哨兵页专用月光紫皮肤：复用 HomeSkin 的玻璃结构，色值全部来自共享 MoonlightTokens。 */
+private fun sentinelMoonlightSkin(): HomeSkin = homeSkin(false).copy(
+    dark = false,
+    bgTop = MoonlightTokens.BgTop,
+    bgMid = Color(0xFFF3EEFA),
+    bgBottom = MoonlightTokens.BgBottom,
+    warmGlow = Color(0xFFFBF3FF),
+    coolGlow = Color(0xFFEDE4FB),
+    roseGlow = Color(0xFFF3E8FA),
+    moonGlow = Color.White,
+    vignette = MoonlightTokens.Accent.copy(alpha = 0.05f),
+    textPrimary = MoonlightTokens.Ink,
+    textSecondary = MoonlightTokens.HeadInk,
+    textTertiary = MoonlightTokens.MutedInk,
+    gold = MoonlightTokens.AccentInk,
+    hairline = MoonlightTokens.CardBorder,
+    heroTint = MoonlightTokens.GlassFillTop,
+    heroBorder = MoonlightTokens.GlassBorder,
+    tileFillTop = Color.White.copy(alpha = 0.88f),
+    tileFillBottom = Color(0xFFF0EAF9).copy(alpha = 0.78f),
+    tileBorder = MoonlightTokens.CardBorder,
+    tileHighlight = MoonlightTokens.GlassHighlight,
+    tileIcon = MoonlightTokens.AccentDeep,
+    tileLabel = MoonlightTokens.HeadInk,
+    panelFillTop = MoonlightTokens.GlassFillTop,
+    panelFillBottom = MoonlightTokens.GlassFillBottom,
+    panelBorder = MoonlightTokens.GlassBorder,
+    pillFill = MoonlightTokens.ChipBg,
+    pillFillActive = Color(0xFFE9E0F9),
+    pillBorder = MoonlightTokens.ChipBorder,
+    pillText = MoonlightTokens.Ink,
+    pillTextActive = MoonlightTokens.AccentInk,
+    avatarHalo = MoonlightTokens.Accent.copy(alpha = 0.20f),
+    avatarPlateTop = Color(0xFFEDE5FA),
+    avatarPlateBottom = Color(0xFFDCD0F4),
+    avatarInitial = MoonlightTokens.AccentInk,
+    avatarRing = MoonlightTokens.Accent.copy(alpha = 0.45f),
+    badgeFill = Color(0xEBFFFFFF),
+    badgeIcon = MoonlightTokens.AccentInk,
+    edgeGlint = Color.White,
+    edgeBase = MoonlightTokens.GlassBorder,
+    starDust = Color.White,
+)
+
 @Composable
 fun SettingHeartbeatPage() {
     val context = LocalContext.current
@@ -167,10 +212,10 @@ fun SettingHeartbeatPage() {
     }
     val ingressToken = remember(assistantId) { SentinelStore.ingressToken(context, assistantId) }
 
-    val dark = LocalDarkMode.current
-    val skin = remember(dark) { homeSkin(dark) }
+    // ELO-003：哨兵页作为首页独立应用，使用共享「白 + 月光紫」皮肤，不改首页 HomeSkin 本身
+    val skin = remember { sentinelMoonlightSkin() }
     val hazeState = rememberHazeState()
-    val artwork = rememberHomeArtwork(dark)
+    val artwork = rememberHomeArtwork(false)
     val edgeFlow = rememberInfiniteTransition(label = "sentinel_glass_edge").animateFloat(
         initialValue = 0f,
         targetValue = 360f,

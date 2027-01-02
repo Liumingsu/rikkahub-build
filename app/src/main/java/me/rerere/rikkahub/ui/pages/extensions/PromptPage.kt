@@ -109,6 +109,8 @@ import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
 import me.rerere.rikkahub.utils.plus
 import me.rerere.ui.components.FormItem
 import me.rerere.ui.components.RikkaConfirmDialog
@@ -130,24 +132,48 @@ private enum class PromptTab(
 }
 
 @Composable
-fun PromptPage(vm: PromptVM = koinViewModel(), initialTab: Int = 0) {
+fun PromptPage(
+    vm: PromptVM = koinViewModel(),
+    initialTab: Int = 0,
+    moonlight: Boolean = false,
+) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(
         initialPage = initialTab.coerceIn(0, PromptTab.entries.lastIndex)
     ) { PromptTab.entries.size }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
+    val pageContent: @Composable (
+        topBar: @Composable () -> Unit,
+        content: @Composable (PaddingValues) -> Unit,
+    ) -> Unit = if (moonlight) {
+        { top, content ->
+            MoonlightPageScaffold(
+                modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+                topBar = top,
+                content = content,
+            )
+        }
+    } else {
+        { top, content ->
+            Scaffold(
+                modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+                topBar = top,
+                containerColor = CustomColors.topBarColors.containerColor,
+                content = content,
+            )
+        }
+    }
+
+    pageContent(
         topBar = {
             LargeFlexibleTopAppBar(
                 navigationIcon = { BackButton() },
                 title = { Text(stringResource(R.string.prompt_page_title)) },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = if (moonlight) MoonlightTopBarColors else CustomColors.topBarColors,
             )
         },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
     ) { innerPadding ->
         Column(
             modifier = Modifier

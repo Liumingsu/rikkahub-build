@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.pages.library
 
+import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -49,7 +52,7 @@ internal fun BookSkillPage(
 
     val sel = vm.selected
     if (sel == null) {
-        Scaffold(
+        MoonlightPageScaffold(
             topBar = {
                 TopAppBar(
                     title = {
@@ -63,10 +66,10 @@ internal fun BookSkillPage(
                         }
                     },
                     navigationIcon = { TextButton(onClick = onClose) { Text("返回") } },
-                    colors = CustomColors.topBarColors,
+                    colors = MoonlightTopBarColors,
                 )
             },
-            containerColor = CustomColors.topBarColors.containerColor,
+            containerColor = Color.Transparent,
         ) { padding ->
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 if (vm.message.isNotBlank()) {
@@ -128,7 +131,7 @@ internal fun BookSkillPage(
     }
 
     val chapterTitle = vm.chapterTitle(sel)
-    Scaffold(
+    MoonlightPageScaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -145,10 +148,10 @@ internal fun BookSkillPage(
                     TextButton(onClick = { vm.backToChapters() }) { Text("章节") }
                 },
                 actions = { TextButton(onClick = onClose) { Text("关闭") } },
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         Column(
             modifier = Modifier

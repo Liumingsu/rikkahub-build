@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.music
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -34,7 +37,6 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -137,7 +139,7 @@ fun MusicPage() {
     val tracks = state.tracks
     val playlists = state.playlists
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             Column {
@@ -145,7 +147,7 @@ fun MusicPage() {
                     title = { Text(tab.label) },
                     navigationIcon = { BackButton() },
                     scrollBehavior = scrollBehavior,
-                    colors = CustomColors.topBarColors,
+                    colors = MoonlightTopBarColors,
                 )
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier
@@ -173,7 +175,7 @@ fun MusicPage() {
                 }
             }
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         if (tab == MusicTab.ASMR) {
             AsmrContent(

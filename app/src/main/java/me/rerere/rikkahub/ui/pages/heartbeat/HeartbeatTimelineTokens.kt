@@ -1,26 +1,27 @@
 package me.rerere.rikkahub.ui.pages.heartbeat
 
 import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
 
 /**
- * 心跳时间线专用「白色 + 月光紫」只读令牌，色值与 MemoryCloudPage.kt 对齐。
- * 在系统浅色/深色下均固定使用本组色彩，不修改记忆库原令牌。
+ * 心跳时间线专用令牌：ELO-003 起全部代理到共享 [MoonlightTokens]，
+ * 保留原有成员名以兼容既有调用方，不再另写一套紫色；语义色（旧点/循环点）保留。
  */
 internal object HeartbeatTimelineTokens {
-    val BgTop = Color(0xFFF7F3FB)
-    val BgBottom = Color(0xFFEFE9F8)
-    val Accent = Color(0xFF8B6FCE)
-    val AccentDeep = Color(0xFF7A5FC0)
-    val AccentInk = Color(0xFF6B53A8)
-    val Ink = Color(0xFF2F2742)
-    val HeadInk = Color(0xFF3A2F52)
-    val CardBg = Color(0xEBFFFFFF)
-    val CardBorder = Color(0x298B6FCE)
-    val Divider = Color(0x248B6FCE)
-    val PillBg = Color(0x1A8B6FCE)
-    val PillBorder = Color(0x388B6FCE)
+    val BgTop get() = MoonlightTokens.BgTop
+    val BgBottom get() = MoonlightTokens.BgBottom
+    val Accent get() = MoonlightTokens.Accent
+    val AccentDeep get() = MoonlightTokens.AccentDeep
+    val AccentInk get() = MoonlightTokens.AccentInk
+    val Ink get() = MoonlightTokens.Ink
+    val HeadInk get() = MoonlightTokens.HeadInk
+    val CardBg get() = MoonlightTokens.CardBg
+    val CardBorder get() = MoonlightTokens.CardBorder
+    val Divider get() = MoonlightTokens.SoftBorder
+    val PillBg get() = MoonlightTokens.TagBg
+    val PillBorder get() = MoonlightTokens.ChipBorder
     val LegacyDotBg = Color(0xFFE8F0EC)
     val LegacyDotInk = Color(0xFF4F6B60)
     val LoopDotBg = Color(0x228B6FCE)
-    val ArrowInk = Color(0xFF6B53A8)
+    val ArrowInk get() = MoonlightTokens.AccentInk
 }

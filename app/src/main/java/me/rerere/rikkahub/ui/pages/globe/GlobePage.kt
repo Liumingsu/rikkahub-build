@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.globe
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+
 import android.webkit.WebSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -156,7 +157,7 @@ fun GlobePage() {
         state.reload()
     }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+    MoonlightPageScaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             WebView(state = state, modifier = Modifier.fillMaxSize())
 

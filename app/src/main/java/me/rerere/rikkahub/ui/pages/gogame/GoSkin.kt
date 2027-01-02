@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.gogame
 
 import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.data.game.GamePrefs
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
 import android.content.Context
 
 /**
@@ -106,7 +107,25 @@ data class GoSkinPalette(
     val accent: Color,
 )
 
-fun paletteOf(skin: GoSkin): GoSkinPalette = when (skin) {
+/**
+ * ELO-003：棋盘与星轨美术保留各套皮肤原色，但外壳（背景渐变、信息卡、按钮、强调色）
+ * 统一收敛到共享月光紫 token，确保系统深色下不会变回旧黑底。
+ */
+fun paletteOf(skin: GoSkin): GoSkinPalette = rawPaletteOf(skin).copy(
+    bgTop = MoonlightTokens.BgTop,
+    bgBottom = MoonlightTokens.BgBottom,
+    dark = false,
+    chipBg = MoonlightTokens.CardBg,
+    chipBorder = MoonlightTokens.CardBorder,
+    chipText = MoonlightTokens.HeadInk,
+    chipSub = MoonlightTokens.MutedInk,
+    buttonBg = Color(0xCCFFFFFF),
+    buttonBorder = MoonlightTokens.ChipBorder,
+    buttonText = MoonlightTokens.AccentInk,
+    accent = MoonlightTokens.AccentDeep,
+)
+
+private fun rawPaletteOf(skin: GoSkin): GoSkinPalette = when (skin) {
     // 图当底的那几套，颜色沿用最接近的那一套
     GoSkin.VeilOrbit -> paletteOf(GoSkin.Moon)
     GoSkin.DarkOrbit -> paletteOf(GoSkin.Galaxy)

@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.library
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -114,7 +115,7 @@ fun BookShelfPage() {
                     .background(Color(0xFFF6EFE0).copy(alpha = 0.30f)),
             )
         }
-        Scaffold(
+        MoonlightPageScaffold(
         floatingActionButton = {
             if (importArt != null) {
                 Image(

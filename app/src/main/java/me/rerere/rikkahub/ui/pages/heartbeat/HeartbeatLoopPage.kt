@@ -47,6 +47,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
+import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
+import me.rerere.rikkahub.ui.components.moonlight.moonlightHazeBackground
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,17 +130,19 @@ fun HeartbeatLoopPage() {
     }
 
     TimelineSystemBars()
+    val hazeState = rememberHazeState()
     MaterialTheme(colorScheme = HeartbeatPageColors) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(tokens.BgTop, tokens.BgBottom)))
+                .moonlightHazeBackground(hazeState)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 HeartbeatPageHeader(
+                    hazeState = hazeState,
                     onBack = { nav.popBackStack() },
                     onTimeline = { nav.navigate(Screen.HeartbeatTimeline) },
                 )
@@ -364,12 +370,16 @@ fun HeartbeatLoopPage() {
 
 @Composable
 private fun HeartbeatPageHeader(
+    hazeState: HazeState,
     onBack: () -> Unit,
     onTimeline: () -> Unit,
 ) {
     val tokens = HeartbeatTimelineTokens
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .moonlightGlass(hazeState = hazeState, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp, 0.dp, 24.dp, 24.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

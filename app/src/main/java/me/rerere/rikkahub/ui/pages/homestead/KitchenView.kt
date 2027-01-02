@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -73,18 +75,18 @@ import me.rerere.rikkahub.data.homestead.KitchenStore
 import kotlin.uuid.Uuid
 
 // 颜色借鉴 munch-kitchenette 的暖纸 + 墨棕 + 番茄红配色（只借配色思路，数值按可读性微调）。
-private val KitchenInk = Color(0xFF4A3A2F)
-private val KitchenMuted = Color(0xFF7F6D5E)
-private val KitchenPaper = Color(0xFFFFFDF8)
-private val KitchenWarm = Color(0xFFFBF6EF)
+private val KitchenInk = MoonlightTokens.Ink
+private val KitchenMuted = MoonlightTokens.MutedInk
+private val KitchenPaper = MoonlightTokens.CardBg
+private val KitchenWarm = MoonlightTokens.BgTop
 private val KitchenAccent = Color(0xFFB83A28)
 private val KitchenTomato = Color(0xFFE0563F)
 private val KitchenAccentSoft = Color(0xFFFCECE5)
 private val KitchenAccentSoftShadow = Color(0xFFF3C9BF)
-private val KitchenLine = Color(0xFFEADFD2)
+private val KitchenLine = MoonlightTokens.SoftBorder
 private val KitchenOk = Color(0xFF4A7D45)
-private val KitchenShadow = Color(0xFFD8C6B6)
-private val KitchenVeil = Color(0x9EFBF6EF)
+private val KitchenShadow = MoonlightTokens.SoftBorder
+private val KitchenVeil = MoonlightTokens.GlassFillTop
 
 /**
  * 小厨房：一页里有两个部分——「冰箱 + 今天做什么」和「食谱库」。

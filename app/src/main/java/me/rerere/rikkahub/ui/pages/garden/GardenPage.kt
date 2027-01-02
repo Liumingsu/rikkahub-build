@@ -62,6 +62,9 @@ import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.components.ai.AssistantScopedContent
 import kotlin.uuid.Uuid
+import dev.chrisbanes.haze.rememberHazeState
+import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
+import me.rerere.rikkahub.ui.components.moonlight.moonlightHazeBackground
 
 private const val GARDEN_TAB_GARDEN = "garden"
 private const val GARDEN_TAB_CORNER = "corner"
@@ -72,6 +75,7 @@ fun GardenPage() {
     val settings = LocalSettings.current
     val scopeState = rememberAssistantScope()
     val assistantId = scopeState.value
+    val hazeState = rememberHazeState()
 
     var kind by remember { mutableStateOf(GardenKind.DIARY) }
     var allEntries by remember(assistantId) { mutableStateOf(GardenStore.ofKind(context, assistantId, kind)) }
@@ -193,13 +197,14 @@ fun GardenPage() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(GardenBgTop, GardenBgBottom)))
+            .moonlightHazeBackground(hazeState)
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .moonlightGlass(hazeState = hazeState, shape = RoundedCornerShape(0.dp, 0.dp, 26.dp, 26.dp))
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

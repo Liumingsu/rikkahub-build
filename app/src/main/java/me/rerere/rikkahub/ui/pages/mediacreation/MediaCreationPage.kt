@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.mediacreation
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterExitState
@@ -40,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -134,7 +135,7 @@ fun MediaCreationPage(id: String) {
         if (state == EnterExitState.Visible) 0.dp else 24.dp
     }
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.heroContainer(mediaCreationHeroKey(id), RoundedCornerShape(heroCorner)),
         topBar = {
             TopAppBar(

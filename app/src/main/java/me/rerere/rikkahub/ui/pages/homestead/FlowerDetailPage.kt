@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,9 +45,9 @@ import me.rerere.rikkahub.data.homestead.Species
 import kotlin.math.roundToInt
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 
-private val Ink = Color(0xFF3B3348)
-private val Quiet = Color(0xFF9B93A8)
-private val Paper = Color(0xFFFBF6EC)
+private val Ink = MoonlightTokens.Ink
+private val Quiet = MoonlightTokens.MutedInk
+private val Paper = MoonlightTokens.BgTop
 private val Leaf = Color(0xFF5F7F4E)
 
 /**

@@ -56,6 +56,10 @@ import me.rerere.rikkahub.ui.pages.garden.MoonPurpleSoft
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
+import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
+import me.rerere.rikkahub.ui.components.moonlight.moonlightHazeBackground
 
 /**
  * 月度回忆：只读汇总这个月的往昔、后花园、花圃、时间锁信件和藏书阁批注。
@@ -68,6 +72,7 @@ fun MonthlyRecapPage() {
     val settings = LocalSettings.current
     val scopeState = rememberAssistantScope()
     val assistantId = scopeState.value
+    val hazeState = rememberHazeState()
     val source = remember(assistantId) { loadMonthlyRecapSource(context, assistantId) }
     val thisMonth = remember { YearMonth.now() }
     var month by remember { mutableStateOf(thisMonth) }
@@ -76,7 +81,7 @@ fun MonthlyRecapPage() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(GardenBgTop, GardenBgBottom)))
+            .moonlightHazeBackground(hazeState)
             .statusBarsPadding(),
     ) {
         AssistantScopeBar(
@@ -104,7 +109,7 @@ fun MonthlyRecapPage() {
             }
 
             item {
-                RecapCard {
+                RecapCard(hazeState = hazeState) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -335,15 +340,22 @@ private fun MonthArrow(label: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun RecapCard(
     modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(3.dp, RoundedCornerShape(20.dp), spotColor = MoonPurple.copy(alpha = 0.18f))
-            .clip(RoundedCornerShape(20.dp))
-            .background(GlassFill)
-            .border(1.dp, GlassStroke, RoundedCornerShape(20.dp))
+            .then(
+                if (hazeState != null) {
+                    Modifier.moonlightGlass(hazeState = hazeState, shape = RoundedCornerShape(20.dp))
+                } else {
+                    Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(GlassFill)
+                        .border(1.dp, GlassStroke, RoundedCornerShape(20.dp))
+                },
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
     )

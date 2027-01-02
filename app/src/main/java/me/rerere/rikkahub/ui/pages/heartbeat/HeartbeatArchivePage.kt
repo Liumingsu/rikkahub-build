@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.heartbeat
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,7 +36,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -131,7 +133,7 @@ fun HeartbeatArchivePage() {
     }
 
     val detail = vm.detail
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = if (detail == null) {
             Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
         } else {
@@ -163,7 +165,7 @@ fun HeartbeatArchivePage() {
                         }
                     },
                     scrollBehavior = scrollBehavior,
-                    colors = CustomColors.topBarColors,
+                    colors = MoonlightTopBarColors,
                 )
             } else {
                 HeartbeatDetailTopBar(
@@ -173,7 +175,7 @@ fun HeartbeatArchivePage() {
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         when {
             detail != null -> HeartbeatDetail(
@@ -262,7 +264,7 @@ private fun HeartbeatDetailTopBar(
                 )
             }
         },
-        colors = CustomColors.topBarColors,
+        colors = MoonlightTopBarColors,
     )
 }
 

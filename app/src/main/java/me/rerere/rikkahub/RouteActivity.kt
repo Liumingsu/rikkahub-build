@@ -1,5 +1,7 @@
 package me.rerere.rikkahub
 
+import me.rerere.rikkahub.ui.theme.MoonlightTheme
+
 import me.rerere.rikkahub.ui.pages.presence.PresencePage
 import me.rerere.rikkahub.data.presence.PresenceScheduler
 import me.rerere.rikkahub.ui.pages.schedule.FutureInstructionPage
@@ -563,12 +565,16 @@ class RouteActivity : ComponentActivity() {
                             }
 
                             entry<Screen.MediaCreationSessions> {
+                                MoonlightTheme {
                                 MediaCreationSessionsPage()
+                                }
                             }
 
                             // 从会话列表展开（容器变换），页面本身只做淡入淡出，避免和平移打架
                             entry<Screen.MediaCreation>(
+                                    }
                                 metadata = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
+                                    MoonlightTheme {
                                     + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
                                     + NavDisplay.predictivePopTransitionSpec { fadeIn() togetherWith fadeOut() }
                             ) { key ->
@@ -580,14 +586,20 @@ class RouteActivity : ComponentActivity() {
                             }
 
                             entry<Screen.AppLock> {
+                                MoonlightTheme {
                                 SettingAppLockPage()
+                                }
                             }
 
                             entry<Screen.GoGame> {
+            MoonlightTheme {
             GoGamePage()
+            }
         }
         entry<Screen.Tsumego> {
+            MoonlightTheme {
             TsumegoPage()
+            }
         }
         entry<Screen.SettingApps> {
             me.rerere.rikkahub.ui.pages.setting.SettingAppsPage()
@@ -599,13 +611,19 @@ class RouteActivity : ComponentActivity() {
             me.rerere.rikkahub.ui.pages.archive.ArchivePage()
         }
         entry<Screen.HeartbeatLog> {
+            MoonlightTheme {
             me.rerere.rikkahub.ui.pages.heartbeat.HeartbeatArchivePage()
+            }
         }
         entry<Screen.HeartbeatLoop> {
+            MoonlightTheme {
             me.rerere.rikkahub.ui.pages.heartbeat.HeartbeatLoopPage()
+            }
         }
         entry<Screen.HeartbeatTimeline> {
+            MoonlightTheme {
             me.rerere.rikkahub.ui.pages.heartbeat.HeartbeatTimelinePage()
+            }
         }
         entry<Screen.Netease> {
             me.rerere.rikkahub.ui.pages.netease.NeteasePage()
@@ -617,37 +635,59 @@ class RouteActivity : ComponentActivity() {
             me.rerere.rikkahub.ui.pages.notify.NotifyUserPage()
         }
         entry<Screen.Gomoku> {
+            MoonlightTheme {
             GomokuPage()
+            }
         }
         entry<Screen.Ershidian> {
+            MoonlightTheme {
             ErshidianPage()
+            }
         }
         entry<Screen.Tarot> {
+            MoonlightTheme {
             TarotPage()
+            }
         }
         entry<Screen.Jingziqi> {
+            MoonlightTheme {
             JingziqiPage()
+            }
         }
         entry<Screen.Chengyu> {
+            MoonlightTheme {
             ChengyuPage()
+            }
         }
         entry<Screen.Todo> {
+            MoonlightTheme {
             TodoPage()
+            }
         }
         entry<Screen.Day> {
+            MoonlightTheme {
             DayPage()
+            }
         }
         entry<Screen.Gallery> {
+            MoonlightTheme {
             GalleryPage()
+            }
         }
         entry<Screen.Sticker> {
+            MoonlightTheme {
             StickerPage()
+            }
         }
         entry<Screen.Bilibili> {
+            MoonlightTheme {
             BilibiliPage()
+            }
         }
         entry<Screen.Globe> {
+            MoonlightTheme {
             GlobePage()
+            }
         }
         entry<Screen.Home>(
             // 主页是对话页/其它页的“上一层”：进入主页时从左侧滑入，像返回一样
@@ -666,31 +706,45 @@ class RouteActivity : ComponentActivity() {
             HomePage()
         }
         entry<Screen.Games> {
+            MoonlightTheme {
             GamesHubPage()
+            }
         }
         entry<Screen.PhoneHome> {
             PhoneHomePage()
         }
         entry<Screen.Pet> {
+            MoonlightTheme {
             PetPage()
+            }
         }
         entry<Screen.Music> {
+            MoonlightTheme {
             MusicPage()
+            }
         }
         entry<Screen.Soup> {
+            MoonlightTheme {
             SoupPage()
+            }
         }
         entry<Screen.Story> {
+            MoonlightTheme {
             StoryPage()
+            }
         }
         entry<Screen.Dream> {
+            MoonlightTheme {
             DreamPage()
+            }
         }
         entry<Screen.Asmr> {
             AsmrPage()
         }
         entry<Screen.Library> {
+            MoonlightTheme {
             BookShelfPage()
+            }
         }
         entry<Screen.Corner> {
             CornerPage()
@@ -699,46 +753,72 @@ class RouteActivity : ComponentActivity() {
             RadioPage()
         }
         entry<Screen.Garden> {
+            MoonlightTheme {
             GardenPage()
+            }
         }
         entry<Screen.Homestead> {
+            MoonlightTheme {
             HomesteadPage()
+            }
         }
         entry<Screen.VoiceWake> {
+            MoonlightTheme {
             SettingVoiceWakePage()
+            }
         }
         entry<Screen.VoiceStudio> {
+            MoonlightTheme {
             VoiceStudioPage()
+            }
         }
         entry<Screen.VoiceFavorites> {
+            MoonlightTheme {
             VoiceFavoritesPage()
+            }
         }
         entry<Screen.Heartbeat> {
+            MoonlightTheme {
             SettingHeartbeatPage()
+            }
         }
         entry<Screen.Health> {
+            MoonlightTheme {
             HealthPage()
+            }
         }
         entry<Screen.ToolDoctor> {
                                 ToolDoctorPage()
                             }
         entry<Screen.TimeLetter> {
+            MoonlightTheme {
             TimeLetterPage()
+            }
         }
         entry<Screen.AnyDoor> {
+            MoonlightTheme {
             AnyDoorPage()
+            }
         }
         entry<Screen.RolePhone> {
+            MoonlightTheme {
             RolePhonePage()
+            }
         }
         entry<Screen.Moments> {
+            MoonlightTheme {
             MomentsPage()
+            }
         }
         entry<Screen.Astro> {
+            MoonlightTheme {
             AstroPage()
+            }
         }
         entry<Screen.Ears> { key ->
+            MoonlightTheme {
             EarsPage(initialSource = key.source)
+            }
         }
 
                             entry<Screen.Plugins> {
@@ -872,7 +952,9 @@ class RouteActivity : ComponentActivity() {
                             }
 
                             entry<Screen.Lorebooks> {
-                                PromptPage(initialTab = 1)
+                                MoonlightTheme {
+                                PromptPage(initialTab = 1, moonlight = true)
+                                }
                             }
 
                             entry<Screen.Skills> {
@@ -918,29 +1000,43 @@ class RouteActivity : ComponentActivity() {
                                 PrivateRoomPage()
                             }
                             entry<Screen.BlueTears> {
+                                MoonlightTheme {
                                 BlueTearsPage()
+                                }
                             }
                             entry<Screen.Jinianri> {
+                                MoonlightTheme {
                                 JinianriPage()
+                                }
                             }
                             entry<Screen.MonthlyRecap> {
+                                MoonlightTheme {
                                 MonthlyRecapPage()
+                                }
                             }
 
                             entry<Screen.FutureInstruction> {
+                                MoonlightTheme {
                                 FutureInstructionPage()
+                                }
                             }
 
                             entry<Screen.Privacy> {
+                                MoonlightTheme {
                                 PrivacyPage()
+                                }
                             }
 
                             entry<Screen.SettingChanges> {
+                                MoonlightTheme {
                                 SettingChangesPage()
+                                }
                             }
 
                             entry<Screen.Presence> {
+                                MoonlightTheme {
                                 PresencePage()
+                                }
                             }
 
                             entry<Screen.AssistantPersona> { key ->

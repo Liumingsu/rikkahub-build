@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.pages.letter
 
+import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -101,7 +104,7 @@ fun TimeLetterPage() {
     val locked = state.letters.filter { it.unlockAt > now }.sortedBy { it.unlockAt }
     val unlocked = state.letters.filter { it.unlockAt <= now }.sortedByDescending { it.unlockAt }
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AssistantScopeBar(
@@ -114,7 +117,7 @@ fun TimeLetterPage() {
                 title = { Text("时间锁信件") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
         floatingActionButton = {
@@ -130,7 +133,7 @@ fun TimeLetterPage() {
                 Text(" 写一封信", modifier = Modifier.padding(start = 6.dp))
             }
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         if (state.letters.isEmpty()) {
             Box(

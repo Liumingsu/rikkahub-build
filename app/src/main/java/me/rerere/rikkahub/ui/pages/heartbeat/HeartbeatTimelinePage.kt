@@ -41,6 +41,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
+import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
+import me.rerere.rikkahub.ui.components.moonlight.moonlightHazeBackground
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,10 +137,11 @@ fun HeartbeatTimelinePage() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val hazeState = rememberHazeState()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(tokens.BgTop, tokens.BgBottom)))
+            .moonlightHazeBackground(hazeState)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -149,6 +154,7 @@ fun HeartbeatTimelinePage() {
                 label = "时间线归属助手",
             )
             TimelineHeader(
+                hazeState = hazeState,
                 assistantName = assistantName,
                 assistantAvatar = assistantAvatar,
                 total = vm.entries.size,
@@ -276,6 +282,7 @@ private fun TimelineNotice(text: String) {
 
 @Composable
 private fun TimelineHeader(
+    hazeState: HazeState,
     assistantName: String,
     assistantAvatar: Avatar,
     total: Int,
@@ -286,6 +293,7 @@ private fun TimelineHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .moonlightGlass(hazeState = hazeState, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp, 0.dp, 24.dp, 24.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Box(

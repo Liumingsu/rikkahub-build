@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,9 +76,9 @@ private const val BED_H = 0.394f
 private const val ART_WIDTH_FACTOR = 1.12f
 private const val ART_HEIGHT_FACTOR = 1.85f
 
-private val CREAM = Color(0xE6FFFFFF)
-private val LINE = Color(0x66A8895E)
-private val INK = Color(0xFF5B4A34)
+private val CREAM = MoonlightTokens.CardBg
+private val LINE = MoonlightTokens.CardBorder
+private val INK = MoonlightTokens.Ink
 
 @Composable
 fun GardenView(

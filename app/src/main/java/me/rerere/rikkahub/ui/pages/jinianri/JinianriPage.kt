@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.pages.jinianri
 
+import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -62,6 +65,11 @@ import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPrimaryButton
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButton
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
 
 /**
  * 纪念日页：列出记下的重要日子，今天命中的用主色卡片高亮。
@@ -98,7 +106,7 @@ fun JinianriPage() {
             )
     }
 
-    Scaffold(
+    MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
@@ -106,10 +114,10 @@ fun JinianriPage() {
                 title = { Text("纪念日") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {
@@ -120,6 +128,9 @@ fun JinianriPage() {
                     pickingDate = false
                     adding = true
                 },
+                shape = RoundedCornerShape(16.dp),
+                containerColor = MoonlightTokens.AccentDeep,
+                contentColor = Color.White,
             ) {
                 Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text("添加", modifier = Modifier.padding(start = 6.dp))
@@ -172,6 +183,10 @@ fun JinianriPage() {
                 adding = false
                 pickingDate = false
             },
+            containerColor = Color(0xFFFCFAFE),
+            shape = RoundedCornerShape(MoonlightTokens.CornerCard),
+            titleContentColor = MoonlightTokens.HeadInk,
+            textContentColor = MoonlightTokens.Ink,
             title = { Text("添加纪念日") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -201,9 +216,11 @@ fun JinianriPage() {
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         trailingIcon = {
-                            IconButton(onClick = { pickingDate = true }) {
-                                Icon(HugeIcons.Calendar03, contentDescription = "从日历选")
-                            }
+                            MoonlightIconButton(
+                                icon = HugeIcons.Calendar03,
+                                contentDescription = "从日历选",
+                                onClick = { pickingDate = true },
+                            )
                         },
                         isError = draftError.isNotEmpty(),
                         supportingText = if (draftError.isNotEmpty()) {
@@ -233,7 +250,8 @@ fun JinianriPage() {
                 }
             },
             confirmButton = {
-                TextButton(
+                MoonlightPrimaryButton(
+                    text = "加上",
                     onClick = {
                         val parsed = JinianriStore.parseDate(draftDate)
                         if (draftName.isBlank()) {
@@ -247,15 +265,16 @@ fun JinianriPage() {
                             pickingDate = false
                         }
                     },
-                ) { Text("加上") }
+                )
             },
             dismissButton = {
-                TextButton(
+                MoonlightTextButton(
+                    text = "算了",
                     onClick = {
                         adding = false
                         pickingDate = false
                     },
-                ) { Text("算了") }
+                )
             },
         )
     }

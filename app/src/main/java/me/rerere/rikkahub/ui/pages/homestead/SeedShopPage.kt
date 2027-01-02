@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.homestead
 
+import me.rerere.rikkahub.ui.theme.MoonlightTokens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,11 +51,11 @@ import me.rerere.rikkahub.data.homestead.Species
  *   - 货架按「年内第几天」算，同一天打开都一样（[HomesteadStore.dailyStock]）；
  *   - 已买次数用 rememberSaveable 记着，页面刷新归零，反正花蜜那边是 store 说了算。
  */
-private val SHOP_BG = Color(0xFFE9F0DA)
-private val SHOP_INK = Color(0xFF5B4A34)
-private val SHOP_MUTED = Color(0xFF9B8E76)
-private val SHOP_PAPER = Color(0xFFFBF6EA)
-private val SHOP_LINE = Color(0x66A8895E)
+private val SHOP_BG = MoonlightTokens.BgTop
+private val SHOP_INK = MoonlightTokens.Ink
+private val SHOP_MUTED = MoonlightTokens.MutedInk
+private val SHOP_PAPER = MoonlightTokens.CardBg
+private val SHOP_LINE = MoonlightTokens.CardBorder
 private val SHOP_HONEY = Color(0xFFD9A441)
 private val SHOP_HONEY_INK = Color(0xFFB07D22)
 

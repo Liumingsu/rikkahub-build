@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.dream
 
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+
 import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.Image
@@ -29,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -198,7 +199,7 @@ fun DreamPage() {
                     ),
             )
         }
-        Scaffold(
+        MoonlightPageScaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
                 AssistantScopeBar(

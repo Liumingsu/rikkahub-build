@@ -70,6 +70,10 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import me.rerere.rikkahub.ui.components.moonlight.moonlightGlass
 
 private val ROLE_PHONE_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm")
@@ -135,6 +139,7 @@ fun RolePhonePage() {
         onPauseOrDispose {}
     }
     var openApp by rememberSaveable { mutableStateOf<RolePhoneApp?>(null) }
+    val hazeState = rememberHazeState()
 
     BackHandler(enabled = openApp != null) {
         openApp = null
@@ -143,7 +148,8 @@ fun RolePhonePage() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .hazeSource(hazeState),
     ) {
         when (openApp) {
             RolePhoneApp.Calls -> RolePhoneCallsPage(
@@ -160,6 +166,7 @@ fun RolePhonePage() {
             )
             null -> RolePhoneHome(
                 content = content,
+                hazeState = hazeState,
                 onOpen = { openApp = it },
             )
         }
@@ -169,6 +176,7 @@ fun RolePhonePage() {
 @Composable
 private fun RolePhoneHome(
     content: RolePhoneContent,
+    hazeState: HazeState,
     onOpen: (RolePhoneApp) -> Unit,
 ) {
     val context = LocalContext.current
@@ -209,7 +217,7 @@ private fun RolePhoneHome(
         ) {
             item { RolePhoneStatusRow() }
             item { RolePhoneClock(onArt = bgArt != null) }
-            item { RolePhoneOwnerCard(content) }
+            item { RolePhoneOwnerCard(content, hazeState) }
             item { RolePhoneAppGrid(content, onOpen) }
             item { RolePhoneRecentCard(content, onOpen) }
             item {
@@ -323,11 +331,13 @@ private fun RolePhoneClock(onArt: Boolean = false) {
 }
 
 @Composable
-private fun RolePhoneOwnerCard(content: RolePhoneContent) {
+private fun RolePhoneOwnerCard(content: RolePhoneContent, hazeState: HazeState) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
-        modifier = Modifier.fillMaxWidth(),
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .moonlightGlass(hazeState = hazeState, shape = RoundedCornerShape(28.dp)),
     ) {
         Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
             Text(

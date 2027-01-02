@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.pages.library
 
+import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
+import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -26,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -373,7 +376,7 @@ internal fun BookReaderPage(
         return
     }
 
-    Scaffold(
+    MoonlightPageScaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -405,10 +408,10 @@ internal fun BookReaderPage(
                         }
                     }) { Text("A+") }
                 },
-                colors = CustomColors.topBarColors,
+                colors = MoonlightTopBarColors,
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = Color.Transparent,
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // 换章时把滚动位置归零，否则新章节会停在上一章的偏移处（短章直接被顶到底部）
