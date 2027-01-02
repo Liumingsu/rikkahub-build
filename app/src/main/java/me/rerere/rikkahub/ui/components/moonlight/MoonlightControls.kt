@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SmallFloatingActionButton
@@ -403,7 +404,7 @@ fun MoonlightInputChip(
 
 /** 统一分段按钮项：选中淡紫底 + AccentInk，未选白底 + Ink。 */
 @Composable
-fun MoonlightSegmentedButton(
+fun SingleChoiceSegmentedButtonRowScope.MoonlightSegmentedButton(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -430,7 +431,7 @@ fun MoonlightSegmentedButton(
             disabledInactiveContentColor = MoonlightDisabledInk,
             disabledInactiveBorderColor = MoonlightTokens.SoftBorder,
         ),
-        content = content,
+        label = content,
     )
 }
 
@@ -455,12 +456,12 @@ fun MoonlightToggleButton(
         colors = ToggleButtonDefaults.colors(
             containerColor = MoonlightWhiteFill,
             contentColor = MoonlightTokens.Ink,
-            selectedContainerColor = Color(0xFFEAE1FA),
-            selectedContentColor = MoonlightTokens.AccentInk,
+            checkedContainerColor = Color(0xFFEAE1FA),
+            checkedContentColor = MoonlightTokens.AccentInk,
             disabledContainerColor = Color(0x66FFFFFF),
             disabledContentColor = MoonlightDisabledInk,
         ),
-        content = content,
+        content = { content() },
     )
 }
 
@@ -783,15 +784,23 @@ fun MoonlightModalBottomSheet(
 /** 统一线性进度条。 */
 @Composable
 fun MoonlightLinearProgressIndicator(
-    progress: () -> Float,
+    progress: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
-    LinearProgressIndicator(
-        progress = progress,
-        modifier = modifier.clip(RoundedCornerShape(50)),
-        color = MoonlightTokens.AccentDeep,
-        trackColor = MoonlightTokens.TagBg,
-    )
+    if (progress == null) {
+        LinearProgressIndicator(
+            modifier = modifier.clip(RoundedCornerShape(50)),
+            color = MoonlightTokens.AccentDeep,
+            trackColor = MoonlightTokens.TagBg,
+        )
+    } else {
+        LinearProgressIndicator(
+            progress = progress,
+            modifier = modifier.clip(RoundedCornerShape(50)),
+            color = MoonlightTokens.AccentDeep,
+            trackColor = MoonlightTokens.TagBg,
+        )
+    }
 }
 
 /** 统一环形进度条。 */
