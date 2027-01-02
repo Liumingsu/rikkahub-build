@@ -10,6 +10,12 @@ import me.rerere.rikkahub.data.heartbeat.TimelineSource
  * 不依赖 Compose，可在纯 JVM 单测中覆盖空/仅旧/仅新/加载/错误/部分损坏等状态。
  */
 internal object HeartbeatTimelinePresentation {
+    /** 折叠摘要的一行：label 用主题色强调，preview 用正文墨色。 */
+    data class SummaryRow(
+        val label: String?,
+        val preview: String,
+    )
+
     enum class PageState {
         LOADING,
         EMPTY,
@@ -29,31 +35,56 @@ internal object HeartbeatTimelinePresentation {
     }
 
     /** 旧记录按原文分段取摘要（工具优先输出、睡眠只显示间隔），新记录剥离 sleep 标记后按正文/备注/间隔组织。 */
-    fun summaryLines(entry: HeartbeatTimelineEntry): List<String> =
+    fun summaryRows(entry: HeartbeatTimelineEntry): List<SummaryRow> =
         if (entry.source == TimelineSource.LEGACY) {
             entry.sections.mapNotNull { section ->
                 when (section) {
-                    is HeartbeatSection.Thought -> "Thinking ${section.text}".takeIf { section.text.isNotBlank() }
-                    is HeartbeatSection.Plain -> section.text.takeIf { it.isNotBlank() }
+                    is HeartbeatSection.Thought -> summaryRow("Thinking", section.text)
+                    is HeartbeatSection.Plain -> summaryRow(null, section.text)
                     is HeartbeatSection.Tool -> {
                         val detail = section.output.lines().firstOrNull { it.isNotBlank() }
                             ?: section.input.lines().firstOrNull { it.isNotBlank() }
-                        listOf(section.name, detail).filter { !it.isNullOrBlank() }.joinToString(" ")
-                            .takeIf { it.isNotBlank() }
+                        summaryRow(section.name, detail.orEmpty())
                     }
-                    is HeartbeatSection.Sleep -> sleepSummary(section)
+                    is HeartbeatSection.Sleep -> summaryRow(null, sleepSummary(section))
                 }
             }
         } else {
-            buildList {
+            buildList<SummaryRow> {
                 val body = loopCleanMessage(entry)
-                body.takeIf { it.isNotBlank() }?.let(::add)
+                if (body.isNotBlank()) summaryRow(null, body)?.let(::add)
                 val note = entry.note.trim()
-                if (note.isNotBlank() && note != body) add(note)
-                if (body.isBlank() && note.isBlank()) add(HeartbeatTimeline.outcomeLabel(entry.outcome))
-                intervalLabel(entry)?.let(::add)
+                if (note.isNotBlank() && note != body) summaryRow(null, note)?.let(::add)
+                if (body.isBlank() && note.isBlank()) {
+                    summaryRow(null, HeartbeatTimeline.outcomeLabel(entry.outcome))?.let(::add)
+                }
+                intervalLabel(entry)?.let { label -> summaryRow(null, label)?.let(::add) }
             }
-        }.map { it.trim().replace('\n', ' ').replace(Regex("\\s+"), " ") }.filter { it.isNotEmpty() }
+        }.filter { !it.label.isNullOrBlank() || it.preview.isNotBlank() }
+
+    /** 旧接口：合并为带标签的纯文本行，供导出/测试等不需要富文本样式的地方使用。 */
+    fun summaryLines(entry: HeartbeatTimelineEntry): List<String> =
+        summaryRows(entry).map { row ->
+            val label = row.label
+            if (label != null) {
+                listOf(label, row.preview).filter { it.isNotBlank() }.joinToString(" ")
+            } else {
+                row.preview
+            }
+        }
+
+    private fun summaryRow(label: String?, text: String): SummaryRow? {
+        val cleanLabel = label?.let(::normalizeSummaryText)?.takeIf { it.isNotBlank() }
+        val cleanText = normalizeSummaryText(text)
+        return if (cleanLabel == null && cleanText.isEmpty()) {
+            null
+        } else {
+            SummaryRow(cleanLabel, cleanText)
+        }
+    }
+
+    private fun normalizeSummaryText(text: String): String =
+        text.trim().replace('\n', ' ').replace(Regex("\\s+"), " ")
 
     /** 新心跳正文：去掉 `[sleep:...]` 标记，不把标记和间隔胶囊重复展示。 */
     fun loopCleanMessage(entry: HeartbeatTimelineEntry): String =

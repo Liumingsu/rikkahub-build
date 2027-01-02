@@ -65,6 +65,39 @@ class HeartbeatTimelinePresentationTest {
     }
 
     @Test
+    fun legacySummaryRowsExposeLabelsForThemeAccent() {
+        val text = buildString {
+            append("一段普通文字\n")
+            append("Thinking\n清晨醒来，想起昨日未写完的信。\n")
+            append("write_memory\n输入\n{\"content\":\"草稿\"}\n输出\n记忆已写入\n")
+            append("[sleep:55 min]\n")
+        }
+        val rows = HeartbeatTimelinePresentation.summaryRows(legacyEntry(text))
+        assertEquals(4, rows.size)
+        assertEquals(HeartbeatTimelinePresentation.SummaryRow(null, "一段普通文字"), rows[0])
+        assertEquals(
+            HeartbeatTimelinePresentation.SummaryRow("Thinking", "清晨醒来，想起昨日未写完的信。"),
+            rows[1],
+        )
+        assertEquals(HeartbeatTimelinePresentation.SummaryRow("write_memory", "记忆已写入"), rows[2])
+        assertEquals(HeartbeatTimelinePresentation.SummaryRow(null, "下一次醒来 · 55 分钟后"), rows[3])
+    }
+
+    @Test
+    fun loopSummaryRowsHavePreviewOnly() {
+        val entry = loopEntry(message = "记得看看窗外的光 [sleep:45 min]", note = "补记一句", nextMinutes = 45)
+        val rows = HeartbeatTimelinePresentation.summaryRows(entry)
+        assertEquals(
+            listOf(
+                HeartbeatTimelinePresentation.SummaryRow(null, "记得看看窗外的光"),
+                HeartbeatTimelinePresentation.SummaryRow(null, "补记一句"),
+                HeartbeatTimelinePresentation.SummaryRow(null, "下一次约 45 分钟后"),
+            ),
+            rows,
+        )
+    }
+
+    @Test
     fun loopSummaryStripsSleepMarkerWithoutDuplicatingInterval() {
         val entry = loopEntry(message = "记得看看窗外的光 [sleep:45 min]", note = "补记一句", nextMinutes = 45)
         val lines = HeartbeatTimelinePresentation.summaryLines(entry)

@@ -52,6 +52,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -392,9 +395,28 @@ private fun TimelineEntryCard(
             }
             if (!expanded) {
                 Spacer(Modifier.height(8.dp))
-                HeartbeatTimelinePresentation.summaryLines(entry).take(4).forEach { line ->
+                HeartbeatTimelinePresentation.summaryRows(entry).take(4).forEach { row ->
                     Text(
-                        text = "› $line",
+                        text = buildAnnotatedString {
+                            append("›")
+                            row.label?.let { label ->
+                                append(" ")
+                                withStyle(
+                                    SpanStyle(
+                                        color = tokens.AccentInk,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                ) {
+                                    append(label)
+                                }
+                            }
+                            if (row.preview.isNotBlank()) {
+                                append(" ")
+                                withStyle(SpanStyle(color = tokens.Ink)) {
+                                    append(row.preview)
+                                }
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.Ink,
                         maxLines = 1,
@@ -463,48 +485,51 @@ private fun LegacySections(
     expandedSectionKeys: Set<String>,
     onToggleSection: (String) -> Unit,
 ) {
-    entry.sections.forEachIndexed { index, section ->
-        when (section) {
-            is HeartbeatSection.Thought -> {
-                val key = HeartbeatTimelinePresentation.sectionKey(entry, "thought", index)
-                val open = key in expandedSectionKeys
-                SectionToggleRow(
-                    label = "Thinking",
-                    preview = section.text.lines().firstOrNull { it.isNotBlank() }.orEmpty().trim(),
-                    expanded = open,
-                    onClick = { onToggleSection(key) },
-                )
-                if (open) {
-                    SectionBody {
-                        SelectionContainer { TimelineParagraph(section.text) }
-                    }
-                }
-            }
-            is HeartbeatSection.Plain -> TimelineParagraph(section.text)
-            is HeartbeatSection.Tool -> {
-                val key = HeartbeatTimelinePresentation.sectionKey(entry, "tool", index)
-                val open = key in expandedSectionKeys
-                SectionToggleRow(
-                    label = section.name.ifBlank { "工具" },
-                    preview = toolPreview(section.input, section.output),
-                    expanded = open,
-                    onClick = { onToggleSection(key) },
-                    monospaceLabel = true,
-                )
-                if (open) {
-                    SectionBody {
-                        if (section.input.isNotBlank()) {
-                            Text("输入", style = MaterialTheme.typography.labelSmall, color = HeartbeatTimelineTokens.AccentInk)
-                            SelectionContainer { TimelineMonospace(section.input) }
-                        }
-                        if (section.output.isNotBlank()) {
-                            Text("输出", style = MaterialTheme.typography.labelSmall, color = HeartbeatTimelineTokens.AccentInk)
-                            SelectionContainer { TimelineMonospace(section.output) }
+    // Continuity 式密集行：Thinking/工具行之间不再额外留 6dp；每个可点行只保留 28dp 高。
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        entry.sections.forEachIndexed { index, section ->
+            when (section) {
+                is HeartbeatSection.Thought -> {
+                    val key = HeartbeatTimelinePresentation.sectionKey(entry, "thought", index)
+                    val open = key in expandedSectionKeys
+                    SectionToggleRow(
+                        label = "Thinking",
+                        preview = section.text.lines().firstOrNull { it.isNotBlank() }.orEmpty().trim(),
+                        expanded = open,
+                        onClick = { onToggleSection(key) },
+                    )
+                    if (open) {
+                        SectionBody {
+                            SelectionContainer { TimelineParagraph(section.text) }
                         }
                     }
                 }
+                is HeartbeatSection.Plain -> TimelineParagraph(section.text)
+                is HeartbeatSection.Tool -> {
+                    val key = HeartbeatTimelinePresentation.sectionKey(entry, "tool", index)
+                    val open = key in expandedSectionKeys
+                    SectionToggleRow(
+                        label = section.name.ifBlank { "工具" },
+                        preview = toolPreview(section.input, section.output),
+                        expanded = open,
+                        onClick = { onToggleSection(key) },
+                        monospaceLabel = true,
+                    )
+                    if (open) {
+                        SectionBody {
+                            if (section.input.isNotBlank()) {
+                                Text("输入", style = MaterialTheme.typography.labelSmall, color = HeartbeatTimelineTokens.AccentInk)
+                                SelectionContainer { TimelineMonospace(section.input) }
+                            }
+                            if (section.output.isNotBlank()) {
+                                Text("输出", style = MaterialTheme.typography.labelSmall, color = HeartbeatTimelineTokens.AccentInk)
+                                SelectionContainer { TimelineMonospace(section.output) }
+                            }
+                        }
+                    }
+                }
+                is HeartbeatSection.Sleep -> TimelineSleepRow(HeartbeatTimelinePresentation.sleepSummary(section))
             }
-            is HeartbeatSection.Sleep -> TimelineSleepRow(HeartbeatTimelinePresentation.sleepSummary(section))
         }
     }
 }
@@ -586,9 +611,9 @@ private fun SectionToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 28.dp)
             .clickable(onClickLabel = if (expanded) "收起$label" else "展开$label", onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
