@@ -65,7 +65,6 @@ import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
-import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButton
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPrimaryButton
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButton

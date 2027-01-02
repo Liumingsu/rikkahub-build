@@ -95,7 +95,7 @@ fun VoiceFavoritesPage() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            return@Scaffold
+            return@MoonlightPageScaffold
         }
 
         LazyColumn(

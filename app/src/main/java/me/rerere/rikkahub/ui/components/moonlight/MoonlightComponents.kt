@@ -65,7 +65,8 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import me.rerere.rikkahub.ui.theme.LocalResolvedMaterial
+import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.theme.rememberMaterialPolicy
 import me.rerere.rikkahub.ui.theme.MoonlightTokens
 
 /** 每屏共享一个 HazeState，通过它给顶栏、浮层或主 Hero 加玻璃，避免每个列表项各建一个。 */
@@ -182,9 +183,9 @@ fun Modifier.moonlightGlass(
     shape: Shape = RoundedCornerShape(MoonlightTokens.CornerGlass),
     radius: Dp = MoonlightTokens.GlassBlurRadius,
 ): Modifier {
-    val material = LocalResolvedMaterial.current
+    val material = rememberMaterialPolicy(LocalSettings.current.displaySetting)
     val state = hazeState
-    if (state == null || material?.pageRealtime != true) {
+    if (state == null || !material.pageRealtime) {
         return this
             .clip(shape)
             .background(MoonlightTokens.GlassFillTop, shape)

@@ -528,7 +528,7 @@ private fun StorySetupContent(
                     OutlinedButton(onClick = { scope.launch { controller.openBook(activeBookId, force = true) } }) { Text("再试一次") }
                 }
             }
-            return@Scaffold
+            return@MoonlightPageScaffold
         }
 
         val roles = book.roles

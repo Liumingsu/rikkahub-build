@@ -186,7 +186,7 @@ fun AstroPage() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            return@Scaffold
+            return@MoonlightPageScaffold
         }
 
         val zodiacName = AstroZodiacs.find(fortune.zodiacId)?.name ?: "通用"

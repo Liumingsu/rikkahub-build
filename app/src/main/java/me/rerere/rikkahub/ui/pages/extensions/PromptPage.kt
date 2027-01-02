@@ -166,7 +166,7 @@ fun PromptPage(
     }
 
     pageContent(
-        topBar = {
+        {
             LargeFlexibleTopAppBar(
                 navigationIcon = { BackButton() },
                 title = { Text(stringResource(R.string.prompt_page_title)) },
