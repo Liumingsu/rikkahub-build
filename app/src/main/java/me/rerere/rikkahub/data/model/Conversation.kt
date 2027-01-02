@@ -12,6 +12,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.ModelSnapshot
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.limitContext
 import me.rerere.ai.util.InstantSerializer
 import me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANT_ID
 import me.rerere.rikkahub.data.datastore.Settings
@@ -200,19 +201,27 @@ internal fun Conversation.insertContextCheckpoint(
 
 /** 有工具调用在等待用户审批：这一轮还没结束，排队的消息要等审批完成后再发 */
 internal val Conversation.isAwaitingToolApproval: Boolean
-    get() = currentMessages.any { message -> message.getTools().any { it.isPending } }
+    get() = activeContextMessages.any { message -> message.getTools().any { it.isPending } }
 
 /** 等待用户审批的工具调用，和 [isAwaitingToolApproval] 的判断一致 */
 internal val Conversation.pendingToolCalls: List<UIMessagePart.Tool>
-    get() = currentMessages.flatMap { message -> message.getTools().filter { it.isPending } }
+    get() = activeContextMessages.flatMap { message -> message.getTools().filter { it.isPending } }
+
+/**
+ * 当前真正会发送给模型的消息：从最近一次压缩检查点开始。
+ * 检查点之前的原文只用于在聊天记录里回看，不应该再参与审批、排队或工具清理。
+ */
+internal val Conversation.activeContextMessages: List<UIMessage>
+    get() = currentMessages.limitContext(0)
 
 /**
  * 去掉还有未执行、又没法继续执行的工具调用的消息（比如还在等待审批），这样的消息发给模型会被拒绝。
  * 已经批准、拒绝或回答过的工具调用之后会继续执行，保留。只处理下标小于 [untilNode] 的节点。
  */
 internal fun Conversation.withoutUnresumableToolCalls(untilNode: Int = messageNodes.size): Conversation {
+    val checkpointIndex = messageNodes.indexOfLast { it.currentMessage.isContextCheckpoint }
     val nodes = messageNodes.mapIndexedNotNull { index, node ->
-        if (index >= untilNode) return@mapIndexedNotNull node
+        if (index >= untilNode || index <= checkpointIndex) return@mapIndexedNotNull node
         val unexecuted = node.currentMessage.getTools().filter { !it.isExecuted }
         if (unexecuted.isEmpty() || unexecuted.any { it.canResumeExecution }) return@mapIndexedNotNull node
         val messages = node.messages.filter { it.id != node.currentMessage.id }

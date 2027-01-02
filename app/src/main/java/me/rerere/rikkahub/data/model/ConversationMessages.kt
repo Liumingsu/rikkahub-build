@@ -94,7 +94,7 @@ internal fun Conversation.withNodeFavorite(nodeId: Uuid, favorite: Boolean): Con
  * 当前分支里没有这个还在等待审批的工具调用时返回 null，用来忽略重复点击和对已完成或非当前分支工具的过期审批。
  */
 internal fun Conversation.withToolApproval(toolCallId: String, approvalState: ToolApprovalState): Conversation? {
-    if (currentMessages.none { message ->
+    if (activeContextMessages.none { message ->
             message.getTools().any { it.toolCallId == toolCallId && it.isPending }
         }) {
         return null
@@ -123,6 +123,26 @@ internal fun Conversation.cancelInterruptedTools(): Conversation? {
     val updatedMessage = lastNode.currentMessage.finishPendingTools(::cancelToolByUser)
     if (updatedMessage === lastNode.currentMessage) return null
     return upsertMessage(lastNode.id, updatedMessage)
+}
+
+/**
+ * 压缩后，新检查点之前的历史只用于回看，里面的待审批工具永远不会再执行。
+ * 把它们标成已取消，避免旧消息残留的 pending 状态继续占用审批界面或卡住会话。
+ */
+internal fun Conversation.cancelPendingToolsBeforeLastCheckpoint(): Conversation {
+    val checkpointIndex = messageNodes.indexOfLast { it.currentMessage.isContextCheckpoint }
+    if (checkpointIndex <= 0) return this
+    var changed = false
+    val nodes = messageNodes.mapIndexed { index, node ->
+        if (index >= checkpointIndex) return@mapIndexed node
+        val updated = node.currentMessage.finishPendingTools(::cancelToolByUser)
+        if (updated === node.currentMessage) return@mapIndexed node
+        changed = true
+        val messages = node.messages.toMutableList()
+        messages[node.selectIndex] = updated
+        node.copy(messages = messages)
+    }
+    return if (changed) copy(messageNodes = nodes) else this
 }
 
 private fun cancelToolByUser(tool: UIMessagePart.Tool): UIMessagePart.Tool = tool.copy(

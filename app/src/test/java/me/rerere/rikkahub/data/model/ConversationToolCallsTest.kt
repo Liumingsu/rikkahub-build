@@ -6,6 +6,7 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.uuid.Uuid
@@ -77,6 +78,64 @@ class ConversationToolCallsTest {
             selectingPending.copy(messageNodes = listOf(selectingPending.messageNodes.single().copy(selectIndex = 0)))
                 .isAwaitingToolApproval
         )
+    }
+
+    @Test
+    fun `awaiting approval ignores pending tools before the latest checkpoint`() {
+        val stale = toolReply(ToolApprovalState.Pending)
+        val checkpoint = UIMessage.assistant("summary").copy(isContextCheckpoint = true)
+        val conversation = Conversation.ofId(Uuid.random()).copy(
+            messageNodes = listOf(stale.toMessageNode(), checkpoint.toMessageNode())
+        )
+        val staleToolId = stale.getTools().single().toolCallId
+
+        assertFalse(conversation.isAwaitingToolApproval)
+        assertTrue(conversation.pendingToolCalls.isEmpty())
+        assertNull(conversation.withToolApproval(staleToolId, ToolApprovalState.Approved))
+    }
+
+    @Test
+    fun `pending tool after the latest checkpoint still awaits approval`() {
+        val stale = toolReply(ToolApprovalState.Pending)
+        val checkpoint = UIMessage.assistant("summary").copy(isContextCheckpoint = true)
+        val current = toolReply(ToolApprovalState.Pending)
+        val conversation = Conversation.ofId(Uuid.random()).copy(
+            messageNodes = listOf(stale.toMessageNode(), checkpoint.toMessageNode(), current.toMessageNode())
+        )
+
+        assertTrue(conversation.isAwaitingToolApproval)
+        assertEquals(
+            current.getTools().single().toolCallId,
+            conversation.pendingToolCalls.single().toolCallId,
+        )
+    }
+
+    @Test
+    fun `superseded pending tools are cancelled without touching the kept tail`() {
+        val stale = toolReply(ToolApprovalState.Pending)
+        val checkpoint = UIMessage.assistant("summary").copy(isContextCheckpoint = true)
+        val current = toolReply(ToolApprovalState.Pending)
+        val conversation = Conversation.ofId(Uuid.random()).copy(
+            messageNodes = listOf(stale.toMessageNode(), checkpoint.toMessageNode(), current.toMessageNode())
+        )
+
+        val cleaned = conversation.cancelPendingToolsBeforeLastCheckpoint()
+
+        assertTrue(cleaned.messageNodes[0].currentMessage.getTools().single().isExecuted)
+        assertFalse(cleaned.messageNodes[2].currentMessage.getTools().single().isExecuted)
+        assertTrue(cleaned.isAwaitingToolApproval)
+        assertEquals(current.getTools().single().toolCallId, cleaned.pendingToolCalls.single().toolCallId)
+    }
+
+    @Test
+    fun `unresumable tool cleanup leaves history before the checkpoint untouched`() {
+        val stale = toolReply(ToolApprovalState.Pending)
+        val checkpoint = UIMessage.assistant("summary").copy(isContextCheckpoint = true)
+        val conversation = Conversation.ofId(Uuid.random()).copy(
+            messageNodes = listOf(stale.toMessageNode(), checkpoint.toMessageNode())
+        )
+
+        assertTrue(conversation === conversation.withoutUnresumableToolCalls())
     }
 
     private fun toolReply(approvalState: ToolApprovalState) = UIMessage(

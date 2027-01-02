@@ -99,6 +99,7 @@ import me.rerere.rikkahub.data.model.insertContextCheckpoint
 import me.rerere.rikkahub.data.model.isAwaitingToolApproval
 import me.rerere.rikkahub.data.model.lastContextTokens
 import me.rerere.rikkahub.data.model.localFileUrls
+import me.rerere.rikkahub.data.model.pendingToolCalls
 import me.rerere.rikkahub.data.model.replaceUserRegexes
 import me.rerere.rikkahub.data.model.selectBranch
 import me.rerere.rikkahub.data.model.toMessageNode
@@ -106,6 +107,7 @@ import me.rerere.rikkahub.data.model.withAssistantUpdate
 import me.rerere.rikkahub.data.model.withNodeFavorite
 import me.rerere.rikkahub.data.model.withReasoningTranslation
 import me.rerere.rikkahub.data.model.withToolApproval
+import me.rerere.rikkahub.data.model.cancelPendingToolsBeforeLastCheckpoint
 import me.rerere.rikkahub.data.model.withTranslation
 import me.rerere.rikkahub.data.model.withoutConversationFields
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
@@ -885,9 +887,7 @@ class ChatService(
         synchronized(session) {
             val previousJob = session.getJob()
 
-            val hasOtherPendingTools = session.state.value.currentMessages.any { message ->
-                message.getTools().any { it.isPending && it.toolCallId != toolCallId }
-            }
+            val hasOtherPendingTools = session.state.value.pendingToolCalls.any { it.toolCallId != toolCallId }
 
             val job = launchGenerationJob(
                 conversationId = conversationId,
@@ -1629,7 +1629,8 @@ class ChatService(
             ) ?: throw IllegalStateException(
                 context.getString(R.string.chat_page_compress_conversation_changed)
             )
-            if (clearSuggestions) updated.copy(chatSuggestions = emptyList()) else updated
+            val cleaned = updated.cancelPendingToolsBeforeLastCheckpoint()
+            if (clearSuggestions) cleaned.copy(chatSuggestions = emptyList()) else cleaned
         }
         session.flush()
 
