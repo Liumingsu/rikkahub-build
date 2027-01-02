@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.homestead
-import androidx.compose.foundation.layout.navigationBarsPadding
+
+import me.rerere.rikkahub.data.datastore.getCurrentAssistantimport androidx.compose.foundation.layout.navigationBarsPadding
 import me.rerere.rikkahub.data.homestead.Species
 
 
@@ -57,8 +58,6 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.homestead.HomesteadStore
 import me.rerere.rikkahub.data.homestead.HomesteadState
 import androidx.compose.runtime.LaunchedEffect
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import kotlin.uuid.Uuid
@@ -83,8 +82,7 @@ fun HomesteadPage() {
     val nav = LocalNavController.current
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val hazeState = rememberHazeState()
     var state by remember { mutableStateOf(HomesteadStore.load(context, assistantId)) }
     LaunchedEffect(assistantId) {
@@ -146,11 +144,6 @@ fun HomesteadPage() {
         me.rerere.rikkahub.ui.context.LocalAssistantScopeId provides assistantId,
     ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        AssistantScopeBar(
-            settings = settings,
-            selectedAssistantId = assistantId,
-            onSelectAssistant = { scopeState.value = it },
-        )
         when {
         openDetail != null -> FlowerDetailPage(
             sp = openDetail,

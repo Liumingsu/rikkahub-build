@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.memory
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,7 +77,6 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.data.repository.CloudMemory
 import me.rerere.rikkahub.data.repository.CloudMemoryStats
 import me.rerere.rikkahub.data.repository.MemoryLocalStore
@@ -260,14 +260,7 @@ fun MemoryCloudPage() {
     var syncing by remember { mutableStateOf(true) }
     var syncError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    // ELO-002：记忆页显式按助手 UUID 查看；切换后整页重新加载该助手的独立快照。
-    var selectedAssistantId by rememberSaveable {
-        mutableStateOf(
-            settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
-                ?: settings.assistants.firstOrNull()?.id
-                ?: kotlin.uuid.Uuid.random()
-        )
-    }
+    val selectedAssistantId = settings.getCurrentAssistant().id
     val memoryScope = remember(selectedAssistantId) {
         CloudMemoryIdentity.scopeFor(selectedAssistantId)
     }
@@ -403,12 +396,6 @@ fun MemoryCloudPage() {
             .imePadding()
     ) {
         Column(Modifier.fillMaxSize()) {
-        AssistantScopeBar(
-            settings = settings,
-            selectedAssistantId = selectedAssistantId,
-            onSelectAssistant = { selectedAssistantId = it },
-            label = "记忆归属助手",
-        )
         Box(Modifier.weight(1f)) {
         val detail = opened
         val level = levelLayer

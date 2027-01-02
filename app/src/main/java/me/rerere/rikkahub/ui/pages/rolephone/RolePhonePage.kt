@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.rolephone
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -66,8 +67,6 @@ import me.rerere.rikkahub.data.rolephone.RolePhoneContent
 import me.rerere.rikkahub.data.rolephone.RolePhoneStore
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -130,10 +129,8 @@ private fun RolePhoneApp.hint(content: RolePhoneContent): String = when (this) {
 fun RolePhonePage() {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val content by RolePhoneStore.contentFlow(assistantId).collectAsStateWithLifecycle()
-    AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
     LifecycleResumeEffect(assistantId) {
         RolePhoneStore.refresh(context, assistantId)
         onPauseOrDispose {}

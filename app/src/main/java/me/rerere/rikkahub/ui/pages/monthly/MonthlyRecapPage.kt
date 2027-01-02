@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.monthly
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,8 +54,6 @@ import me.rerere.rikkahub.ui.pages.garden.GlassStroke
 import me.rerere.rikkahub.ui.pages.garden.MoonPurple
 import me.rerere.rikkahub.ui.pages.garden.MoonPurpleDeep
 import me.rerere.rikkahub.ui.pages.garden.MoonPurpleSoft
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
@@ -70,8 +69,7 @@ import me.rerere.rikkahub.ui.components.moonlight.moonlightHazeBackground
 fun MonthlyRecapPage() {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val hazeState = rememberHazeState()
     val source = remember(assistantId) { loadMonthlyRecapSource(context, assistantId) }
     val thisMonth = remember { YearMonth.now() }
@@ -84,12 +82,6 @@ fun MonthlyRecapPage() {
             .moonlightHazeBackground(hazeState)
             .statusBarsPadding(),
     ) {
-        AssistantScopeBar(
-            settings = settings,
-            selectedAssistantId = assistantId,
-            onSelectAssistant = { scopeState.value = it },
-            label = "正在查看月度回忆",
-        )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),

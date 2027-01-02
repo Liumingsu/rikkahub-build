@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.dream
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 
 import androidx.compose.runtime.LaunchedEffect
@@ -67,8 +68,6 @@ import me.rerere.rikkahub.ui.components.ui.CardGroupValue
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.pages.homestead.sceneArt
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
@@ -111,8 +110,7 @@ private fun nextChars(cur: Int): Int = when {
 fun DreamPage() {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var state by remember(assistantId) { mutableStateOf(DreamStore.load(context, assistantId)) }
@@ -202,12 +200,6 @@ fun DreamPage() {
         MoonlightPageScaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
-                AssistantScopeBar(
-                    settings = settings,
-                    selectedAssistantId = assistantId,
-                    onSelectAssistant = { scopeState.value = it },
-                    label = "正在查看梦境",
-                )
                 LargeFlexibleTopAppBar(
                     title = { Text("念头池") },
                     navigationIcon = { BackButton() },

@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -190,11 +191,7 @@ fun SettingHeartbeatPage() {
 
     val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
     val heartbeatSettings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
-    var selectedAssistantId by rememberSaveable {
-        mutableStateOf(heartbeatSettings.assistants.firstOrNull { it.id == heartbeatSettings.assistantId }?.id
-            ?: heartbeatSettings.assistants.firstOrNull()?.id
-            ?: kotlin.uuid.Uuid.random())
-    }
+    val selectedAssistantId = heartbeatSettings.getCurrentAssistant().id
     val assistantId = selectedAssistantId
     var state by remember(assistantId) { mutableStateOf(SentinelStore.load(context, assistantId)) }
     var sensesVersion by remember { mutableStateOf(0) }
@@ -238,12 +235,6 @@ fun SettingHeartbeatPage() {
                     .background(skin.bgBottom),
             ) {
                 SentinelBackdrop(skin = skin, artwork = artwork, hazeState = hazeState)
-                me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
-                    settings = heartbeatSettings,
-                    selectedAssistantId = selectedAssistantId,
-                    onSelectAssistant = { selectedAssistantId = it },
-                    label = "哨兵与查岗归属助手",
-                )
 
                 LazyColumn(
                     modifier = Modifier

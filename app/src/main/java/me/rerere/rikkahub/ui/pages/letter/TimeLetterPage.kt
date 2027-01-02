@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.letter
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
@@ -49,8 +50,6 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.toast.ToastType
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightExtendedFAB
@@ -77,8 +76,7 @@ fun TimeLetterPage() {
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var state by remember(assistantId) { mutableStateOf(LetterStore.load(context, assistantId)) }
@@ -107,12 +105,6 @@ fun TimeLetterPage() {
     MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-                label = "正在查看信件",
-            )
             LargeFlexibleTopAppBar(
                 title = { Text("时间锁信件") },
                 navigationIcon = { BackButton() },

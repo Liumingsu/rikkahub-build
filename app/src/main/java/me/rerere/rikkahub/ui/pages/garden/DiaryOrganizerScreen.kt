@@ -297,7 +297,6 @@ internal fun DiaryOrganizerScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             OrganizerTopBar(title = screenTitle, onBack = { handleBack() })
-            AssistantScopeLabel(assistantId = assistantId, label = "正在整理")
 
             Column(
                 modifier = Modifier

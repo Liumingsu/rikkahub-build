@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.heartbeat
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
 
@@ -99,11 +100,7 @@ fun HeartbeatArchivePage() {
     val scope = rememberCoroutineScope()
     val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
-    var selectedAssistantId by rememberSaveable {
-        mutableStateOf(settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
-            ?: settings.assistants.firstOrNull()?.id
-            ?: kotlin.uuid.Uuid.random())
-    }
+    val selectedAssistantId = settings.getCurrentAssistant().id
     val vm = remember(context, scope, selectedAssistantId) {
         HeartbeatArchiveVM(context.applicationContext, scope, selectedAssistantId)
     }
@@ -140,12 +137,6 @@ fun HeartbeatArchivePage() {
             Modifier
         },
         topBar = {
-            me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = selectedAssistantId,
-                onSelectAssistant = { selectedAssistantId = it },
-                label = "心跳册归属助手",
-            )
             if (detail == null) {
                 LargeFlexibleTopAppBar(
                     title = { Text("心跳") },

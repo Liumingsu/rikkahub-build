@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.soup
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
 
@@ -64,8 +65,6 @@ import me.rerere.rikkahub.data.soup.SoupStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightFilterChip
@@ -83,8 +82,7 @@ import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 fun SoupPage() {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var state by remember { mutableStateOf(SoupStore.load(context, assistantId)) }
@@ -138,7 +136,6 @@ fun SoupPage() {
     MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
             LargeFlexibleTopAppBar(
                 title = { Text("海龟汤") },
                 navigationIcon = { BackButton() },

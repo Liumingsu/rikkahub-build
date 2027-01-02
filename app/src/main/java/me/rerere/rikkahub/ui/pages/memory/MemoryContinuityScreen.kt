@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.memory
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,8 +50,6 @@ import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.rikkahub.data.repository.CloudContinuity
 import me.rerere.rikkahub.data.repository.CloudContinuitySection
 import me.rerere.rikkahub.data.repository.MemoryCloudClient
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.data.repository.CloudMemoryIdentity
 
@@ -92,12 +91,10 @@ fun MemoryContinuityScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val selectedAssistantId = scopeState.value
+    val selectedAssistantId = settings.getCurrentAssistant().id
     val scope = CloudMemoryIdentity.scopeFor(selectedAssistantId)
     var reloadKey by remember { mutableIntStateOf(0) }
 
-    AssistantScopeBar(settings = settings, selectedAssistantId = selectedAssistantId, onSelectAssistant = { scopeState.value = it })
     LaunchedEffect(reloadKey, scope) {
         loading = true
         error = null

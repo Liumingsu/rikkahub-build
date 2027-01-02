@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.archive
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.runtime.LaunchedEffect
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,8 +70,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 
 /**
@@ -85,8 +84,7 @@ fun ArchivePage() {
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { ArchiveVM(context.applicationContext, scope) }
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     LaunchedEffect(assistantId) { vm.setAssistantId(assistantId) }
@@ -115,12 +113,6 @@ fun ArchivePage() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-                label = "正在查看往昔",
-            )
             LargeFlexibleTopAppBar(
                 title = { Text("往昔") },
                 navigationIcon = { BackButton() },

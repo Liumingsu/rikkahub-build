@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.moments
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
 
@@ -64,8 +65,6 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.toast.ToastType
 import org.koin.androidx.compose.koinViewModel
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightCircularProgressIndicator
@@ -142,8 +141,7 @@ fun MomentsPage() {
     val toaster = LocalToaster.current
     val vm: MomentsVM = koinViewModel()
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     LaunchedEffect(assistantId) { vm.setAssistantId(assistantId) }
@@ -175,12 +173,6 @@ fun MomentsPage() {
     MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-                label = "正在查看朋友圈",
-            )
             LargeFlexibleTopAppBar(
                 title = { Text("朋友圈") },
                 navigationIcon = { BackButton() },

@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.presence
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
@@ -33,8 +34,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import kotlin.uuid.Uuid
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,8 +84,7 @@ fun PresencePage() {
     val context = LocalContext.current
     val nav = LocalNavController.current
     val appSettings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var settings by remember(assistantId) { mutableStateOf(PresenceStore.load(context, assistantId)) }
@@ -166,11 +164,6 @@ fun PresencePage() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                AssistantScopeBar(
-                    settings = appSettings,
-                    selectedAssistantId = assistantId,
-                    onSelectAssistant = { scopeState.value = it },
-                )
             }
             // 通知权限
             item {

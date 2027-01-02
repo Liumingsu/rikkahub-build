@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.privacy
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
 
@@ -34,8 +35,6 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightOutlinedButton
@@ -56,8 +55,7 @@ fun PrivacyPage() {
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { PrivacyVM(context.applicationContext, scope) }
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
 
     var noteDialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf(vm.boundaryNote) }
@@ -73,12 +71,6 @@ fun PrivacyPage() {
     MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-                label = "正在查看隐私设置",
-            )
             LargeFlexibleTopAppBar(
                 title = { Text("隐私室") },
                 navigationIcon = { BackButton() },
@@ -239,20 +231,13 @@ fun SettingChangesPage() {
     val scope = rememberCoroutineScope()
     val vm = remember(context, scope) { SettingChangesVM(context.applicationContext, scope) }
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-                label = "正在查看隐私设置",
-            )
             LargeFlexibleTopAppBar(
                 title = { Text("设置小助手") },
                 navigationIcon = { BackButton() },

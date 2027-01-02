@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.heartbeat
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -108,11 +109,7 @@ fun HeartbeatLoopPage() {
     val scope = rememberCoroutineScope()
     val settingsStore = org.koin.compose.koinInject<me.rerere.rikkahub.data.datastore.SettingsStore>()
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
-    var selectedAssistantId by rememberSaveable {
-        mutableStateOf(settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
-            ?: settings.assistants.firstOrNull()?.id
-            ?: kotlin.uuid.Uuid.random())
-    }
+    val selectedAssistantId = settings.getCurrentAssistant().id
     val tokens = HeartbeatTimelineTokens
     val vm = remember(context, scope, selectedAssistantId) {
         HeartbeatLoopVM(context.applicationContext, scope, selectedAssistantId)
@@ -145,12 +142,6 @@ fun HeartbeatLoopPage() {
                     hazeState = hazeState,
                     onBack = { nav.popBackStack() },
                     onTimeline = { nav.navigate(Screen.HeartbeatTimeline) },
-                )
-                me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
-                    settings = settings,
-                    selectedAssistantId = selectedAssistantId,
-                    onSelectAssistant = { selectedAssistantId = it },
-                    label = "心跳归属助手",
                 )
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),

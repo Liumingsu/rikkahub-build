@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.garden
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,8 +57,6 @@ import me.rerere.rikkahub.ui.pages.corner.CornerContent
 import androidx.compose.runtime.LaunchedEffect
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
 import me.rerere.rikkahub.ui.context.LocalSettings
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.components.ai.AssistantScopedContent
 import kotlin.uuid.Uuid
 import dev.chrisbanes.haze.rememberHazeState
@@ -73,8 +72,7 @@ private const val GARDEN_TAB_CORNER = "corner"
 fun GardenPage() {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val hazeState = rememberHazeState()
 
     var kind by remember { mutableStateOf(GardenKind.DIARY) }
@@ -231,12 +229,6 @@ fun GardenPage() {
                 }
             }
 
-            AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-                label = "正在查看后花园",
-            )
 
             // 后花园 / 小角落：和下面的分类用同一套 KindPill 样式
             Row(

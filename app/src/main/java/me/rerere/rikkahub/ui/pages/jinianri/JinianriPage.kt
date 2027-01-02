@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.jinianri
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
@@ -56,8 +57,6 @@ import me.rerere.rikkahub.data.jinianri.JinianriStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.context.LocalAssistantScopeId
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
-import me.rerere.rikkahub.ui.components.ai.rememberAssistantScope
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightIconButton
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPrimaryButton
@@ -79,8 +78,7 @@ import me.rerere.rikkahub.ui.components.moonlight.MoonlightTextButtonCompat
 fun JinianriPage() {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val scopeState = rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = settings.getCurrentAssistant().id
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val today = LocalDate.now()
     var state by remember(context) { mutableStateOf(JinianriStore.load(context, assistantId)) }
@@ -108,7 +106,6 @@ fun JinianriPage() {
     MoonlightPageScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AssistantScopeBar(settings = settings, selectedAssistantId = assistantId, onSelectAssistant = { scopeState.value = it })
             LargeFlexibleTopAppBar(
                 title = { Text("纪念日") },
                 navigationIcon = { BackButton() },

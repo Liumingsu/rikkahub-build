@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -88,7 +90,7 @@ val MoonlightTopBarColors: TopAppBarColors
 @Composable
 fun MoonlightPageScaffold(
     modifier: Modifier = Modifier,
-    topBar: @Composable () -> Unit = {},
+    topBar: (@Composable () -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
@@ -105,19 +107,26 @@ fun MoonlightPageScaffold(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 topBar = {
-                    if (glassTopBar) {
+                    val bar = topBar
+                    if (bar == null) {
+                        // 无顶栏页面也保留状态栏安全区，避免标题/返回按钮钻进通知栏
+                        Spacer(Modifier.fillMaxWidth().statusBarsPadding())
+                    } else if (glassTopBar) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .statusBarsPadding()
                                 .moonlightGlass(
                                     hazeState = hazeState,
                                     shape = RoundedCornerShape(0.dp, 0.dp, MoonlightTokens.CornerGlass, MoonlightTokens.CornerGlass),
                                 ),
                         ) {
-                            topBar()
+                            bar()
                         }
                     } else {
-                        topBar()
+                        Box(Modifier.fillMaxWidth().statusBarsPadding()) {
+                            bar()
+                        }
                     }
                 },
                 bottomBar = bottomBar,

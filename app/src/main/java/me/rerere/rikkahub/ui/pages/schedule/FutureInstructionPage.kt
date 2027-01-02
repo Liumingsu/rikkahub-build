@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.schedule
 
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightPageScaffold
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightTopBarColors
@@ -101,8 +102,7 @@ fun FutureInstructionPage() {
         factory = remember(appContext) { FutureInstructionVM.factory(appContext) },
     )
     val appSettings = me.rerere.rikkahub.ui.context.LocalSettings.current
-    val scopeState = me.rerere.rikkahub.ui.components.ai.rememberAssistantScope()
-    val assistantId = scopeState.value
+    val assistantId = appSettings.getCurrentAssistant().id
     LaunchedEffect(assistantId) { vm.setAssistantId(assistantId) }
     val toaster = LocalToaster.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -162,11 +162,6 @@ fun FutureInstructionPage() {
                 .fillMaxSize()
                 .padding(paddingValues),
         ) {
-            me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
-                settings = appSettings,
-                selectedAssistantId = assistantId,
-                onSelectAssistant = { scopeState.value = it },
-            )
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()

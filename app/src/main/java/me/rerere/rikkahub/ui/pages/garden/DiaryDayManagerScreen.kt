@@ -41,7 +41,6 @@ import me.rerere.rikkahub.data.garden.GardenEntry
 import me.rerere.rikkahub.data.garden.GardenKind
 import me.rerere.rikkahub.data.garden.GardenStore
 import kotlin.uuid.Uuid
-import me.rerere.rikkahub.ui.components.ai.AssistantScopeBar
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.components.ai.AssistantScopeLabel
 import me.rerere.rikkahub.ui.components.moonlight.MoonlightAlertDialog
@@ -122,7 +121,6 @@ internal fun DiaryDayManagerScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            AssistantScopeLabel(assistantId = assistantId, label = "正在查看")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

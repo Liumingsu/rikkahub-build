@@ -103,11 +103,7 @@ fun HeartbeatTimelinePage() {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by rememberUserSettingsState()
-    var selectedAssistantId by rememberSaveable {
-        mutableStateOf(settings.assistants.firstOrNull { it.id == settings.assistantId }?.id
-            ?: settings.assistants.firstOrNull()?.id
-            ?: kotlin.uuid.Uuid.random())
-    }
+    val selectedAssistantId = settings.getCurrentAssistant().id
     val vm = remember(context, scope, selectedAssistantId) {
         HeartbeatTimelineVM(context.applicationContext, scope, selectedAssistantId)
     }
@@ -147,12 +143,6 @@ fun HeartbeatTimelinePage() {
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            me.rerere.rikkahub.ui.components.ai.AssistantScopeBar(
-                settings = settings,
-                selectedAssistantId = selectedAssistantId,
-                onSelectAssistant = { selectedAssistantId = it },
-                label = "时间线归属助手",
-            )
             TimelineHeader(
                 hazeState = hazeState,
                 assistantName = assistantName,

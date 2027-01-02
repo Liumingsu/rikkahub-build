@@ -50,14 +50,15 @@ object MoonlightTokens {
     val Warning = Color(0xFFA76C2E)
     val WarningContainer = Color(0xFFFBF1E4)
 
-    val CornerCard = 22.dp
-    val CornerInner = 16.dp
-    val CornerGlass = 26.dp
-    val CornerButton = 16.dp
+    // 与记忆库卡片（16dp 主卡、14dp 内嵌控件）对齐，避免各页“气泡”过大过圆。
+    val CornerCard = 16.dp
+    val CornerInner = 14.dp
+    val CornerGlass = 20.dp
+    val CornerButton = 14.dp
     val CornerPill = 50
     val PagePadding = 16.dp
-    val CardPadding = 16.dp
-    val SectionGap = 20.dp
+    val CardPadding = 14.dp
+    val SectionGap = 16.dp
     val TouchTargetMin = 48.dp
     val ButtonHeight = 48.dp
     val PressScale = 0.98f
@@ -110,13 +111,13 @@ val MoonlightColorScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE4DBF3),
 )
 
-/** 局部圆角体系：按钮 16dp、卡片 22dp、弹层 28dp，避免默认 Material 方块感。 */
+/** 局部圆角体系：按钮 14dp、卡片 16dp、弹层 20dp，与记忆库的克制圆角一致。 */
 val MoonlightShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 /** 统一按压反馈：低饱和月光紫 ripple，不引入额外动效库。 */
